@@ -25,9 +25,7 @@ from app.core.models import User
 from app.domains.profiles import service as profiles_service
 from app.domains.settings import service as settings_service
 
-SETTINGS_FIELDS = frozenset(
-    {"push_level", "enabled_widgets", "rail_collapsed_by_page", "show_planner_setup"}
-)
+SETTINGS_FIELDS = frozenset({"push_level", "rail_collapsed_by_page", "show_planner_setup"})
 PROFILE_FIELDS = frozenset(
     {
         "sex_at_birth",
@@ -89,7 +87,6 @@ class SettingsProfileSummary(BaseModel):
 
 class ReadSettingsOutput(BaseModel):
     push_level: int
-    enabled_widgets: list[str]
     show_planner_setup: bool
     name: str
     timezone: str
@@ -103,7 +100,6 @@ async def _run_read(context: CapabilityContext, params: BaseModel) -> Capability
     user = await _load_user(context.db, context.user_id)
     output = ReadSettingsOutput(
         push_level=settings.push_level,
-        enabled_widgets=list(settings.enabled_widgets or []),
         show_planner_setup=settings.show_planner_setup,
         name=user.name,
         timezone=user.timezone,
@@ -124,7 +120,7 @@ read_settings_capability = Capability(
     name="settings.read",
     description=(
         "Read settings, preferences, and profile details (push level, name, "
-        "timezone, widgets, health inputs)."
+        "timezone, health inputs)."
     ),
     input_schema=ReadSettingsInput,
     output_schema=ReadSettingsOutput,
@@ -139,9 +135,6 @@ class UpdateSettingsInput(BaseModel):
         ge=1,
         le=5,
         description=("Coach push level 1-5: how often and directly the coach reaches out."),
-    )
-    enabled_widgets: list[str] | None = Field(
-        default=None, description="Widget ids enabled in the Companion Rail."
     )
     rail_collapsed_by_page: dict | None = Field(
         default=None, description="Per-page collapsed state of the Companion Rail."
@@ -225,7 +218,7 @@ update_settings_capability = Capability(
     label="Update settings",
     description=(
         "Update low-risk settings or profile: coach push level, display name, "
-        "timezone, widgets, health inputs. Applies immediately; undoable."
+        "timezone, health inputs. Applies immediately; undoable."
     ),
     input_schema=UpdateSettingsInput,
     output_schema=UpdateSettingsOutput,

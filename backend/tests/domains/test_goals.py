@@ -129,18 +129,6 @@ async def test_list_goals(client, auth_headers):
     assert len(response.json()) == 2
 
 
-async def test_get_goal(client, auth_headers):
-    created = await client.post(
-        "/api/goals",
-        headers=auth_headers,
-        json={"name": "Goal 1", "category": "fitness"},
-    )
-    goal_id = created.json()["id"]
-    response = await client.get(f"/api/goals/{goal_id}", headers=auth_headers)
-    assert response.status_code == 200
-    assert response.json()["name"] == "Goal 1"
-
-
 async def test_update_goal(client, auth_headers):
     created = await client.post(
         "/api/goals",

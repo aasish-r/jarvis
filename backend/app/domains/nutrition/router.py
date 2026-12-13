@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth.dependencies import get_current_user
 from app.core.db import get_db
+from app.core.effects import EffectResource, write_effect
 from app.core.models import User
 from app.core.resource_router import owned_resource_router
 from app.domains.foods.models import MealIngredient
@@ -50,6 +51,7 @@ logs_router = owned_resource_router(
     collection_path="/logs",
     create_model=NutritionCreate,
     update_model=NutritionUpdate,
+    include_list=False,
 )
 meals_router = APIRouter(prefix="/api/fitness", tags=["fitness"])
 
@@ -146,6 +148,7 @@ async def patch_meal_route(
         )
     await db.flush()
     await db.refresh(log)
+    write_effect(EffectResource.fitness)
     await db.commit()
     return await _serialize_meal(db, log)
 

@@ -117,7 +117,7 @@ describe("NoteDetailModal", () => {
     renderDetail({ onSave });
 
     fireEvent.click(screen.getByRole("button", { name: /^Edit$/i }));
-    expect(screen.getByText("Edit note")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
 
     const titleInput = screen.getAllByRole("textbox")[0];
     expect(titleInput).toHaveValue("Ramen");
@@ -149,7 +149,7 @@ describe("NoteDetailModal", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Save$/i }));
 
     await waitFor(() => expect(onSave).toHaveBeenCalled());
-    expect(screen.getByText("Edit note")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
   });
 
   it("deletes the note from the detail", async () => {

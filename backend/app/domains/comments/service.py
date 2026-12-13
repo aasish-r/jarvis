@@ -1,7 +1,7 @@
 import logging
 import uuid
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.effects import EffectResource, write_effect
@@ -176,6 +176,48 @@ async def delete_comment(db: AsyncSession, user_id: str, comment_id: str) -> Non
     await db.delete(c)
     await db.flush()
     write_effect(EffectResource.comments)
+
+
+async def delete_comments_for_notes(db: AsyncSession, user_id: str, note_ids: list[str]) -> None:
+    """Delete every comment (and its attachments) on the given notes.
+
+    SQLite does not enforce ``ON DELETE CASCADE``, so deleting a note must call
+    this itself or its comments and attachments are orphaned. GCS objects are
+    removed best-effort, as in ``delete_comment``. Declares no Effect: the
+    caller's note delete already declares ``notes``.
+    """
+    if not note_ids:
+        return
+    ids = (
+        (
+            await db.execute(
+                select(TaskComment.id).where(
+                    TaskComment.note_id.in_(note_ids), TaskComment.user_id == user_id
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if not ids:
+        return
+    objects = (
+        (
+            await db.execute(
+                select(CommentAttachment.gcs_object).where(CommentAttachment.comment_id.in_(ids))
+            )
+        )
+        .scalars()
+        .all()
+    )
+    for obj in objects:
+        try:
+            storage.delete_object(obj)
+        except Exception:
+            logger.warning("GCS delete failed object=%s", obj, exc_info=True)
+    await db.execute(delete(CommentAttachment).where(CommentAttachment.comment_id.in_(ids)))
+    await db.execute(delete(TaskComment).where(TaskComment.id.in_(ids)))
+    await db.flush()
 
 
 async def register_attachment_for_upload(

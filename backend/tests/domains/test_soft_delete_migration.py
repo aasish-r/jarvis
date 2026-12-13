@@ -7,7 +7,7 @@ from sqlalchemy import create_engine, inspect
 
 from alembic import command
 
-PARENT_REVISION = "2026_12_13_drop_goal_progress_sentiment"
+PARENT_REVISION = "2026_12_13_drop_enabled_widgets"
 REVISION = "2026_12_14_soft_delete_health_goals_notes"
 TABLES = ("health_issues", "goals", "goal_progress", "notes")
 

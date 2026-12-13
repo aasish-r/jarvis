@@ -4,14 +4,17 @@ A delete only hides the row; the restore route brings it back with everything
 that hangs off it (episodes, linked tasks, comments).
 """
 
+from datetime import date
+
 import pytest
 
+from app.domains.goals.progress_service import create_progress, list_progress
 from app.domains.health.models import HealthIssue, HealthOccurrence
 from app.domains.tasks.models import Task
 
 
 @pytest.fixture
-async def headers(client):
+async def account(client):
     res = await client.post(
         "/api/auth/register",
         json={
@@ -20,7 +23,17 @@ async def headers(client):
             "name": "Soft",
         },
     )
-    return {"Authorization": f"Bearer {res.json()['token']}"}
+    return {"Authorization": f"Bearer {res.json()['token']}"}, res.json()["user"]["id"]
+
+
+@pytest.fixture
+def headers(account):
+    return account[0]
+
+
+@pytest.fixture
+def user_id(account):
+    return account[1]
 
 
 async def _condition(client, headers):
@@ -104,15 +117,14 @@ async def test_condition_delete_is_owner_scoped(client, headers):
     ).status_code == 404
 
 
-async def test_deleted_goal_is_hidden_and_undo_restores_notes_and_tasks(client, db, headers):
+async def test_deleted_goal_is_hidden_and_undo_restores_notes_and_tasks(
+    client, db, headers, user_id
+):
     goal = (
         await client.post("/api/goals", headers=headers, json={"name": "Run", "category": "fit"})
     ).json()
-    await client.post(
-        f"/api/goals/{goal['id']}/progress",
-        headers=headers,
-        json={"note": "5k done", "date": "2026-12-10"},
-    )
+    await create_progress(db, user_id, goal["id"], {"note": "5k done", "date": date(2026, 12, 10)})
+    await db.commit()
     created = await client.post(
         "/api/tasks", headers=headers, json={"title": "Run 5k", "goal_id": goal["id"]}
     )
@@ -120,37 +132,33 @@ async def test_deleted_goal_is_hidden_and_undo_restores_notes_and_tasks(client, 
 
     assert (await client.delete(f"/api/goals/{goal['id']}", headers=headers)).status_code == 200
     assert (await client.get("/api/goals", headers=headers)).json() == []
-    assert (await client.get(f"/api/goals/{goal['id']}", headers=headers)).status_code == 404
 
     restored = await client.post(f"/api/goals/{goal['id']}/restore", headers=headers)
     assert restored.status_code == 200
     assert [g["id"] for g in (await client.get("/api/goals", headers=headers)).json()] == [
         goal["id"]
     ]
-    notes = await client.get(f"/api/goals/{goal['id']}/progress", headers=headers)
-    assert [n["note"] for n in notes.json()] == ["5k done"]
+    assert [n.note for n in await list_progress(db, user_id, goal["id"])] == ["5k done"]
     linked = await db.get(Task, created.json()["id"])
     assert linked.goal_id == goal["id"]
 
 
-async def test_progress_note_delete_and_undo(client, headers):
+async def test_progress_note_delete_and_undo(client, db, headers, user_id):
     goal = (
         await client.post("/api/goals", headers=headers, json={"name": "Read", "category": "mind"})
     ).json()
-    note = (
-        await client.post(
-            f"/api/goals/{goal['id']}/progress",
-            headers=headers,
-            json={"note": "chapter 3", "date": "2026-12-10"},
-        )
-    ).json()
-    url = f"/api/goals/{goal['id']}/progress/{note['id']}"
+    note = await create_progress(
+        db, user_id, goal["id"], {"note": "chapter 3", "date": date(2026, 12, 10)}
+    )
+    await db.commit()
+    url = f"/api/goals/{goal['id']}/progress/{note.id}"
+
     assert (await client.delete(url, headers=headers)).status_code == 200
-    assert (await client.get(f"/api/goals/{goal['id']}/progress", headers=headers)).json() == []
+    assert await list_progress(db, user_id, goal["id"]) == []
     assert (await client.delete(url, headers=headers)).status_code == 404
+
     assert (await client.post(f"{url}/restore", headers=headers)).status_code == 200
-    again = await client.get(f"/api/goals/{goal['id']}/progress", headers=headers)
-    assert [n["note"] for n in again.json()] == ["chapter 3"]
+    assert [n.note for n in await list_progress(db, user_id, goal["id"])] == ["chapter 3"]
 
 
 async def test_note_delete_keeps_comments_and_undo_restores_them(client, headers):

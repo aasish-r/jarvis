@@ -1,4 +1,4 @@
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -13,19 +13,6 @@ async def list_progress(db: AsyncSession, user_id: str, goal_id: str) -> list[Go
         .where(
             GoalProgress.user_id == user_id,
             GoalProgress.goal_id == goal_id,
-            GoalProgress.deleted_at.is_(None),
-        )
-        .order_by(GoalProgress.date.desc())
-    )
-    return list(result.scalars().all())
-
-
-async def list_progress_since(db: AsyncSession, user_id: str, since: date) -> list[GoalProgress]:
-    result = await db.execute(
-        select(GoalProgress)
-        .where(
-            GoalProgress.user_id == user_id,
-            GoalProgress.date >= since,
             GoalProgress.deleted_at.is_(None),
         )
         .order_by(GoalProgress.date.desc())

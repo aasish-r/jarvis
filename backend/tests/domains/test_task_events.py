@@ -1,6 +1,6 @@
 import pytest
 
-from app.domains.tasks.events_service import get_deferral_stats, list_events_for_task, log_event
+from app.domains.tasks.events_service import list_events_for_task, log_event
 from app.domains.tasks.models import Task
 
 
@@ -55,20 +55,3 @@ async def test_list_events_for_task(db, auth_and_user, seed_task):
     assert len(events) == 2
     assert events[0].to_status == "scheduled"
     assert events[1].to_status == "in_progress"
-
-
-async def test_get_deferral_stats(db, auth_and_user):
-    _, user_id = auth_and_user
-    t1 = Task(user_id=user_id, title="Task A", status="confirmed", deferred_count=3)
-    t2 = Task(user_id=user_id, title="Task B", status="confirmed", deferred_count=1)
-    t3 = Task(user_id=user_id, title="Task C", status="done", deferred_count=0)
-    db.add_all([t1, t2, t3])
-    await db.flush()
-    for i in range(3):
-        await log_event(db, t1.id, user_id, "scheduled", "confirmed", reason=f"Reason {i}")
-    await log_event(db, t2.id, user_id, "scheduled", "confirmed", reason="Busy")
-
-    stats = await get_deferral_stats(db, user_id)
-    assert stats["total_deferrals"] == 4
-    assert stats["most_deferred_task"]["title"] == "Task A"
-    assert stats["most_deferred_task"]["count"] == 3

@@ -16,7 +16,7 @@ Owns the user's note lists: named collections of notes (each with an optional bo
 - `Note.tags` is a JSON list (`[]` by default) of free-form labels. It is the only state mechanism: there are no typed `status`/`rating` columns and no reserved tag namespaces.
 - `Note.comment_count` is **computed, not stored**: `service.py` attaches it to the row for response serialization (one grouped query per note list, one query per single-note read). It counts comments whose `note_id` is the note; see the comments domain for the parent seam.
 - `NoteListTask` is unique on `(list_id, task_id)`; linking is idempotent, and a linked task must be owned by the user.
-- Every read/write is scoped by `user_id`; deleting a list cascade-deletes its notes and task links in the service.
+- Every read/write is scoped by `user_id`; deleting a list cascade-deletes its notes and task links in the service. Deleting a note or a list also deletes the notes' comments and attachments (`comments.service.delete_comments_for_notes`), because SQLite does not enforce the FK cascade.
 
 ## Tags
 

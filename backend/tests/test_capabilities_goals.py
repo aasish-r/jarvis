@@ -231,6 +231,97 @@ async def test_update_goal_capability_persists_and_undo_restores_prior_values(db
 
 
 @pytest.mark.asyncio
+async def test_update_goal_undo_restores_an_empty_deadline(db, sample_user):
+    goal = await _create_goal(db, sample_user, name="Run")
+    assert goal.deadline is None
+
+    capability = build_default_registry().get("goals.update")
+    result = await capability.run(
+        _ctx(db, sample_user),
+        UpdateGoalInput(goal_id=goal.id, deadline=date(2027, 1, 1)),
+    )
+    assert (await get_goal(db, sample_user.id, goal.id)).deadline == date(2027, 1, 1)
+    assert result.undo.params["deadline"] is None
+
+    await _undo(db, sample_user, result)
+    assert (await get_goal(db, sample_user.id, goal.id)).deadline is None
+
+
+@pytest.mark.asyncio
+async def test_update_goal_clears_fields_with_an_explicit_null(db, sample_user):
+    goal = await _create_goal(
+        db,
+        sample_user,
+        name="Run",
+        description="Long detail",
+        deadline=date(2027, 1, 1),
+        target_value=10.0,
+        target_unit="km",
+    )
+
+    capability = build_default_registry().get("goals.update")
+    result = await capability.run(
+        _ctx(db, sample_user),
+        UpdateGoalInput.model_validate(
+            {
+                "goal_id": goal.id,
+                "description": None,
+                "deadline": None,
+                "target_value": None,
+                "target_unit": None,
+            }
+        ),
+    )
+    cleared = await get_goal(db, sample_user.id, goal.id)
+    assert cleared.description == ""
+    assert cleared.deadline is None
+    assert cleared.target_value is None
+    assert cleared.target_unit is None
+    assert cleared.name == "Run"
+
+    await _undo(db, sample_user, result)
+    restored = await get_goal(db, sample_user.id, goal.id)
+    assert restored.description == "Long detail"
+    assert restored.deadline == date(2027, 1, 1)
+    assert restored.target_value == 10.0
+    assert restored.target_unit == "km"
+
+
+@pytest.mark.asyncio
+async def test_update_goal_null_name_is_ignored_not_cleared(db, sample_user):
+    goal = await _create_goal(db, sample_user, name="Keep me")
+    capability = build_default_registry().get("goals.update")
+    await capability.run(
+        _ctx(db, sample_user),
+        UpdateGoalInput.model_validate({"goal_id": goal.id, "name": None, "why": "new"}),
+    )
+    after = await get_goal(db, sample_user.id, goal.id)
+    assert after.name == "Keep me"
+    assert after.why == "new"
+
+
+@pytest.mark.asyncio
+async def test_update_goal_status_goes_through_the_one_status_path(db, sample_user):
+    goal = await _create_goal(db, sample_user, name="Ship")
+    capability = build_default_registry().get("goals.update")
+
+    result = await capability.run(
+        _ctx(db, sample_user), UpdateGoalInput(goal_id=goal.id, status="completed")
+    )
+    assert (await get_goal(db, sample_user.id, goal.id)).finished_at is not None
+
+    await _undo(db, sample_user, result)
+    back = await get_goal(db, sample_user.id, goal.id)
+    assert back.status == "active"
+    assert back.finished_at is None
+
+
+def test_update_goal_rejects_an_unknown_status():
+    with pytest.raises(ValueError):
+        UpdateGoalInput(goal_id="g", status="bogus")
+
+
+@pytest.mark.asyncio
 async def test_update_goal_capability_rejects_a_missing_goal(db, sample_user):
     capability = build_default_registry().get("goals.update")
 

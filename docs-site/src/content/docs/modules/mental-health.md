@@ -29,7 +29,7 @@ Top nav: **Reflect**, then **Focus**, beside Journal. The address is `/focus`. O
 - **Read the figures.** Focused time, days on target, opens during focus, follow-through (blocks done and dropped, as counts) and your average check-in focus rating.
 - **Read "This week's change".** The change you set in your Weekly review, with how it is going since, as plain counts.
 - **See "Today".** Each focus block with its focused time, the app that broke it and your check-in.
-- **See "Where your time went".** Tracked-app time *outside* focus blocks. It is neutral: only use during a focus block counts as distraction.
+- **See "Where your time went".** Tracked-app time _outside_ focus blocks. It is neutral: only use during a focus block counts as distraction.
 - **Read "Why you opened them during focus".** Once you have answered ten pauses, your answers group into themes in your own words, each with one of your answers as a quote and one idea: make it next week's change, ask Jarvis, or mark the app as used for work.
 - **Try "Next to try".** After about two weeks of history Jarvis offers one pattern with its sample size. Accepting it carries it into your next Weekly review.
 - **Move your target.** After four of five weekdays on or off target, the Target strip offers a 15-minute raise or step-down. Nothing changes until you accept.

@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.effects import EffectResource, write_effect
 from app.domains.comments.models import TaskComment
+from app.domains.comments.service import delete_comments_for_notes
 from app.domains.notes.models import Note, NoteList, NoteListTask
 from app.domains.tasks.models import Task
 
@@ -187,6 +188,16 @@ async def update_note_list(db: AsyncSession, list: NoteList, data: dict) -> Note
 
 
 async def delete_note_list(db: AsyncSession, list: NoteList) -> None:
+    note_ids = (
+        (
+            await db.execute(
+                select(Note.id).where(Note.list_id == list.id, Note.user_id == list.user_id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    await delete_comments_for_notes(db, list.user_id, [*note_ids])
     await db.execute(delete(Note).where(Note.list_id == list.id, Note.user_id == list.user_id))
     await db.execute(
         delete(NoteListTask).where(
@@ -319,7 +330,7 @@ async def update_note(db: AsyncSession, note: Note, data: dict) -> Note:
 
 
 async def delete_note(db: AsyncSession, note: Note) -> None:
-    """Soft-delete (#576): the note is hidden, its comments and attachments stay."""
+    """Soft-delete (#576): the note is hidden; its comments and attachments stay."""
     note.deleted_at = datetime.now(UTC)
     await db.flush()
     write_effect(EffectResource.notes)

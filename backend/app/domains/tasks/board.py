@@ -25,7 +25,11 @@ from app.ai.serialization import snapshot_touched
 from app.domains.tasks import service
 from app.domains.tasks.models import Task
 from app.domains.tasks.schemas import NoteColor
-from app.domains.tasks.whiteboard import CLOSED_STATUSES, SOMEDAY_STATUSES, THIS_WEEK_DAYS
+from app.domains.tasks.whiteboard import (
+    CLOSED_STATUSES,
+    THIS_WEEK_DAYS,
+    bucket_open_task,
+)
 
 PlaceZone = Literal["today", "this_week", "someday"]
 Gesture = Literal["place", "color", "restore"]
@@ -50,19 +54,9 @@ def zone_of(task: Task, day: date) -> PlaceZone | None:
     """The destination zone a card sits in, mirroring the board read.
 
     Crossed-off and skipped cards are not drop targets, and a card scheduled
-    beyond the next seven days belongs to no board zone.
+    beyond the next seven days sits in SOMEDAY (it keeps its date).
     """
-    if task.status in CLOSED_STATUSES:
-        return None
-    if task.scheduled_date is not None:
-        if task.scheduled_date <= day:
-            return "today"
-        if task.scheduled_date <= day + timedelta(days=THIS_WEEK_DAYS):
-            return "this_week"
-        return None
-    if task.status in SOMEDAY_STATUSES:
-        return "someday"
-    return None
+    return bucket_open_task(task, day)
 
 
 # --- Rank placement ----------------------------------------------------------

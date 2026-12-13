@@ -15,6 +15,9 @@ from app.domains.settings.service import may_initiate
 
 logger = logging.getLogger(__name__)
 
+#: The kinds the bell inbox shows (list, read and dismiss all use this one set).
+INBOX_KINDS = ("weekly_reflection_ready", "next_day_plan")
+
 #: Silent, FCM-only sync message; the Android app wakes its pause watcher on it.
 FOCUS_WINDOW_KIND = "focus_window"
 
@@ -55,6 +58,7 @@ async def schedule(
             notification.status = "pending"
             notification.sent_at = None
             notification.read_at = None
+            notification.dismissed_at = None
             await db.flush()
             return notification
 
@@ -139,27 +143,27 @@ async def create_weekly_ready(
         logger.info("Weekly reflection bell item suppressed by push level user=%s", user_id)
         return None
 
-    notification = await db.scalar(
+    existing = await db.scalar(
         select(Notification).where(
             Notification.user_id == user_id,
             Notification.kind == "weekly_reflection_ready",
             Notification.ref_id == summary_id,
         )
     )
-    if notification is not None:
-        return notification
+    if existing is not None:
+        # Already created for this summary: keep its read/dismissed state.
+        return existing
 
-    notification = Notification(
-        user_id=user_id,
+    return await schedule(
+        db,
+        user_id,
         kind="weekly_reflection_ready",
-        payload={"title": "Weekly reflection", "body": "Your weekly reflection is ready."},
+        title="Weekly reflection",
+        body="Your weekly reflection is ready.",
         deep_link=f"/journal?date={week_start + timedelta(days=6)}",
         send_at=datetime.now(UTC),
         ref_id=summary_id,
     )
-    db.add(notification)
-    await db.flush()
-    return notification
 
 
 async def create_next_day_plan_ready(
@@ -207,7 +211,7 @@ async def list_inbox(db: AsyncSession, user_id: str) -> list[Notification]:
         select(Notification)
         .where(
             Notification.user_id == user_id,
-            Notification.kind.in_(("weekly_reflection_ready", "next_day_plan")),
+            Notification.kind.in_(INBOX_KINDS),
             Notification.dismissed_at.is_(None),
         )
         .order_by(Notification.created_at.desc(), Notification.id.desc())
@@ -220,7 +224,7 @@ async def mark_read(db: AsyncSession, user_id: str, notification_id: str) -> Not
         select(Notification).where(
             Notification.id == notification_id,
             Notification.user_id == user_id,
-            Notification.kind.in_(("weekly_reflection_ready", "next_day_plan")),
+            Notification.kind.in_(INBOX_KINDS),
         )
     )
     if notification is None:
@@ -236,7 +240,7 @@ async def dismiss(db: AsyncSession, user_id: str, notification_id: str) -> Notif
         select(Notification).where(
             Notification.id == notification_id,
             Notification.user_id == user_id,
-            Notification.kind.in_(("weekly_reflection_ready", "next_day_plan")),
+            Notification.kind.in_(INBOX_KINDS),
             Notification.dismissed_at.is_(None),
         )
     )

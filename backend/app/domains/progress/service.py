@@ -72,12 +72,6 @@ def _pick_goal(goals: list[Goal], goal_id: str | None) -> Goal | None:
     return next((goal for goal in roots if goal.status == "active"), roots[0] if roots else None)
 
 
-async def resolve_selected_goal(
-    db: AsyncSession, user_id: str, *, goal_id: str | None
-) -> Goal | None:
-    return _pick_goal(await _load_user_goals(db, user_id), goal_id)
-
-
 def _month_bounds(today: date) -> tuple[date, date]:
     first = date(today.year, today.month, 1)
     nxt = date(today.year + 1, 1, 1) if today.month == 12 else date(today.year, today.month + 1, 1)

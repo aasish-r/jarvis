@@ -10,11 +10,8 @@ logger = logging.getLogger(__name__)
 
 _fitness_logs = OwnerScopedResource(PhysicalFitnessLog, label="Fitness log")
 
+USER_CALORIE_SOURCES = {"user", "user_declared"}
 RECOMPUTE_TRIGGERS = {"duration_minutes", "exercise_name", "log_type"}
-
-
-async def list_fitness_logs(db: AsyncSession, user_id: str) -> list[PhysicalFitnessLog]:
-    return await _fitness_logs.list(db, user_id)
 
 
 async def get_fitness_log(db: AsyncSession, user_id: str, log_id: str) -> PhysicalFitnessLog | None:
@@ -47,7 +44,11 @@ async def update_fitness_log(
     from app.domains.fitness.calories import estimate_calories
 
     user_set_calories = "calories_burned" in data
-    should_recompute = bool(RECOMPUTE_TRIGGERS & data.keys()) and not user_set_calories
+    # Calories the owner typed (now or earlier) are never overwritten by an estimate.
+    owner_owned = fitness_log.calorie_source in USER_CALORIE_SOURCES
+    should_recompute = (
+        bool(RECOMPUTE_TRIGGERS & data.keys()) and not user_set_calories and not owner_owned
+    )
     _fitness_logs.apply(fitness_log, data)
     if user_set_calories:
         # User-authored override wins; mark the source so future recomputes

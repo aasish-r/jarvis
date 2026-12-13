@@ -108,16 +108,23 @@ async def test_read_buckets_open_tasks_into_the_four_zones(client, db, sample_us
     assert set(body["zones"]) == ZONE_NAMES
     assert set(_ids(body, "today")) == {carried.id, today.id}
     assert set(_ids(body, "this_week")) == {tomorrow.id, day_seven.id}
-    assert set(_ids(body, "someday")) == {unscheduled_confirmed.id, unscheduled_pending.id}
+    # Scheduled beyond the week is SOMEDAY and keeps its date for a client badge.
+    assert set(_ids(body, "someday")) == {
+        unscheduled_confirmed.id,
+        unscheduled_pending.id,
+        day_eight.id,
+    }
+    far_card = next(card for card in _cards(body, "someday") if card["task_id"] == day_eight.id)
+    assert far_card["scheduled_date"] == (DAY + timedelta(days=8)).isoformat()
     assert set(_ids(body, "crossed_off")) == {done_today.id}
-    for absent in (day_eight, unscheduled_scheduled, skipped, done_yesterday, deleted):
+    for absent in (unscheduled_scheduled, skipped, done_yesterday, deleted):
         assert absent.id not in {
             card["task_id"] for zone in body["zones"].values() for card in zone
         }
 
     # Counts are plain facts about the zones, never a target or a truncation.
     assert body["counts"] == {zone: len(body["zones"][zone]) for zone in ZONE_NAMES}
-    assert body["counts"] == {"today": 2, "this_week": 2, "someday": 2, "crossed_off": 1}
+    assert body["counts"] == {"today": 2, "this_week": 2, "someday": 3, "crossed_off": 1}
 
 
 async def test_carried_days_marks_earlier_days_inside_today(client, db, sample_user):

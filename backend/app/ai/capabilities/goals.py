@@ -187,7 +187,13 @@ class UpdateGoalInput(BaseModel):
     measure: GoalMeasure | None = None
     current_value: float | None = Field(default=None, description="Updated progress value.")
     deadline: date | None = None
-    status: str | None = Field(default=None, description="active, inactive, or completed.")
+    status: Literal["active", "inactive", "completed"] | None = None
+
+
+#: Fields where an explicit null means "clear it". Everything else is NOT NULL.
+_NULLABLE = frozenset({"parent_goal_id", "target_value", "target_unit", "measure", "deadline"})
+_EMPTY_TEXT_WHEN_CLEARED = frozenset({"description", "why"})
+_CLEARABLE = _NULLABLE | _EMPTY_TEXT_WHEN_CLEARED
 
 
 class UpdateGoalOutput(BaseModel):
@@ -201,8 +207,15 @@ async def _run_update(context: CapabilityContext, params: UpdateGoalInput) -> Ca
     goal = await goals_service.get_goal(context.db, context.user_id, params.goal_id)
     if goal is None:
         raise ValueError(f"goal '{params.goal_id}' not found")
-    data = params.model_dump(mode="json", exclude_unset=True, exclude_none=True)
+    data = params.model_dump(exclude_unset=True)
     data.pop("goal_id", None)
+    # An explicit null clears a nullable field (and empties description/why);
+    # NOT NULL fields ignore a null.
+    for key in [k for k, v in data.items() if v is None and k not in _CLEARABLE]:
+        del data[key]
+    for key in _EMPTY_TEXT_WHEN_CLEARED:
+        if key in data and data[key] is None:
+            data[key] = ""
     if not data:
         raise ValueError("no fields to update")
     if "current_value" in data and (data.get("measure") or goal.measure):
@@ -211,7 +224,7 @@ async def _run_update(context: CapabilityContext, params: UpdateGoalInput) -> Ca
         raise ValueError("this goal's progress comes from logged data; log the data instead")
     undo_params = {"goal_id": goal.id}
     for key in data:
-        undo_params[key] = jsonable(getattr(goal, key))
+        undo_params[key] = jsonable(getattr(goal, key))  # None restores an empty field
     updated = await goals_service.update_goal(context.db, goal, data)
     output = UpdateGoalOutput(goal_id=updated.id, name=updated.name, status=updated.status)
     return CapabilityResult(

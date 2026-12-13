@@ -7,11 +7,9 @@ from pydantic import BaseModel, Field, create_model
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.audit import log_llm_call
-from app.ai.insights import compute_insights
 from app.ai.llm import get_llm_client
 from app.ai.task_filter_parser import TaskFilterParser
 from app.ai.task_parser import TaskParser
-from app.ai.week_planner import WeekPlanner
 from app.config import settings
 from app.core.auth.dependencies import get_current_user, get_user_from_jwt_or_device
 from app.core.db import get_db
@@ -27,12 +25,10 @@ from app.domains.tasks.schemas import (
     BoardResponse,
     CompletedMatchContext,
     DeferRequest,
-    InsightResponse,
     LogQuotaRequest,
     ParsedTaskResponse,
     ParseFilterRequest,
     ParseTaskRequest,
-    PlanWeekResponse,
     QuotaCard,
     ReorderRequest,
     ScheduleRequest,
@@ -51,15 +47,12 @@ from app.domains.tasks.schemas import (
 )
 from app.domains.tasks.service import (
     DuplicateQuotaLogError,
-    count_backlog,
     count_board_tasks,
     count_tasks,
     count_tasks_for_week,
     get_owned_series,
     get_task,
-    list_backlog,
     list_board_tasks,
-    list_completed_tasks_in_range,
     list_completed_tasks_on_day,
     list_tasks,
     list_tasks_for_week,
@@ -163,21 +156,6 @@ async def list_week_route(
     return [TaskResponse.model_validate(t) for t in tasks]
 
 
-@router.get("/backlog", response_model=list[TaskResponse])
-async def list_backlog_route(
-    response: Response,
-    params: Annotated[TaskNarrowingQuery, Query()],
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    filters = _as_task_filter(params)
-    tasks = await list_backlog(db, current_user.id, filters=filters)
-    response.headers["X-Total-Count"] = str(
-        await count_backlog(db, current_user.id, filters=filters)
-    )
-    return [TaskResponse.model_validate(t) for t in tasks]
-
-
 @router.get("/board", response_model=BoardResponse)
 async def list_board_route(
     response: Response,
@@ -214,40 +192,6 @@ async def whiteboard_route(
     explicit date is still interpreted as that user-local day.
     """
     return await read_whiteboard(db, current_user.id, day=date, order=order)
-
-
-@router.get("/insights", response_model=list[InsightResponse])
-async def insights_route(
-    week_start: DateType = Query(..., alias="week_start"),
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    return await compute_insights(current_user.id, week_start, db)
-
-
-@router.get("/completed", response_model=list[TaskResponse])
-async def list_completed_route(
-    start: Annotated[DateType | None, Query()] = None,
-    end: Annotated[DateType | None, Query()] = None,
-    completed_on: Annotated[DateType | None, Query()] = None,
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    """Tasks completed on one local day, or across an inclusive local day range.
-
-    Pass ``completed_on=YYYY-MM-DD`` for a single day, or ``start`` and ``end``
-    for a range. Each task carries ``goal_name`` for the calendar day detail.
-    """
-    if completed_on is not None:
-        tasks = await list_completed_tasks_on_day(db, current_user.id, completed_on)
-    elif start is not None and end is not None:
-        tasks = await list_completed_tasks_in_range(db, current_user.id, start=start, end=end)
-    else:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="provide completed_on, or both start and end",
-        )
-    return [TaskResponse.model_validate(t) for t in tasks]
 
 
 @router.post("/parse", response_model=ParsedTaskResponse)
@@ -302,48 +246,6 @@ async def parse_filter_route(
     )
     await db.commit()
     return result
-
-
-@router.post("/plan-week", response_model=PlanWeekResponse)
-async def plan_week_route(
-    date: DateType = Query(...),
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    llm = get_llm_client(model=settings.extraction_model)
-    planner = WeekPlanner(llm)
-
-    insights = await compute_insights(current_user.id, date, db)
-
-    backlog_tasks = await list_backlog(db, current_user.id)
-    backlog_data = [
-        {
-            "id": t.id,
-            "title": t.title,
-            "priority": t.priority,
-            "effort_level": t.effort_level,
-            "effort_category": t.effort_category,
-            "estimated_minutes": t.estimated_minutes,
-            "due_date": str(t.due_date) if t.due_date else None,
-            "deferred_count": t.deferred_count,
-        }
-        for t in backlog_tasks
-    ]
-
-    week_tasks = await list_tasks_for_week(db, current_user.id, date)
-    scheduled_data = [
-        {
-            "id": t.id,
-            "title": t.title,
-            "scheduled_date": str(t.scheduled_date),
-            "estimated_minutes": t.estimated_minutes,
-            "effort_category": t.effort_category,
-        }
-        for t in week_tasks
-    ]
-
-    result = await planner.plan(backlog_data, scheduled_data, str(date), insights)
-    return PlanWeekResponse.model_validate(result)
 
 
 @router.post("", response_model=TaskCreateResponse)

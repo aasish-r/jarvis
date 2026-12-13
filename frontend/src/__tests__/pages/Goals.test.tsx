@@ -5,6 +5,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { ToastProvider } from "../../ui";
 import { MemoryRouter, Outlet, useLocation } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -86,10 +87,12 @@ function renderAt(url = "/goals") {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
-      <MemoryRouter initialEntries={[url]}>
-        <Where />
-        <Goals />
-      </MemoryRouter>
+      <ToastProvider>
+        <MemoryRouter initialEntries={[url]}>
+          <Where />
+          <Goals />
+        </MemoryRouter>
+      </ToastProvider>
     </QueryClientProvider>,
   );
 }
@@ -335,9 +338,11 @@ describe("Goals habit edit and stop", () => {
     });
     return render(
       <QueryClientProvider client={client}>
-        <MemoryRouter>
-          <Goals />
-        </MemoryRouter>
+        <ToastProvider>
+          <MemoryRouter>
+            <Goals />
+          </MemoryRouter>
+        </ToastProvider>
       </QueryClientProvider>,
     );
   }
@@ -457,9 +462,11 @@ describe("Goals commitments", () => {
     });
     return render(
       <QueryClientProvider client={client}>
-        <MemoryRouter>
-          <Goals />
-        </MemoryRouter>
+        <ToastProvider>
+          <MemoryRouter>
+            <Goals />
+          </MemoryRouter>
+        </ToastProvider>
       </QueryClientProvider>,
     );
   }
