@@ -8,6 +8,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.core.models import Base, TimestampMixin
 from app.domains.settings.consent import DEFAULT_COACH_SOURCES
 from app.domains.settings.methods import DEFAULT_COACH_METHODS
+from app.domains.settings.surfaces import default_surfaces
 
 
 class UserSettings(Base, TimestampMixin):
@@ -40,5 +41,13 @@ class UserSettings(Base, TimestampMixin):
     # Days (ISO) the owner answered "Not together" to Money's one-occasion card (#574).
     money_occasion_dismissed: Mapped[list] = mapped_column(
         JSON, nullable=False, default=list, server_default=text("'[]'")
+    )
+    # Views the owner added to their own pages (#573): {"home": [[{view_id, props}]],
+    # "health": [[...]]}. One list of screens per surface; see ``surfaces.py``.
+    surfaces: Mapped[dict] = mapped_column(
+        JSON,
+        nullable=False,
+        default=default_surfaces,
+        server_default=text('\'{"home": [], "health": []}\''),
     )
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())

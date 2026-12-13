@@ -172,9 +172,11 @@ def _utc_instant(value: datetime | None) -> datetime | None:
 def _card(task: Task, zone: BoardZone, day: date, tz: ZoneInfo) -> BoardCard:
     return BoardCard(
         task_id=task.id,
+        status=task.status,
         reference=f"T-{task.reference_number}",
         title=task.title,
         zone=zone,
+        created_at=_utc_instant(task.created_at),
         life_area=task.life_area,
         estimated_minutes=task.estimated_minutes,
         scheduled_date=task.scheduled_date,
@@ -239,6 +241,26 @@ async def read_whiteboard(
         .scalars()
         .all()
     )
+    # A task the owner skipped today stays on screen 1 (dimmed, with Restore);
+    # it leaves tomorrow. A system-closed Missed occurrence is not "skipped by
+    # the owner" and never shows here.
+    skipped_today = list(
+        (
+            await db.execute(
+                select(Task).where(
+                    Task.user_id == user_id,
+                    Task.deleted_at.is_(None),
+                    Task.status == "skipped",
+                    Task.auto_skipped_at.is_(None),
+                    Task.scheduled_date <= day,
+                    Task.updated_at >= day_start,
+                    Task.updated_at < day_end,
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
     crossed_tasks = list(
         (
             await db.execute(
@@ -256,7 +278,7 @@ async def read_whiteboard(
         .all()
     )
 
-    today_tasks: list[Task] = []
+    today_tasks: list[Task] = list(skipped_today)
     this_week_tasks: list[Task] = []
     someday_tasks: list[Task] = []
     buckets = {"today": today_tasks, "this_week": this_week_tasks, "someday": someday_tasks}

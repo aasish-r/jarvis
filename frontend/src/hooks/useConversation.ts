@@ -15,20 +15,6 @@ import { applyEffects } from "../lib/effects";
 import { queryKeys } from "../lib/queryKeys";
 import type { ViewReference } from "../types/conversation";
 
-/**
- * Idle Panel Set seam. When the Side Panel is idle on `/` it renders the warm
- * paper board (#219). A turn's views replace it; when the Panel Set is empty
- * (fresh conversation) this is what renders. The board self-fetches its read,
- * so the reference carries no params.
- */
-const IDLE_VIEWS: ViewReference[] = [
-  {
-    component_id: "tasks.whiteboard",
-    title: "Whiteboard",
-    params: {},
-  },
-];
-
 /** Ordered, deduped by component id — a Panel Set holds at most one of each. */
 function dedupeByComponent(views: ViewReference[]): ViewReference[] {
   const seen = new Set<string>();
@@ -51,9 +37,17 @@ export function useConversation() {
   const [thinking, setThinking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isStreaming, setIsStreaming] = useState(false);
-  const [livePanelSet, setLivePanelSet] = useState<ViewReference[] | null>(
+  const [livePanelSet, setLivePanelSetState] = useState<ViewReference[] | null>(
     null,
   );
+  // Counts every time Jarvis puts views in the Pane (a turn, a confirmation, a
+  // reference chip). Home uses it to know a Pane is new and should cover the
+  // home screens again after the owner pressed Home.
+  const [paneSeq, setPaneSeq] = useState(0);
+  const setLivePanelSet = useCallback((views: ViewReference[] | null) => {
+    setLivePanelSetState(views);
+    if (views && views.length > 0) setPaneSeq((seq) => seq + 1);
+  }, []);
 
   // Reload rebuilds the Panel Set from the most recent assistant turn that
   // rendered views — every view it emitted, in order, not just the last one.
@@ -126,7 +120,7 @@ export function useConversation() {
       }
       return result;
     },
-    [refreshConversation],
+    [refreshConversation, setLivePanelSet],
   );
 
   const send = useCallback(
@@ -189,14 +183,14 @@ export function useConversation() {
       }
       return succeeded;
     },
-    [queryClient, refreshConversation],
+    [queryClient, refreshConversation, setLivePanelSet],
   );
 
   const clear = useCallback(async () => {
     const fresh = await clearConversation();
     setLivePanelSet(null);
     queryClient.setQueryData(queryKeys.conversation(), fresh);
-  }, [queryClient]);
+  }, [queryClient, setLivePanelSet]);
 
   // A bell suggestion is a conversation starter: seed the assistant turn that
   // renders the suggestions.review Pane, then surface it immediately. The pane
@@ -211,7 +205,7 @@ export function useConversation() {
       await refreshConversation();
       return result;
     },
-    [refreshConversation],
+    [refreshConversation, setLivePanelSet],
   );
 
   // A Money "Needs a look" row opens the same review a bell Money item does:
@@ -225,14 +219,17 @@ export function useConversation() {
       await refreshConversation();
       return result;
     },
-    [refreshConversation],
+    [refreshConversation, setLivePanelSet],
   );
 
   // A tap on a Conversation marker opens its subject in the Side Panel: the
   // given views replace the Panel Set, the Conversation stays where it is.
-  const openInPane = useCallback((views: ViewReference[]) => {
-    setLivePanelSet(dedupeByComponent(views));
-  }, []);
+  const openInPane = useCallback(
+    (views: ViewReference[]) => {
+      setLivePanelSet(dedupeByComponent(views));
+    },
+    [setLivePanelSet],
+  );
 
   return {
     conversation,
@@ -243,7 +240,7 @@ export function useConversation() {
     error,
     isStreaming,
     panelSet,
-    idleViews: IDLE_VIEWS,
+    paneSeq,
     send,
     clear,
     startSuggestionReview,

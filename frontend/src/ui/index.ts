@@ -54,3 +54,10 @@ export {
 export { ShellIconButton } from "./ShellIconButton";
 export { SHELL_ICON_CLASS } from "./shellControl";
 export { HomeIcon, MenuIcon, ChevronLeftIcon, ChevronRightIcon } from "./icons";
+export {
+  TaskRow,
+  TaskRowMenu,
+  type TaskRowProps,
+  type TaskRowState,
+  type TaskRowMenuItem,
+} from "./TaskRow";

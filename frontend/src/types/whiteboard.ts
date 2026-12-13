@@ -41,6 +41,13 @@ export interface BoardCard {
   reference: string;
   title: string;
   zone: BoardZone;
+  /**
+   * The task's own status. "in_progress" reads "Started"; "skipped" stays on
+   * Home's Today for the day it was skipped. Absent on a pre-#573 payload.
+   */
+  status?: string;
+  /** With `board_rank`, the order key that keeps a crossed-off row in place. */
+  created_at?: string;
   life_area: "work" | "personal";
   estimated_minutes: number | null;
   scheduled_date: string | null;

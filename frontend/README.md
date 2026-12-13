@@ -53,6 +53,12 @@ per-token fields (`streamingText`, `pendingUser`, `thinking`, `error`,
 `isStreaming`), so a streamed token re-renders the transcript, not the shell.
 `send` resolves `true`/`false`; the composer restores the draft on `false`.
 
+## Home and surfaces
+
+`pages/Home.tsx` is `/`, mounted by the shell (`AppShell`'s `SidePanel`), not by a route. Screen 1 is Today (`components/home/TodayScreen.tsx`: one `ui/TaskRow` list from `useWhiteboard` + `useWhiteboardActions`, the add line, the right column). Further screens come only from `UserSettings.surfaces.home`, read and written through `hooks/useSurface.ts`: `useSurface("home" | "health")` returns `{ screens, add, remove, has }`, and `add`/`remove` save optimistically and toast with Undo. `components/AddToSurfaceButton.tsx` is the Pane-header button (`surface="home"`; Health passes `"health"`). Which views may be added is `lib/surfaces.ts` (`ADDABLE_VIEW_IDS`, kept in step with the backend allowlist); screens swipe in `components/home/ScreenTrack.tsx` (CSS scroll-snap, dots, arrow keys).
+
+A Pane covers Home until the Home icon is pressed; the shell then leaves it behind a chip "Jarvis is showing: X ›" (`paneSeq` from `useConversation` tells a new Pane from a parked one). A reply that came with a view carries a reference chip in the rail (`AssistantConversation`) that reopens it.
+
 ## Notes render once
 
 `/notes` and the `notes.list` Pane draw note cards from the **one** renderer,

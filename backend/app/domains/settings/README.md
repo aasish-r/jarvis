@@ -10,6 +10,7 @@ Owns per-user preferences — push level, coach consent, planner setup. (The bac
 - `push.py` — push-level semantics: `Initiation`, `PUSH_LEVELS`, `semantics`, `allows_initiation`, `directness_guide`. Pure (no DB imports) so copy prompts can use it.
 - `consent.py` — coach-consent semantics: `ConsentFamily`, `CONSENT_FAMILIES`, `DEFAULT_COACH_SOURCES`, `normalize_coach_sources`, `allows_read`, `enabled_families`. Pure.
 - `methods.py` — optional coaching-method storage contract: `COACH_METHOD_KEYS`, `DEFAULT_COACH_METHODS` (all on), `normalize_coach_methods`. Pure; owns the keys so settings never imports coaching.
+- `surfaces.py` — the views an owner added to their own pages (#573): `SURFACE_NAMES` (`home`, `health`), the `SURFACE_VIEW_IDS` allowlist, `default_surfaces`, `normalize_surfaces`. Pure.
 - `router.py` — HTTP surface mounted at `/api/settings`.
 
 ## Model and invariants
@@ -21,6 +22,7 @@ Owns per-user preferences — push level, coach consent, planner setup. (The bac
 - `rail_collapsed_by_page` defaults to `{}`; it is legacy state from the deleted Companion Rail (ADR-0017) and is retained but no longer read by any surface. `show_planner_setup` defaults to `True`.
 - `health_page` defaults to `{}`: the viewer's Health page arrangement and tip history (#555, ADR-0061), `{"profiles": {owner_id: {"pinned": [card keys], "hidden": [card keys]}}, "tips": {tip key: ISO date last shown}}`. Written only by `set_health_card_placement` (Pin to top / Hide, newest pin first; emits `settings`) and `record_health_tip_shown`; read by `get_health_page_state`. Cards themselves are never stored.
 - `money_occasion_dismissed` defaults to `[]`: ISO days whose Money "one occasion?" card the owner answered "Not together" (#574). Written by `set_money_occasion_dismissed` (emits `finance`), read by `get_money_occasion_dismissed`; kept to the latest 200.
+- `surfaces` (#573) is a non-null JSON map `{"home": [[{view_id, props}]], "health": [[...]]}`: each surface is a list of **screens**, each screen an ordered list of added views. Home's screen 1 is Today and is not stored, so `home[0]` is screen 2; Health reuses the same shape for "Add to Health". `PATCH /api/settings` takes `surfaces` with any subset of the surfaces; a surface sent replaces that surface's whole screen list, the others keep their value. A `view_id` outside the one allowlist of self-fetching views (`tasks.whiteboard`, `planner.dayCalendar`, `fitness.weight_trend`) is a 422, an empty screen is dropped, and a stored id that later leaves the allowlist is ignored on read.
 - `memory_enabled` (`"Let Jarvis remember things"`, #290) defaults to `True`; it gates **new** memory saves only. Existing facts stay visible and are still injected into the Assistant's context when it is off.
 
 ## Push level (1–5)

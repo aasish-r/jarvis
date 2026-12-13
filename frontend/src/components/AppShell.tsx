@@ -22,6 +22,7 @@ import {
   PaneRevealContext,
 } from "./conversationReveal";
 import { PanelSet } from "./PanelSet";
+import { Home } from "../pages/Home";
 import { PlannerHandoffProvider } from "./PlannerHandoff";
 import { TopNav } from "./TopNav";
 import {
@@ -69,6 +70,15 @@ function AppShellBody({ userName, onLogout }: Props) {
   const { railOpen, setRailOpen, toggleRail } = useRail(isMobileLayout);
   useRailShortcut(toggleRail);
 
+  // The Pane covers Home's screens until Home is pressed. Pressing Home parks
+  // the Pane behind a chip (it stays reachable); any new Pane covers Home again.
+  // `paneSeq` counts Panes Jarvis opened, so "parked" means "the one at parkedSeq".
+  const { paneSeq = 0 } = useConversationSpine();
+  const [parkedSeq, setParkedSeq] = useState<number | null>(0);
+  const paneParked = parkedSeq === paneSeq;
+  const parkPane = useCallback(() => setParkedSeq(paneSeq), [paneSeq]);
+  const showPane = useCallback(() => setParkedSeq(null), []);
+
   /**
    * A bell suggestion opens as a review in the Conversation: the seed lands the
    * review Pane in the Panel Set, and this makes sure the Conversation itself is
@@ -98,6 +108,7 @@ function AppShellBody({ userName, onLogout }: Props) {
         onOpenConversation={
           isMobileLayout ? openConversationForReview : undefined
         }
+        onHome={parkPane}
       />
       <PlannerHandoffProvider>
         <ConversationRevealContext.Provider value={openConversationForReview}>
@@ -106,12 +117,16 @@ function AppShellBody({ userName, onLogout }: Props) {
               <MobileShell
                 compactHome={compactHome}
                 workspace={isHome ? null : <Outlet />}
+                paneParked={paneParked}
+                onShowPane={showPane}
                 railOpen={railOpen}
                 onSetRailOpen={setRailOpen}
               />
             ) : (
               <DesktopShell
                 workspace={isHome ? null : <Outlet />}
+                paneParked={paneParked}
+                onShowPane={showPane}
                 railOpen={railOpen}
                 onToggleRail={toggleRail}
               />
@@ -130,11 +145,15 @@ function AppShellBody({ userName, onLogout }: Props) {
 function MobileShell({
   compactHome,
   workspace,
+  paneParked,
+  onShowPane,
   railOpen,
   onSetRailOpen,
 }: {
   compactHome: boolean;
   workspace: ReactNode;
+  paneParked: boolean;
+  onShowPane(): void;
   railOpen: boolean;
   onSetRailOpen(open: boolean): void;
 }) {
@@ -144,8 +163,12 @@ function MobileShell({
         className="flex min-h-0 flex-1 flex-col"
         data-conversation={railOpen ? "open" : "collapsed"}
       >
-        <div className="min-h-0 flex-1 overflow-y-auto">
-          <SidePanel workspace={workspace} />
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+          <SidePanel
+            workspace={workspace}
+            paneParked={paneParked}
+            onShowPane={onShowPane}
+          />
         </div>
         {compactHome && (
           <div className="shrink-0 border-t border-border-subtle bg-bg-card px-4 py-3">
@@ -176,10 +199,14 @@ function MobileShell({
  */
 function DesktopShell({
   workspace,
+  paneParked,
+  onShowPane,
   railOpen,
   onToggleRail,
 }: {
   workspace: ReactNode;
+  paneParked: boolean;
+  onShowPane(): void;
   railOpen: boolean;
   onToggleRail(): void;
 }) {
@@ -250,7 +277,11 @@ function DesktopShell({
         className="group flex min-h-0 min-w-0 flex-1"
         data-conversation={railOpen ? "open" : "collapsed"}
       >
-        <SidePanel workspace={workspace} />
+        <SidePanel
+          workspace={workspace}
+          paneParked={paneParked}
+          onShowPane={onShowPane}
+        />
       </main>
     </div>
   );
@@ -289,13 +320,20 @@ function ConversationBar({
   );
 }
 
-function SidePanel({ workspace }: { workspace: ReactNode }) {
-  const { panelSet, idleViews } = useConversationSpine();
-  const views = panelSet.length > 0 ? panelSet : idleViews;
+function SidePanel({
+  workspace,
+  paneParked,
+  onShowPane,
+}: {
+  workspace: ReactNode;
+  paneParked: boolean;
+  onShowPane(): void;
+}) {
+  const { panelSet } = useConversationSpine();
 
   // The URL owns the right zone: a module route is a Workspace deep-link and
-  // keeps the zone until you navigate away; `/` shows the Panel Set (or idle).
-  // The Panel Set is ephemeral and never overrides an active Workspace.
+  // keeps the zone until you navigate away. On `/` the Pane covers Home's
+  // screens while it is fresh; Home pressed leaves it behind a chip.
   if (workspace) {
     return (
       <aside className="flex min-w-0 flex-1 bg-bg-rail">
@@ -306,21 +344,29 @@ function SidePanel({ workspace }: { workspace: ReactNode }) {
     );
   }
 
-  if (views.length === 0) {
+  if (panelSet.length > 0 && !paneParked) {
     return (
       <aside className="flex min-w-0 flex-1 bg-bg-rail">
-        <div className="m-auto flex flex-col items-center gap-3 px-6 py-8">
-          <p className="text-sm text-text-dim">
-            Ask Jarvis to bring something into view.
-          </p>
-        </div>
+        <PanelSet views={panelSet} />
       </aside>
     );
   }
 
   return (
-    <aside className="flex min-w-0 flex-1 bg-bg-rail">
-      <PanelSet views={views} />
+    <aside className="flex min-w-0 flex-1 flex-col bg-bg-rail">
+      {panelSet.length > 0 ? (
+        <div className="shrink-0 px-4 pt-3 md:px-8">
+          <Button
+            variant="ghost"
+            size="sm"
+            data-testid="pane-chip"
+            onClick={onShowPane}
+          >
+            Jarvis is showing: {panelSet[0].title} ›
+          </Button>
+        </div>
+      ) : null}
+      <Home />
     </aside>
   );
 }

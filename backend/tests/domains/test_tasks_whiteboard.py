@@ -174,9 +174,11 @@ async def test_card_matches_the_web_contract(client, db, sample_user):
 
     assert card == {
         "task_id": task.id,
+        "status": "scheduled",
         "reference": f"T-{task.reference_number}",
         "title": "Shape me",
         "zone": "today",
+        "created_at": task.created_at.replace(tzinfo=UTC).isoformat().replace("+00:00", "Z"),
         "life_area": "work",
         "estimated_minutes": 25,
         "scheduled_date": DAY.isoformat(),
@@ -661,3 +663,42 @@ async def test_the_crossed_pile_resets_at_local_midnight_without_writes(client, 
         )
     assert (await db.execute(select(func.count()).select_from(TaskEvent))).scalar_one() == 0
     assert not db.new and not db.dirty
+
+
+async def test_a_task_scheduled_far_ahead_is_someday_with_its_date(client, db, sample_user):
+    far = await _task(
+        db,
+        sample_user.id,
+        "Next quarter",
+        status="scheduled",
+        scheduled_date=DAY + timedelta(days=60),
+    )
+
+    body = (await _read(client, sample_user.id)).json()
+
+    card = next(card for card in _cards(body, "someday") if card["task_id"] == far.id)
+    assert card["scheduled_date"] == (DAY + timedelta(days=60)).isoformat()
+    assert card["zone"] == "someday"
+
+
+async def test_a_task_skipped_today_stays_on_today_and_leaves_tomorrow(client, db, sample_user):
+    day_start, _ = await day_bounds(db, sample_user.id, DAY)
+    skipped = await _task(db, sample_user.id, "Skipped now", status="skipped", scheduled_date=DAY)
+    skipped.updated_at = day_start + timedelta(hours=3)
+    await db.flush()
+
+    today_body = (await _read(client, sample_user.id)).json()
+    next_body = (await _read(client, sample_user.id, day=DAY + timedelta(days=1))).json()
+
+    card = next(card for card in _cards(today_body, "today") if card["task_id"] == skipped.id)
+    assert card["status"] == "skipped"
+    assert skipped.id not in _ids(next_body, "today")
+
+
+async def test_a_started_task_reports_its_status(client, db, sample_user):
+    started = await _task(db, sample_user.id, "Underway", status="in_progress", scheduled_date=DAY)
+
+    body = (await _read(client, sample_user.id)).json()
+
+    card = next(card for card in _cards(body, "today") if card["task_id"] == started.id)
+    assert card["status"] == "in_progress"

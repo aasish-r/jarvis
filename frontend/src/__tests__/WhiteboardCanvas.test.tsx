@@ -70,6 +70,7 @@ vi.mock("../api/conversation", () => convoApi);
 const taskApi = vi.hoisted(() => ({
   getTask: vi.fn(),
   deleteTask: vi.fn<() => Promise<void>>(async () => {}),
+  restoreTask: vi.fn(async () => ({})),
   logQuota: vi.fn(async () => ({})),
 }));
 
@@ -79,6 +80,7 @@ vi.mock("../api/tasks", async (importOriginal) => {
     ...actual,
     getTask: taskApi.getTask,
     deleteTask: taskApi.deleteTask,
+    restoreTask: taskApi.restoreTask,
     logQuota: taskApi.logQuota,
   };
 });
@@ -791,35 +793,21 @@ describe("WhiteboardCanvas card details and delete", () => {
     ).toBeInTheDocument();
   });
 
-  it("deletes a card from the menu once the confirmation is accepted", async () => {
+  it("deletes a card from the menu at once, with an Undo toast and no confirmation", async () => {
     renderBoard();
 
     await openCardMenu("T-1043");
     await chooseMenuItem("Delete");
-    expect(
-      screen.getByRole("dialog", { name: "Delete task" }),
-    ).toBeInTheDocument();
 
-    await press(screen.getByRole("button", { name: "Delete" }));
-
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     await waitFor(() => expect(taskApi.deleteTask).toHaveBeenCalledWith("1"));
     await waitFor(() =>
       expect(screen.queryByText("Write the spec")).not.toBeInTheDocument(),
     );
     expect(screen.getByText("Deleted.")).toBeInTheDocument();
-  });
 
-  it("keeps the card when the delete confirmation is cancelled", async () => {
-    renderBoard();
-
-    await openCardMenu("T-1043");
-    await chooseMenuItem("Delete");
-    await press(screen.getByRole("button", { name: "Cancel" }));
-
-    expect(taskApi.deleteTask).not.toHaveBeenCalled();
-    expect(
-      within(region("Today")).getByText("Write the spec"),
-    ).toBeInTheDocument();
+    await press(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(taskApi.restoreTask).toHaveBeenCalledWith("1"));
   });
 
   it("opens the detail modal from a tap on the phone list", async () => {

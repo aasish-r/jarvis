@@ -160,6 +160,12 @@ export async function skipTask(
   return res.data;
 }
 
+/** Undo of Delete or Skip: a soft-deleted or skipped task comes back open. */
+export async function restoreTask(id: string): Promise<TaskResponse> {
+  const res = await api.post<TaskResponse>(`/tasks/${id}/restore`);
+  return res.data;
+}
+
 export async function deferTask(
   id: string,
   newDate?: string,
@@ -263,11 +269,6 @@ export async function listBoardTasks(
 
 export async function deleteTask(id: string): Promise<void> {
   await api.delete(`/tasks/${id}`);
-}
-
-/** Undo a delete: a soft-deleted task comes back as it was. */
-export async function restoreTask(id: string): Promise<void> {
-  await api.post(`/tasks/${id}/restore`);
 }
 
 export async function reorderTask(

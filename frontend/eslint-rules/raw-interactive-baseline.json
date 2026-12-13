@@ -3,10 +3,8 @@
   "files": [
     "src/api/resource.ts",
     "src/components/AcceptRejectControls.tsx",
-    "src/components/AppShell.tsx",
     "src/components/AttachmentLightbox.tsx",
     "src/components/AttachmentThumb.tsx",
-    "src/components/BacklogDrawer.tsx",
     "src/components/BellCard.tsx",
     "src/components/BellDropdown.tsx",
     "src/components/BoardCoachContext.tsx",
@@ -49,7 +47,6 @@
     "src/components/SlotFormFields.tsx",
     "src/components/StatusMenu.tsx",
     "src/components/TaskLinkPicker.tsx",
-    "src/components/TopNav.tsx",
     "src/components/VisitBriefBuilder.tsx",
     "src/components/VisitBriefPrint.tsx",
     "src/components/WeeklyReflectionBellItem.tsx",

@@ -34,9 +34,7 @@ vi.mock("../hooks/useConversation", () => ({
     error: null,
     isStreaming: false,
     panelSet: conversation.panelSet,
-    idleViews: [
-      { component_id: "tasks.whiteboard", title: "Whiteboard", params: {} },
-    ],
+    paneSeq: 0,
     send: vi.fn(),
     clear: vi.fn(),
     approvePending: vi.fn(),
@@ -52,6 +50,28 @@ const whiteboard = vi.hoisted(() => ({
 
 vi.mock("../hooks/useWhiteboard", () => ({
   useWhiteboard: () => ({ board: whiteboard.board, loading: false }),
+}));
+
+vi.mock("../hooks/useSettings", () => ({
+  useSettings: () => ({ settings: null, loading: false }),
+}));
+vi.mock("../hooks/useFinance", () => ({
+  useFinanceBills: () => ({ data: [] }),
+}));
+vi.mock("../hooks/useDayPlan", () => ({
+  useDayPlan: () => ({ dayPlan: undefined }),
+}));
+vi.mock("../hooks/useOpenTasks", () => ({
+  useOpenTasks: () => ({ tasks: [], loading: false, error: null }),
+}));
+vi.mock("../hooks/useBoardCoach", () => ({
+  useBoardCoach: () => ({
+    ambientLine: null,
+    suggestions: [],
+    acceptSuggestion: vi.fn(),
+    discussSuggestion: vi.fn(),
+    refresh: vi.fn(),
+  }),
 }));
 
 vi.mock("../components/BellDropdown", () => ({
@@ -156,55 +176,36 @@ describe("whiteboard home", () => {
     mockViewport(false);
   });
 
-  it("renders the whiteboard as the idle Side Panel on `/`", () => {
+  it("renders Today as Home's first screen on `/`", () => {
     renderHome();
 
-    const panel = screen.getByTestId("view-panel");
-    expect(panel).toHaveAttribute("data-component-id", "tasks.whiteboard");
-    expect(panel).toHaveAttribute("data-fill", "true");
-    expect(screen.getByTestId("whiteboard-canvas")).toBeInTheDocument();
     expect(screen.getByText("Write the spec")).toBeInTheDocument();
-  });
-
-  it("lets a turn replace the idle board with another view", () => {
-    conversation.panelSet = [
-      {
-        component_id: "tasks.list",
-        title: "Task list",
-        params: { tasks: [{ id: "9", title: "Ship ticket" }] },
-      },
-    ];
-
-    renderHome();
-
+    expect(screen.queryByTestId("view-panel")).not.toBeInTheDocument();
     expect(screen.queryByTestId("whiteboard-canvas")).not.toBeInTheDocument();
-    expect(screen.getByText("Ship ticket")).toBeInTheDocument();
-    expect(screen.getByTestId("view-panel")).toHaveAttribute(
-      "data-component-id",
-      "tasks.list",
-    );
   });
 
   it("puts a fill view first in a mixed Panel Set", () => {
     render(
-      <ConfirmProvider>
-        <ToastProvider>
-          <PanelSet
-            views={[
-              {
-                component_id: "tasks.list",
-                title: "Task list",
-                params: { tasks: [{ id: "9", title: "Ship ticket" }] },
-              },
-              {
-                component_id: "tasks.whiteboard",
-                title: "Whiteboard",
-                params: {},
-              },
-            ]}
-          />
-        </ToastProvider>
-      </ConfirmProvider>,
+      <QueryClientProvider client={queryClient}>
+        <ConfirmProvider>
+          <ToastProvider>
+            <PanelSet
+              views={[
+                {
+                  component_id: "tasks.list",
+                  title: "Task list",
+                  params: { tasks: [{ id: "9", title: "Ship ticket" }] },
+                },
+                {
+                  component_id: "tasks.whiteboard",
+                  title: "Whiteboard",
+                  params: {},
+                },
+              ]}
+            />
+          </ToastProvider>
+        </ConfirmProvider>
+      </QueryClientProvider>,
     );
 
     const panels = screen.getAllByTestId("view-panel");
@@ -213,7 +214,7 @@ describe("whiteboard home", () => {
     expect(panels[1]).toHaveAttribute("data-component-id", "tasks.list");
   });
 
-  it("shows the mobile list and keeps the Conversation reachable at mobile width", () => {
+  it("shows Today and keeps the Conversation reachable at mobile width", () => {
     mockViewport(true);
     conversation.messages = [
       { id: "m1", role: "assistant", content: "Morning." },
@@ -221,8 +222,7 @@ describe("whiteboard home", () => {
 
     renderHome();
 
-    expect(screen.getByTestId("whiteboard-mobile-list")).toBeInTheDocument();
-    expect(screen.queryByTestId("whiteboard-canvas")).not.toBeInTheDocument();
+    expect(screen.getByText("Write the spec")).toBeInTheDocument();
     expect(screen.queryByLabelText("Message Jarvis")).not.toBeInTheDocument();
 
     fireEvent.click(
@@ -231,7 +231,6 @@ describe("whiteboard home", () => {
 
     expect(screen.getByLabelText("Message Jarvis")).toBeInTheDocument();
     // Expanding the Conversation must not unmount the board or its data.
-    expect(screen.getByTestId("whiteboard-mobile-list")).toBeInTheDocument();
     expect(screen.getByText("Write the spec")).toBeInTheDocument();
   });
 });

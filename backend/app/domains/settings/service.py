@@ -12,6 +12,7 @@ from app.domains.settings.consent import (
 from app.domains.settings.methods import normalize_coach_methods
 from app.domains.settings.models import UserSettings
 from app.domains.settings.push import Initiation, allows_initiation
+from app.domains.settings.surfaces import normalize_surfaces
 
 logger = logging.getLogger(__name__)
 
@@ -76,8 +77,9 @@ async def get_memory_enabled(db: AsyncSession, user_id: str) -> bool:
 async def update_settings(db: AsyncSession, settings: UserSettings, data: dict) -> UserSettings:
     coach_sources = data.get("coach_sources")
     coach_methods = data.get("coach_methods")
+    surfaces = data.get("surfaces")
     for key, value in data.items():
-        if key in ("coach_sources", "coach_methods"):
+        if key in ("coach_sources", "coach_methods", "surfaces"):
             continue
         setattr(settings, key, value)
     if coach_sources is not None:
@@ -90,6 +92,10 @@ async def update_settings(db: AsyncSession, settings: UserSettings, data: dict) 
             {key: value for key, value in coach_methods.items() if value is not None}
         )
         settings.coach_methods = merged_methods
+    if surfaces is not None:
+        settings.surfaces = normalize_surfaces(
+            {**normalize_surfaces(settings.surfaces), **surfaces}
+        )
     await db.flush()
     write_effect(EffectResource.settings)
     logger.info("UserSettings updated user=%s", settings.user_id)

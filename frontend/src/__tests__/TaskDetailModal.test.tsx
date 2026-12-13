@@ -388,7 +388,9 @@ describe("TaskDetailModal delete", () => {
       .mockReset()
       .mockResolvedValue([] as TaskEvent[]);
     vi.mocked(deleteTask).mockReset().mockResolvedValue(undefined);
-    vi.mocked(restoreTask).mockReset().mockResolvedValue(undefined);
+    vi.mocked(restoreTask)
+      .mockReset()
+      .mockResolvedValue({} as TaskResponse);
     vi.mocked(useGoals)
       .mockReset()
       .mockReturnValue({

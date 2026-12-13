@@ -137,6 +137,15 @@ function PaneProbe() {
   return <PanelSet views={views} />;
 }
 
+function PaneIds() {
+  const { panelSet } = useConversationSpine();
+  return (
+    <span data-testid="pane-ids">
+      {panelSet.map((view) => view.component_id).join(",")}
+    </span>
+  );
+}
+
 function renderConversation(entry = "/") {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -149,6 +158,7 @@ function renderConversation(entry = "/") {
             <AssistantConversation />
             <PaneProbe />
             <LocationProbe />
+            <PaneIds />
           </ConversationSpineProvider>
         </MemoryRouter>
       </ToastProvider>
@@ -276,6 +286,22 @@ describe("AssistantConversation", () => {
 
     await screen.findByText("Here are your tasks.");
     expect(screen.queryByTestId("view-reference")).not.toBeInTheDocument();
+  });
+
+  it("carries a reference chip that reopens the view in the Pane", async () => {
+    renderConversation("/goals");
+
+    const chip = await screen.findByRole("button", { name: "Task list ›" });
+    // The view itself never renders in the rail, and a confirmation has no chip.
+    expect(
+      screen.queryByRole("button", { name: /Confirm action/ }),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(chip);
+
+    expect(screen.getByTestId("pane-ids")).toHaveTextContent(/^tasks\.list$/);
+    expect(screen.getByTestId("location")).toHaveTextContent("/");
+    expect(screen.queryByText("Ship ticket 24")).not.toBeInTheDocument();
   });
 
   it("keeps destructive confirmations out of the transcript", async () => {
