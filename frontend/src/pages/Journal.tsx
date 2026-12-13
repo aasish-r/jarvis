@@ -261,7 +261,7 @@ export function Journal() {
         </SectionLabel>
 
         <div className="flex items-center gap-2 mb-8">
-          <Heading variant="hero" as="h1" className="font-normal">
+          <Heading variant="display" as="h1">
             {isToday ? "How was today?" : "How was that day?"}
           </Heading>
         </div>

@@ -481,7 +481,7 @@ export function Money() {
     >
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <Heading variant="hero" as="h1" className="font-normal">
+          <Heading variant="display" as="h1">
             Money
           </Heading>
         </div>

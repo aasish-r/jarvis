@@ -184,7 +184,7 @@ export function Focus() {
   return (
     <div className="max-w-4xl space-y-4 px-6 py-8" data-testid="focus-page">
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border-subtle pb-3">
-        <Heading as="h1" variant="hero">
+        <Heading as="h1" variant="display">
           Focus
         </Heading>
         <div className="flex items-center gap-3">

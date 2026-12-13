@@ -57,7 +57,7 @@ export function ChangePassword({ onChangePassword, onSignOut }: Props) {
   return (
     <div className="min-h-screen bg-bg-page flex items-center justify-center px-4">
       <div className="w-full max-w-sm">
-        <Heading as="h1" variant="hero" className="text-center mb-8">
+        <Heading as="h1" variant="display" className="text-center mb-8">
           Jarvis
         </Heading>
         <Heading as="h2" variant="section">

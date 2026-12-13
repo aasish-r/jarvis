@@ -68,7 +68,7 @@ export function Health() {
   return (
     <div className="mx-auto w-full min-w-0 max-w-[720px] space-y-4 px-4 py-6 md:px-6 md:py-8">
       <header className="flex items-center justify-between gap-3">
-        <Heading as="h1" variant="hero" className="min-w-0 truncate">
+        <Heading as="h1" variant="display" className="min-w-0 truncate">
           {profile && shared ? `${profile.name}’s health` : "Health"}
         </Heading>
         <HealthProfileSelector />

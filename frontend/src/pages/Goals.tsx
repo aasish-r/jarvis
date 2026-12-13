@@ -277,7 +277,7 @@ export function Goals() {
   return (
     <div className="mx-auto max-w-[1100px]">
       <div className="mb-6 flex items-center justify-between">
-        <Heading variant="hero" as="h1" className="font-normal">
+        <Heading variant="display" as="h1">
           Goals
         </Heading>
       </div>

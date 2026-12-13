@@ -43,7 +43,7 @@ export function PlannerHeader({
   return (
     <div className="sticky top-0 z-10 bg-bg-page px-4 py-3 border-b border-border-subtle">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <h1 className="font-serif text-hero font-normal text-text-primary ">
+        <h1 className="font-serif text-display font-normal text-text-primary">
           Planner
         </h1>
 

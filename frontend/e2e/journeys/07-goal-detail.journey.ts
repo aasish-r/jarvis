@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("a goal opens on the Goals page with its progress notes, newest first, and a note added elsewhere appears without a reload", async ({
+test("a goal opens in place on the Goals page, and Delete is immediate with an Undo", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -28,59 +28,37 @@ test("a goal opens on the Goals page with its progress notes, newest first, and 
   const otherId = (await other.json()).id as string;
 
   try {
-    const notes = [
-      { date: "2026-11-01", note: "E2E older note" },
-      { date: "2026-11-15", note: "E2E newer note" },
-    ];
-    for (const data of notes) {
-      const res = await page.request.post(`/api/goals/${goalId}/progress`, {
-        headers,
-        data,
-      });
-      expect(res.ok()).toBeTruthy();
-    }
-
-    // The goal's row in the list opens its detail in place (no dialog).
+    // Progress notes are written only by the Assistant now (#578 removed the
+    // REST create route), so this journey proves the page itself: the row
+    // opens the goal in place, and Delete is immediate with an Undo (#576).
     await page.goto("/goals");
     const list = page.getByRole("navigation", { name: "Goals" });
     await list.getByTestId(`goal-row-${goalId}`).click();
     await expect(page).toHaveURL(new RegExp(`goal=${goalId}$`));
     await expect(page.getByRole("dialog")).toHaveCount(0);
-    const detail = page.getByRole("region", { name });
-    await expect(detail).toBeVisible();
+    await expect(page.getByRole("region", { name })).toBeVisible();
     await expect(page.getByTestId("goal-workspace-header")).toContainText(name);
 
-    // Every note is in the Progress notes feed, newest first: date and text, no mood.
-    const feed = page.getByTestId("goal-progress-note");
-    await expect(feed).toHaveCount(2);
-    await expect(feed.nth(0)).toContainText("E2E newer note");
-    await expect(feed.nth(0)).not.toContainText("of 5");
-    await expect(feed.nth(1)).toContainText("E2E older note");
-
-    // Notes never appear in the History day panel.
-    await expect(page.getByTestId("goal-history-day-panel")).not.toContainText(
-      "E2E newer note",
-    );
-
-    // A note written outside this browser (no Effects reach the page) shows
-    // when the goal is opened again, without reloading.
-    const today = new Date();
-    const iso = [
-      today.getFullYear(),
-      String(today.getMonth() + 1).padStart(2, "0"),
-      String(today.getDate()).padStart(2, "0"),
-    ].join("-");
-    const third = await page.request.post(`/api/goals/${goalId}/progress`, {
-      headers,
-      data: { date: iso, note: "E2E reopen note" },
-    });
-    expect(third.ok()).toBeTruthy();
-    // Open another goal, then this one again: the sections refetch on mount.
+    // Another goal opens in the same place, then this one again.
     await list.getByTestId(`goal-row-${otherId}`).click();
-    await list.getByTestId(`goal-row-${goalId}`).click();
-    await expect(page.getByTestId("goal-progress-note").first()).toContainText(
-      "E2E reopen note",
+    await expect(page.getByTestId("goal-workspace-header")).toContainText(
+      `${name} other`,
     );
+    await list.getByTestId(`goal-row-${goalId}`).click();
+
+    // Delete asks nothing; the toast's Undo brings the goal back.
+    await page
+      .getByTestId("goal-workspace-header")
+      .getByRole("button", { name: "Delete" })
+      .click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    const toast = page
+      .getByRole("status")
+      .filter({ hasText: `Deleted ${name}.` });
+    await expect(toast).toBeVisible();
+    await expect(list.getByTestId(`goal-row-${goalId}`)).toHaveCount(0);
+    await toast.getByRole("button", { name: "Undo" }).click();
+    await expect(list.getByTestId(`goal-row-${goalId}`)).toBeVisible();
   } finally {
     // Always remove the seeded goal, even when an assertion failed.
     await page.request.delete(`/api/goals/${otherId}`, { headers });

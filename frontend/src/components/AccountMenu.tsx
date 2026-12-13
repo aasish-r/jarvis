@@ -58,12 +58,15 @@ export function AccountMenu({
   useEffect(() => {
     if (!open) return;
     panelRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
-    function onKeyDown(event: globalThis.KeyboardEvent) {
-      if (event.key === "Escape") anchorRef.current?.focus();
-    }
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
   }, [open]);
+
+  // Popover calls this on Escape and on a click outside. Focus goes back to
+  // the name here, in the same call: a separate keydown listener would be
+  // removed by the closing re-render before it ran, leaving focus on <body>.
+  function close() {
+    setOpen(false);
+    anchorRef.current?.focus();
+  }
 
   function onMenuKeyDown(event: KeyboardEvent) {
     const items = Array.from(
@@ -95,7 +98,7 @@ export function AccountMenu({
       </Button>
       <Popover
         open={open}
-        onClose={() => setOpen(false)}
+        onClose={close}
         anchorRef={anchorRef}
         panelRef={panelRef}
         align="end"
