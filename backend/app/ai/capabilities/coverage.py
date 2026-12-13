@@ -278,6 +278,12 @@ DOMAIN_COVERAGE: Mapping[str, Coverage] = {
         # outside the chat. finance.rename_account renames any live account in
         # words ("call ••6148 my Millennia card"), undone by the hidden
         # finance.restore_account_name.
+        # Tell-Jarvis edits (#574): finance.annotate_transactions changes many spending
+        # rows at once from a description (a Tag for an occasion, a Head for a kind of
+        # spending, a Comment for anything else) in one write; the hidden
+        # finance.restore_transactions undoes the whole batch. It rides on the same
+        # per-row write path as finance.update_expense, so rules and Memory are unchanged.
+        # The Money page's one-occasion card is a derived read, not a tool.
         primary_write="finance.log_expense",
         reads=("finance.summary", "finance.list_transactions"),
     ),
