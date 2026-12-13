@@ -849,6 +849,7 @@ async def invoke_action_route(
             "assistant",
             f"{trust.summarize(capability, params)}{suffix}.",
             view_references=views,
+            capability_calls=[capability.name],
         )
         outcome.action.message_id = message.id
         await db.flush()
@@ -1027,12 +1028,16 @@ async def _execute_pending(
 
     message = None
     if not from_journal:
+        # The line records the call that ran, so a later turn replays it before
+        # "Done — …" (#564) and reads the approval as done, not as a claim it
+        # never made (phone, 14 Dec: "still waiting for your approval").
         message = await append_message(
             db,
             conversation_id,
             "assistant",
             f"Done — {pending.summary.lower()}.",
             view_references=[view.to_dict() for view in result.views],
+            capability_calls=[pending.capability_name],
         )
     # An approved destructive action runs through the same trust seam as an
     # auto-applied write, so record its UndoSpec and link it to the confirmation
@@ -1165,6 +1170,7 @@ async def undo_action_route(
             "assistant",
             content,
             view_references=[view.to_dict() for view in result.views],
+            capability_calls=[capability.name],
         )
         message_id = message.id
     await db.commit()
