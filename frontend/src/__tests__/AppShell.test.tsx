@@ -46,9 +46,13 @@ vi.mock("../hooks/useConversation", async () => {
         error: null,
         isStreaming: false,
         panelSet: livePanelSet ?? mockedConversation.panelSet,
-        idleViews: [
-          { component_id: "tasks.whiteboard", title: "Whiteboard", params: {} },
-        ],
+        // A Pane Jarvis opened this session has a newer sequence than the
+        // parked start (0); a persisted one from a reload stays parked.
+        paneSeq: livePanelSet
+          ? 2
+          : mockedConversation.panelSet.length > 0
+            ? 1
+            : 0,
         send: vi.fn(),
         clear: vi.fn(),
         startSuggestionReview: vi.fn(),
@@ -84,6 +88,29 @@ const mockedWhiteboard = vi.hoisted(() => ({
 
 vi.mock("../hooks/useWhiteboard", () => ({
   useWhiteboard: () => ({ board: mockedWhiteboard.board, loading: false }),
+}));
+
+// Home's own data hooks answer quietly here; the Home page has its own suite.
+vi.mock("../hooks/useSettings", () => ({
+  useSettings: () => ({ settings: null, loading: false }),
+}));
+vi.mock("../hooks/useFinance", () => ({
+  useFinanceBills: () => ({ data: [] }),
+}));
+vi.mock("../hooks/useDayPlan", () => ({
+  useDayPlan: () => ({ dayPlan: undefined }),
+}));
+vi.mock("../hooks/useOpenTasks", () => ({
+  useOpenTasks: () => ({ tasks: [], loading: false, error: null }),
+}));
+vi.mock("../hooks/useBoardCoach", () => ({
+  useBoardCoach: () => ({
+    ambientLine: null,
+    suggestions: [],
+    acceptSuggestion: vi.fn(),
+    discussSuggestion: vi.fn(),
+    refresh: vi.fn(),
+  }),
 }));
 
 /** The shell switches layout on this query; tests run at desktop width. */
@@ -144,12 +171,15 @@ vi.mock("../components/TopNav", () => ({
   TopNav: ({
     bellSlot,
     onOpenConversation,
+    onHome,
   }: {
     bellSlot?: React.ReactNode;
     onOpenConversation?: () => void;
+    onHome?: () => void;
   }) => (
     <header data-testid="topnav">
       {bellSlot}
+      <button onClick={onHome}>press-home</button>
       {onOpenConversation && (
         <button onClick={onOpenConversation}>menu-jarvis</button>
       )}
@@ -314,14 +344,37 @@ describe("AppShell", () => {
     expect(screen.getByLabelText("Message Jarvis")).not.toBeVisible();
   });
 
-  it("keeps the idle Side Panel to the whiteboard, with no day line", () => {
+  it("shows Home screen 1 when no Pane is open, with no day line", () => {
     renderShell("/");
 
-    const panel = screen.getByTestId("view-panel");
-    expect(panel).toHaveAttribute("data-component-id", "tasks.whiteboard");
-    expect(screen.getByText(/nothing on the board yet/i)).toBeInTheDocument();
-    // The home idle pane is not a status surface; the day line lives on Journal.
+    expect(
+      screen.getByRole("heading", { name: "Today · Friday 23 October" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId("view-panel")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("pane-chip")).not.toBeInTheDocument();
     expect(screen.queryByTestId("coaching-day-line")).not.toBeInTheDocument();
+  });
+
+  it("leaves a Pane behind a chip when Home is pressed, and the chip brings it back", () => {
+    mockedConversation.panelSet = [
+      { component_id: "tasks.list", title: "Task list", params: { tasks: [] } },
+    ];
+    renderShell("/");
+    expect(screen.getByTestId("view-panel")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText("press-home"));
+
+    expect(screen.queryByTestId("view-panel")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Today · Friday 23 October" }),
+    ).toBeInTheDocument();
+    const chip = screen.getByTestId("pane-chip");
+    expect(chip).toHaveTextContent("Jarvis is showing: Task list ›");
+
+    fireEvent.click(chip);
+
+    expect(screen.getByTestId("view-panel")).toBeInTheDocument();
+    expect(screen.queryByTestId("pane-chip")).not.toBeInTheDocument();
   });
 
   it("renders a destructive confirmation in the persistent Side Panel", () => {

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { listMemories } from "../api/memories";
 import { buildMemoryGroups } from "../lib/memoryGroups";
-import type { ConversationAction } from "../types/conversation";
+import type { ConversationAction, ViewReference } from "../types/conversation";
 import {
   Button,
   ChevronLeftIcon,
@@ -109,6 +109,17 @@ export function AssistantConversation({ onCollapse }: Props) {
     if (location.pathname !== "/") navigate("/");
   }
 
+  /**
+   * A reply that came with a view carries a small reference chip. The view
+   * itself never renders in the rail: tapping the chip reopens it as the Pane,
+   * which covers Home (G4).
+   */
+  function openViews(views: ViewReference[]) {
+    openInPane(views);
+    revealPane();
+    if (location.pathname !== "/") navigate("/");
+  }
+
   async function handleSend() {
     const message = draft.trim();
     if (!message || isStreaming) return;
@@ -169,6 +180,8 @@ export function AssistantConversation({ onCollapse }: Props) {
             role={message.role}
             content={message.content}
             actions={message.actions}
+            views={message.view_references}
+            onOpenViews={openViews}
             onUndo={undoAction}
             onOpenMemory={openMemory}
           />
@@ -316,6 +329,8 @@ function MessageBubble({
   content,
   thinking,
   actions,
+  views,
+  onOpenViews,
   onUndo,
   onOpenMemory,
 }: {
@@ -323,6 +338,8 @@ function MessageBubble({
   content: string;
   thinking?: boolean;
   actions?: ConversationAction[];
+  views?: ViewReference[];
+  onOpenViews?: (views: ViewReference[]) => void;
   onUndo?: (actionId: string) => Promise<void>;
   onOpenMemory?: (memoryId: string) => Promise<void>;
 }) {
@@ -344,6 +361,24 @@ function MessageBubble({
           <Markdown>{content}</Markdown>
         )}
       </div>
+      {views && views.length > 0 && onOpenViews && (
+        <div className="mt-1 flex max-w-[80%] flex-wrap gap-1">
+          {views.map((view) => (
+            <Button
+              key={view.component_id}
+              type="button"
+              variant="ghost"
+              size="sm"
+              data-testid="view-reference-chip"
+              onClick={() =>
+                onOpenViews([view, ...views.filter((v) => v !== view)])
+              }
+            >
+              {view.title} ›
+            </Button>
+          ))}
+        </div>
+      )}
       {actions && actions.length > 0 && onUndo && (
         <div className="max-w-[80%]">
           <ActionList

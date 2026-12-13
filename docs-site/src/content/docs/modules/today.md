@@ -1,10 +1,12 @@
 ---
 title: Today and the conversation
-description: The home screen, where you talk to Jarvis and see today's board, your review queue and coaching.
+description: Home, where you talk to Jarvis and see today's list, extra screens you add, your review queue and coaching.
 sidebar:
   order: 1
 covers:
-  - frontend/src/pages/Today.tsx
+  - frontend/src/pages/Home.tsx
+  - frontend/src/components/home/**
+  - frontend/src/hooks/useSurface.ts
   - frontend/src/components/AppShell.tsx
   - frontend/src/hooks/useConversation.ts
   - frontend/src/components/AssistantConversation.tsx
@@ -25,11 +27,11 @@ covers:
   - backend/app/ai/capabilities/suggestions.py
 ---
 
-Home is where Jarvis lives. You talk to the assistant, and it answers questions and makes changes across every other module. When nothing else is open, the rest of the screen shows today's board.
+Home is where Jarvis lives. You talk to the assistant, and it answers questions and makes changes across every other module. Beside it, Home shows today's list.
 
 ## Where to find it
 
-Home is the `/` address. You land here when you open Jarvis. On desktop the conversation sits on the left of every screen, open by default on module pages too, with the page beside it. On mobile it sits behind a compact conversation bar that shows "Jarvis" and a message count. Tap it to open the conversation in a drawer.
+Home is the `/` address, and the house icon at the left of the top bar always brings you back to it, like Android's home button. You land here when you open Jarvis. On desktop the conversation sits on the left of every screen, open by default on module pages too, with the page beside it. On mobile it sits behind a compact conversation bar that shows "Jarvis" and a message count. Tap it to open the conversation in a drawer.
 
 On desktop the top bar's **Jarvis** button collapses the conversation to a slim rail. The "J" on the rail expands it again, and a dot there tells you there is a new message. Each page you visit remembers its own state. The Settings sections count as one page, so moving between them keeps the conversation as you left it. Below the desktop width, a module page opens with the conversation collapsed.
 
@@ -41,16 +43,17 @@ Type in the "Message Jarvis" box. A new thread says "Ask me anything." Jarvis ca
 
 ### See what Jarvis opens
 
-The area beside the conversation is the side panel. When Jarvis shows you something (a task list, your day, a goal, a suggestion to review), it opens there. When nothing is open, the panel shows the Whiteboard. On other pages, the page you are on fills that space.
+The area beside the conversation is the side panel. When Jarvis shows you something (a task list, your day, a goal, a suggestion to review), it opens there and covers Home. A reply that came with a view carries a small chip such as "Weight trend ›"; tap it to open the view again. Press the house icon and Home comes back on screen 1, with a chip "Jarvis is showing: Weight trend ›" that brings the view back. On other pages, the page you are on fills that space.
 
-### Work the Whiteboard
+### Work today's list
 
-The Whiteboard is today's board. Its header shows how many tasks are open and how many you have crossed off. Cards sit in zones:
+Screen 1 of Home is **Today · Sunday 13 December**: one list of today's tasks. Press the circle to cross a task off in place; press it again to reopen it. A started task says "Started". Each row's **⋯** menu (mouse, keyboard or touch) has **Open details**, **Skip**, **Move earlier**, **Move later** and **Delete**. A skipped task stays on the list dimmed with a dashed circle and "Skipped", and its menu offers **Restore**. Delete has no confirmation: an **Undo** toast brings it back.
 
-- **Today** and **Crossed off** are always visible.
-- **This week** and **Someday** sit in a second row. Use the **Show** and **Hide** control to open or fold it.
+The add line ("Add or pull in a task…") finds your open tasks, backlog included. **Enter** pulls the highlighted one into today; with no match it creates the task. **Backlog · N** opens the backlog drawer. The column on the right shows the next event on your calendar and the coach's line, plus a bill or a habit only when it is due today.
 
-Tick a card to cross it off. A crossed-off card can be restored. You can move cards in your day earlier or later. **Put today on the calendar** sends today's cards to the [calendar](/modules/calendar/), which suggests times. See [Tasks](/modules/tasks/) for more on tasks.
+### Add views to Home
+
+When a Pane shows the whiteboard, your day or the weight trend, its header has **Add to Home**. The view moves to the next Home screen with room (a new one if needed) and a toast says "Added Weight trend to Home · screen 2 · Undo". Swipe or two-finger scroll between screens, press the arrow keys with the screens focused, or tap the dots. Hover or focus an added view and press **Remove from Home**; a screen left empty disappears. Your screens are saved with your settings, so they are the same on every device.
 
 ### Review what Jarvis picked up
 
@@ -78,7 +81,7 @@ Only as a last resort does the bell ask for the statement's password itself, one
 
 ## Ask Jarvis
 
-- "What's on my board today?"
+- "What's on my list today?"
 - "How did yesterday go?"
 - "Let's do my weekly review."
 - "Show me what's waiting in my review queue."
@@ -93,8 +96,8 @@ See [everything the assistant can do](/assistant/capabilities/).
 ## Words you'll see
 
 - **Side panel**: the area beside the conversation where Jarvis opens views.
-- **Whiteboard**: today's board, grouped into zones.
-- **Zone**: one of Today, This week, Someday or Crossed off.
+- **Home screen**: one swipeable page of Home. Screen 1 is Today; the others hold views you added.
+- **Whiteboard**: the full board of Today, This week, Someday and Crossed off, a view you can add to Home.
 - **Check-back**: an overdue task that appears in the bell the day after it was due. It never sends a push.
 - **Statement unlock**: a bell item asking for one missing private detail, or last of all a statement's password, answered in a masked box.
 - **Card name**: a bell item asking what you call a credit card, answered in place.

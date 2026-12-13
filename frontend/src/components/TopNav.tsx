@@ -18,6 +18,8 @@ interface Props {
   bellSlot: React.ReactNode;
   /** Below `md` only: opens the Conversation Drawer from the hamburger menu. */
   onOpenConversation?: () => void;
+  /** Pressing Home: Home always lands on screen 1, leaving any Pane behind a chip. */
+  onHome?: () => void;
 }
 
 const VERBS = [
@@ -60,6 +62,7 @@ export function TopNav({
   onLogout,
   bellSlot,
   onOpenConversation,
+  onHome,
 }: Props) {
   const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -71,6 +74,7 @@ export function TopNav({
           to="/"
           aria-label="Home"
           title="Home"
+          onClick={onHome}
           aria-current={location.pathname === "/" ? "page" : undefined}
           className={SHELL_ICON_CLASS}
         >

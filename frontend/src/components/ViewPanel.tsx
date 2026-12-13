@@ -1,5 +1,8 @@
 import type { ViewReference } from "../types/conversation";
 import { ViewComponentHost } from "../viewComponents";
+import { AddToSurfaceButton } from "./AddToSurfaceButton";
+import { isAddableView } from "../lib/surfaces";
+import { Text } from "../ui";
 
 /**
  * One section of the Panel Set. A panel takes one of two layouts, and the
@@ -28,6 +31,14 @@ export function ViewPanel({
         data-component-id={view.component_id}
         data-fill="true"
       >
+        {isAddableView(view.component_id) ? (
+          <header className="flex min-h-11 shrink-0 items-center justify-between gap-3 border-b border-border-subtle px-6">
+            <Text as="h2" variant="body-strong">
+              {view.title}
+            </Text>
+            <AddToSurfaceButton surface="home" view={view} />
+          </header>
+        ) : null}
         <ViewComponentHost
           componentId={view.component_id}
           payload={view.params}
@@ -42,8 +53,9 @@ export function ViewPanel({
       data-testid="view-panel"
       data-component-id={view.component_id}
     >
-      <header className="border-b border-border-subtle px-6 py-4">
+      <header className="flex items-center justify-between gap-3 border-b border-border-subtle px-6 py-4">
         <h2 className="text-lg text-text-primary">{view.title}</h2>
+        <AddToSurfaceButton surface="home" view={view} />
       </header>
       <div className="px-6 py-6">
         <ViewComponentHost

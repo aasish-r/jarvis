@@ -47,24 +47,24 @@ the design system owns its own breakpoints.
 
 Defined in `../index.css` (`@theme`). Names are stable; values are look A.
 
-| Token (utility suffix) | Value | Use |
-| --- | --- | --- |
-| `bg-page`, `bg-card`, `bg-danger-bg` | `#f7f4ee` | Ground: page, top bar. There are no white cards, so `bg-card` is the ground. |
-| `bg-rail` | `#f1ece2` | Conversation rail |
-| `bg-hover` | `#efe9dd` | Row hover and selected |
-| `bg-chip`, `accent-gold-pale`, `life-work-bg` | `#ece3d2` | Chips, running chip, tracks |
-| `bg-menu`, `bg-edit` | `#fdfbf7` | Menus, dialogs, toasts, edit fields |
-| `text-primary`, `bg-button-primary` | `#1f1c18` | Ink: text, primary button |
-| `text-secondary` | `#4a443b` | Supporting text, nav |
-| `text-muted`, `text-dim`, `border-strong` | `#62594d` | Meta, labels, secondary-button and field line |
-| `accent-umber`, `accent-gold-dark`, `border-focus`, `life-work-text` | `#8a5a1f` | The one accent: links, ghost buttons, timers, focus ring, chart line (hover `accent-umber-hover` `#5e3c1b`) |
-| `accent-gold` | `#c89b63` | FILL only (dots, chart fill). Never text. |
-| `accent-gold-soft` | `#e5d6bc` | Undo text on the ink toast |
-| `accent-red` | `#a8452c` | Delete text only (and a field error) |
-| `text-nontext`, `text-disabled` | `#8c8270` | Empty circles, axis lines, disabled |
-| `border-default`, `border-subtle` | `#ddd5c6` | The single hairline |
-| `border-menu` | `#cfc6b6` | Menu surface border |
-| `scrim` | ink at 35% | Behind dialogs |
+| Token (utility suffix)                                               | Value      | Use                                                                                                         |
+| -------------------------------------------------------------------- | ---------- | ----------------------------------------------------------------------------------------------------------- |
+| `bg-page`, `bg-card`, `bg-danger-bg`                                 | `#f7f4ee`  | Ground: page, top bar. There are no white cards, so `bg-card` is the ground.                                |
+| `bg-rail`                                                            | `#f1ece2`  | Conversation rail                                                                                           |
+| `bg-hover`                                                           | `#efe9dd`  | Row hover and selected                                                                                      |
+| `bg-chip`, `accent-gold-pale`, `life-work-bg`                        | `#ece3d2`  | Chips, running chip, tracks                                                                                 |
+| `bg-menu`, `bg-edit`                                                 | `#fdfbf7`  | Menus, dialogs, toasts, edit fields                                                                         |
+| `text-primary`, `bg-button-primary`                                  | `#1f1c18`  | Ink: text, primary button                                                                                   |
+| `text-secondary`                                                     | `#4a443b`  | Supporting text, nav                                                                                        |
+| `text-muted`, `text-dim`, `border-strong`                            | `#62594d`  | Meta, labels, secondary-button and field line                                                               |
+| `accent-umber`, `accent-gold-dark`, `border-focus`, `life-work-text` | `#8a5a1f`  | The one accent: links, ghost buttons, timers, focus ring, chart line (hover `accent-umber-hover` `#5e3c1b`) |
+| `accent-gold`                                                        | `#c89b63`  | FILL only (dots, chart fill). Never text.                                                                   |
+| `accent-gold-soft`                                                   | `#e5d6bc`  | Undo text on the ink toast                                                                                  |
+| `accent-red`                                                         | `#a8452c`  | Delete text only (and a field error)                                                                        |
+| `text-nontext`, `text-disabled`                                      | `#8c8270`  | Empty circles, axis lines, disabled                                                                         |
+| `border-default`, `border-subtle`                                    | `#ddd5c6`  | The single hairline                                                                                         |
+| `border-menu`                                                        | `#cfc6b6`  | Menu surface border                                                                                         |
+| `scrim`                                                              | ink at 35% | Behind dialogs                                                                                              |
 
 Menu surface = `bg-menu` + 1px `border-menu` + `shadow-floating`
 (`0 8px 24px rgba(31,28,24,.14)`), used for menus, dialogs, drawers and
@@ -86,15 +86,15 @@ Radius: `rounded-sm` 4 (inputs), `rounded-lg` / `rounded-md` 8 (buttons, menus),
 `text-label`. Sentence case everywhere; no `uppercase`, no letter-spacing
 (only `tracking-display` on the page title).
 
-| Role | Primitive | Rendered |
-| --- | --- | --- |
-| Page title | `Heading variant="display"` | Fraunces 36/1.15, 400 |
-| Section heading | `Heading variant="section"` / `"hero"` | Inter 20/1.3, 600 |
-| Row title | `Text variant="body-strong"` | 15, 500 |
-| Body | `Text variant="body"` | 15/1.5 |
-| Label | `Text variant="label"`, `SectionLabel` | 13, 600, muted |
-| Small / meta | `Text variant="muted"` | 13, muted |
-| Floor | `Text variant="micro"` / `"dim"` | 12 |
+| Role            | Primitive                              | Rendered              |
+| --------------- | -------------------------------------- | --------------------- |
+| Page title      | `Heading variant="display"`            | Fraunces 36/1.15, 400 |
+| Section heading | `Heading variant="section"` / `"hero"` | Inter 20/1.3, 600     |
+| Row title       | `Text variant="body-strong"`           | 15, 500               |
+| Body            | `Text variant="body"`                  | 15/1.5                |
+| Label           | `Text variant="label"`, `SectionLabel` | 13, 600, muted        |
+| Small / meta    | `Text variant="muted"`                 | 13, muted             |
+| Floor           | `Text variant="micro"` / `"dim"`       | 12                    |
 
 Fraunces is for the page title and Journal entry text only (the Journal
 editor keeps it). Everything else is Inter. Utilities: `text-xs` 12,

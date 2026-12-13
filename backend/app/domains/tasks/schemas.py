@@ -371,6 +371,9 @@ class BoardCard(BaseModel):
     reference: str
     title: str
     zone: BoardZone
+    #: When the task landed; with ``board_rank`` it is the order key a client
+    #: needs to merge today's crossed-off rows back in place (#573).
+    created_at: datetime
     life_area: LifeArea
     estimated_minutes: int | None
     scheduled_date: date | None

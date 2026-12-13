@@ -177,6 +177,7 @@ def _card(task: Task, zone: BoardZone, day: date, tz: ZoneInfo) -> BoardCard:
         reference=f"T-{task.reference_number}",
         title=task.title,
         zone=zone,
+        created_at=_utc_instant(task.created_at),
         life_area=task.life_area,
         estimated_minutes=task.estimated_minutes,
         scheduled_date=task.scheduled_date,

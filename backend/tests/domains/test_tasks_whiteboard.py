@@ -177,6 +177,7 @@ async def test_card_matches_the_web_contract(client, db, sample_user):
         "reference": f"T-{task.reference_number}",
         "title": "Shape me",
         "zone": "today",
+        "created_at": task.created_at.replace(tzinfo=UTC).isoformat().replace("+00:00", "Z"),
         "life_area": "work",
         "estimated_minutes": 25,
         "scheduled_date": DAY.isoformat(),

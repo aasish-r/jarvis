@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { deleteTask } from "../api/tasks";
+import { deleteTask, restoreTask, skipTask } from "../api/tasks";
 import type {
   BoardCard,
   BoardNeighbours,
@@ -8,7 +8,7 @@ import type {
   NoteColor,
   WhiteboardRead,
 } from "../types/whiteboard";
-import { useToast, useConfirm } from "../ui";
+import { useToast } from "../ui";
 import { useViewActionInvoker } from "./useViewActionInvoker";
 import type { ViewComponentAction } from "../viewComponents/registry";
 
@@ -42,7 +42,16 @@ export interface WhiteboardActionHandlers {
   complete(card: BoardCard): void;
   restore(card: BoardCard): void;
   color(card: BoardCard, color: NoteColor | null): void;
+  /** Delete at once; the toast's Undo restores it (no confirmation). */
   remove(card: BoardCard): void;
+  /** Skip a card; it stays on Today, dimmed, until tomorrow. Undo restores it. */
+  skip(card: BoardCard): void;
+  /** Bring a skipped card back to the open list. */
+  unskip(card: BoardCard): void;
+  /** Pull any open task (backlog included) into today. */
+  pull(taskId: string): void;
+  /** Create a task for today through the ordinary create path. */
+  create(title: string): void;
 }
 
 function withoutCard(zones: BoardZones, taskId: string): BoardZones {
@@ -100,7 +109,6 @@ export function useWhiteboardActions(
   actions: Record<string, ViewComponentAction> | undefined,
 ): WhiteboardActionHandlers {
   const toast = useToast();
-  const confirm = useConfirm();
   const invoker = useViewActionInvoker(componentId, actions);
   const [local, setLocal] = useState<{
     board: WhiteboardRead | null;
@@ -248,37 +256,136 @@ export function useWhiteboardActions(
     },
 
     /**
-     * Delete is the card menu's one destructive edit. It rides the repo's one
-     * confirmation primitive (`useConfirm`), then calls the ordinary task
-     * DELETE — not a board gesture and not a trust-spine Capability, because a
+     * Delete is soft: the row leaves at once and the toast's Undo restores it
+     * (`POST /tasks/{id}/restore`), so no confirmation stands in the way (G7).
+     * It is the ordinary task DELETE, not a trust-spine Capability, because a
      * destructive Capability would stage its confirmation in the Conversation
-     * and replace the board. The write declares the `tasks` Effect, so the
+     * and replace the surface. The write declares the `tasks` Effect, so the
      * board refetches without a manual refetch here.
      */
     remove(card) {
       void (async () => {
-        const confirmed = await confirm({
-          title: "Delete task",
-          message: `Delete “${card.title}”? This can't be undone.`,
-          confirmLabel: "Delete",
-          tone: "danger",
-        });
-        if (!confirmed) return;
-        const optimistic = withoutCard(zones, card.task_id);
-        setLocal({ board, zones: optimistic });
+        setLocal({ board, zones: withoutCard(zones, card.task_id) });
         setRemovingTaskId(card.task_id);
         try {
           await deleteTask(card.task_id);
-          toast({ message: "Deleted." });
+          toast({
+            message: "Deleted.",
+            actionLabel: "Undo",
+            onAction: () => {
+              void restoreTask(card.task_id)
+                .then(() => setLocal(null))
+                .catch(() =>
+                  toast({ message: "Couldn't undo that.", tone: "danger" }),
+                );
+            },
+          });
         } catch {
           setLocal(null);
           toast({
-            message: "Couldn't delete that card. It's back on the board.",
+            message: "Couldn't delete that task. It's back on the list.",
             tone: "danger",
           });
         } finally {
           setRemovingTaskId(null);
         }
+      })();
+    },
+
+    skip(card) {
+      void (async () => {
+        setLocal({
+          board,
+          zones: {
+            ...zones,
+            today: zones.today.map((item) =>
+              item.task_id === card.task_id
+                ? { ...item, status: "skipped" }
+                : item,
+            ),
+          },
+        });
+        setRemovingTaskId(card.task_id);
+        try {
+          await skipTask(card.task_id);
+          toast({
+            message: "Skipped.",
+            actionLabel: "Undo",
+            onAction: () => {
+              void restoreTask(card.task_id)
+                .then(() => setLocal(null))
+                .catch(() =>
+                  toast({ message: "Couldn't undo that.", tone: "danger" }),
+                );
+            },
+          });
+        } catch {
+          setLocal(null);
+          toast({
+            message: "Couldn't skip that task. It's back on the list.",
+            tone: "danger",
+          });
+        } finally {
+          setRemovingTaskId(null);
+        }
+      })();
+    },
+
+    unskip(card) {
+      void (async () => {
+        setLocal({
+          board,
+          zones: {
+            ...zones,
+            today: zones.today.map((item) =>
+              item.task_id === card.task_id
+                ? { ...item, status: "scheduled" }
+                : item,
+            ),
+          },
+        });
+        setRemovingTaskId(card.task_id);
+        try {
+          await restoreTask(card.task_id);
+        } catch {
+          setLocal(null);
+          toast({ message: "Couldn't restore that task.", tone: "danger" });
+        } finally {
+          setRemovingTaskId(null);
+        }
+      })();
+    },
+
+    pull(taskId) {
+      void run(
+        "board_update",
+        taskId,
+        { task_id: taskId, gesture: "place", zone: "today" },
+        zones,
+        "Added to today.",
+      );
+    },
+
+    create(title) {
+      void (async () => {
+        const result = await invoker.run({
+          actionId: "capture",
+          itemId: "new-task",
+          params: { title, scheduled_date: board?.date },
+          failureMessage: "Couldn't add that task. Try again.",
+          successMessage: (outcome) =>
+            outcome.output?.needs_clarification
+              ? String(
+                  outcome.output.message ??
+                    "That looks like a task you already have.",
+                )
+              : "Added to today.",
+          undo: {
+            onUndone: () => setLocal(null),
+            failureMessage: "Couldn't undo that one.",
+          },
+        });
+        if (result) setLocal(null);
       })();
     },
   };
