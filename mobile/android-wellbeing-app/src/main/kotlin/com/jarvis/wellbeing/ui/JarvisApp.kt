@@ -183,7 +183,7 @@ fun JarvisApp(
                     onSeedRejected = { chatSeed = null },
                 )
 
-                JarvisTab.Home -> HomeScreen()
+                JarvisTab.Home -> HomeScreen(onMessage = { selectedIndex = JarvisTab.Jarvis.ordinal })
             }
         }
     }
