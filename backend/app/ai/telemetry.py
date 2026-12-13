@@ -39,6 +39,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
+import anyio
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -203,7 +204,11 @@ async def _deliver(record: LLMCallRecord, scope: LLMCallScope) -> None:
         logger.debug("LLM call not persisted (no session/sink) purpose=%s", record.purpose)
         return
     scope.session.add(_row(record))
-    await scope.session.flush()
+    # Shielded: this runs from a stream's ``finally`` when a client disconnects,
+    # under an anyio cancel scope that would otherwise cut the flush off halfway
+    # and leave the SQLite connection holding the write lock (#570).
+    with anyio.CancelScope(shield=True):
+        await scope.session.flush()
 
 
 def _row(record: LLMCallRecord) -> LLMCall:

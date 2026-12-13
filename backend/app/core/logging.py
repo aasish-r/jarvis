@@ -14,9 +14,8 @@ from contextvars import ContextVar
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-from starlette.middleware.base import BaseHTTPMiddleware
-from starlette.requests import Request
-from starlette.responses import Response
+from starlette.datastructures import MutableHeaders
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 request_id_var: ContextVar[str] = ContextVar("request_id", default="-")
 
@@ -117,26 +116,40 @@ def configure_logging(level: str = "INFO") -> None:
     logging.getLogger("litellm").setLevel(logging.WARNING)
 
 
-class RequestIDMiddleware(BaseHTTPMiddleware):
-    async def dispatch(self, request: Request, call_next) -> Response:
+class RequestIDMiddleware:
+    """Give every HTTP request an id: log context, ``X-Request-ID`` header, access line.
+
+    Pure ASGI on purpose, never ``BaseHTTPMiddleware``: that runs the app in a
+    separate task under an anyio cancel scope, so a client that leaves mid-stream
+    cancels whatever the app is awaiting, including a half-done SQLite write and
+    the connection teardown after it. On staging that left a connection holding
+    the write lock and every later write failed until a restart (#570).
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
         rid = os.urandom(4).hex()
         token = request_id_var.set(rid)
         logger = logging.getLogger(__name__)
+        method = scope["method"]
+        path = scope["path"]
+
+        async def send_with_request_id(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                MutableHeaders(scope=message)["X-Request-ID"] = rid
+                logger.info("%s %s %s → %s", rid, method, path, message["status"])
+            await send(message)
+
         try:
-            response = await call_next(request)
-            logger.info(
-                "%s %s %s → %s",
-                rid,
-                request.method,
-                request.url.path,
-                response.status_code,
-            )
-            response.headers["X-Request-ID"] = rid
-            return response
+            await self.app(scope, receive, send_with_request_id)
         except Exception:
-            logger.exception(
-                "%s %s %s → unhandled exception", rid, request.method, request.url.path
-            )
+            logger.exception("%s %s %s → unhandled exception", rid, method, path)
             raise
         finally:
             request_id_var.reset(token)

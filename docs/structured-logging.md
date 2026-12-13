@@ -15,6 +15,7 @@ New file: `backend/app/core/logging.py`
 - Store in a `contextvars.ContextVar` so any logger in the call stack can access it
 - Add `X-Request-ID` response header
 - Log one summary line per request: `REQUEST_ID METHOD /path → STATUS`
+- Pure ASGI middleware, never `BaseHTTPMiddleware`: its cancel scope cut off SQLite writes when a client left a stream and left the database locked (#570; see `docs/architecture.md`)
 
 ## 2. Logging Configuration
 

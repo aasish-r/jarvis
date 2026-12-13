@@ -2,6 +2,7 @@ import logging
 from collections.abc import AsyncIterator, Awaitable, Callable, Hashable
 from contextlib import asynccontextmanager
 
+import anyio
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
@@ -132,16 +133,44 @@ def _after_rollback(session) -> None:
     session.info.pop(_POST_COMMIT_HOOKS, None)
 
 
+#: Upper bound on a shielded rollback. A rollback on a healthy connection takes
+#: milliseconds; this only stops a connection already broken by an earlier
+#: interrupted call from hanging the request forever.
+ROLLBACK_SHIELD_SECONDS = 2
+
+
+async def _commit_uninterrupted(session: AsyncSession) -> None:
+    """Commit; a cancellation arriving meanwhile waits until the commit is done.
+
+    A request or job can be cancelled through an anyio cancel scope (a client
+    that disconnects from a stream). anyio cancellation is level-triggered: it
+    cancels every later await too, so a commit or the connection teardown after
+    it would be cut off halfway, leaving the SQLite connection holding the write
+    lock until a restart (#570). Bounded by the busy timeout, so it cannot hang.
+    """
+    with anyio.CancelScope(shield=True):
+        await session.commit()
+
+
+async def _rollback_uninterrupted(session: AsyncSession) -> None:
+    """Roll back and release the connection even while being cancelled (#570)."""
+    with anyio.move_on_after(ROLLBACK_SHIELD_SECONDS, shield=True) as scope:
+        await session.rollback()
+    if scope.cancelled_caught:
+        logger.error("DB rollback did not finish in %ss", ROLLBACK_SHIELD_SECONDS)
+
+
 async def get_db() -> AsyncIterator[AsyncSession]:
     # Services call db.flush() to materialize writes; commit happens here at request end.
     async with async_session() as session:
         logger.debug("DB session opened")
         try:
             yield session
-            await session.commit()
+            await _commit_uninterrupted(session)
             logger.debug("DB session committed")
-        except Exception:
-            await session.rollback()
+        except BaseException:
+            # BaseException: a cancelled request must release its transaction too.
+            await _rollback_uninterrupted(session)
             logger.warning("DB session rolled back")
             raise
 
@@ -151,7 +180,7 @@ async def get_async_session():
     async with async_session() as session:
         try:
             yield session
-            await session.commit()
-        except Exception:
-            await session.rollback()
+            await _commit_uninterrupted(session)
+        except BaseException:
+            await _rollback_uninterrupted(session)
             raise

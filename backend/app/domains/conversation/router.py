@@ -5,6 +5,7 @@ import logging
 from collections.abc import AsyncIterator
 from datetime import date
 
+import anyio
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import ValidationError
@@ -437,12 +438,17 @@ async def turn_route(
             # unwinds (and its session rolls back) instead of leaking. The turn
             # commits before every model call (ADR-0063), so only the step in
             # flight is lost; earlier tool writes keep their AssistantAction.
-            if pending is not None:
-                pending.cancel()
-                with contextlib.suppress(asyncio.CancelledError):
-                    await pending
-            with contextlib.suppress(Exception, asyncio.CancelledError):
-                await events.aclose()
+            # Shielded: a disconnect is an anyio cancel scope, which cancels every
+            # later await too, so without the shield the turn's own cleanup (its
+            # telemetry flush, its rollback) would be cut off halfway and leave the
+            # SQLite connection holding the write lock (#570).
+            with anyio.CancelScope(shield=True):
+                if pending is not None:
+                    pending.cancel()
+                    with contextlib.suppress(asyncio.CancelledError):
+                        await pending
+                with contextlib.suppress(Exception, asyncio.CancelledError):
+                    await events.aclose()
         # Persist the turn before the client learns about its effects, so a
         # refetch triggered by those effects cannot race the commit. Earlier
         # steps already committed; this one saves the reply and the last step.
