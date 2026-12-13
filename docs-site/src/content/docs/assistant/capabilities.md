@@ -83,7 +83,7 @@ More about this area: [Calendar and focus](/modules/calendar/).
 | `planner.complete_slot` | Mark any planned slot done ('I finished that block'). | Does it right away |
 | `planner.uncomplete_slot` | Reopen a done slot, returning it to planned. | Does it right away |
 | `planner.start_focus` | Start an open-ended focus session now, or add tasks to the running one. | Does it right away |
-| `planner.finish_focus` | Finish the running focus session and open its check-in. | Does it right away |
+| `planner.finish_focus` | Finish (end, stop or cancel) the running focus session and open its check-in. | Does it right away |
 | `planner.create_focus_session` | Create a focus session of a known length. | Does it right away |
 | `planner.create_slot` | Create a planner slot (focus or meeting) with start/end and optional tasks or goal. | Does it right away |
 | `planner.update_slot` | Update a slot — attach, add, or remove tasks on a running focus session — plus its title, time, type, life area, effort, notes, goal. | Does it right away |
