@@ -6,7 +6,7 @@ atomic gate that lets exactly one caller execute it.
 """
 
 import logging
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from functools import lru_cache
 
 from sqlalchemy import select
@@ -59,6 +59,32 @@ async def get_pending(db: AsyncSession, pending_id: str) -> PendingAction | None
 
 async def get_active_pending(db: AsyncSession, pending_id: str) -> PendingAction | None:
     return await _pending_store.get_active(db, pending_id)
+
+
+PENDING_OPEN = "pending"
+PENDING_EXPIRED = "expired"
+
+
+async def pending_statuses(db: AsyncSession, pending_ids: list[str]) -> dict[str, str]:
+    """How each staged action stands: ``pending`` | ``approved`` | ``rejected`` | ``expired``.
+
+    Ids with no row are left out. A confirmation card persisted in the thread
+    reads this on reload so a resolved card stops offering its buttons.
+    """
+    if not pending_ids:
+        return {}
+    rows = (
+        await db.execute(select(PendingAction).where(PendingAction.id.in_(pending_ids)))
+    ).scalars()
+    now = datetime.now(UTC)
+    out: dict[str, str] = {}
+    for row in rows:
+        if row.resolution is not None:
+            out[row.id] = row.resolution
+            continue
+        expires = row.expires_at if row.expires_at.tzinfo else row.expires_at.replace(tzinfo=UTC)
+        out[row.id] = PENDING_EXPIRED if expires <= now else PENDING_OPEN
+    return out
 
 
 async def delete_pending(db: AsyncSession, pending_id: str) -> None:

@@ -6,6 +6,8 @@ export interface ConfirmationPayload extends Record<string, unknown> {
   pending_action_id: string;
   capability?: string;
   summary?: string;
+  /** Set by the server on a thread reload: how the staged action ended. */
+  status?: "pending" | "approved" | "rejected" | "expired";
 }
 
 /**
@@ -40,6 +42,15 @@ export function ConfirmationCard({
     }
   }
 
+  const resolvedLabel =
+    payload.status === "approved"
+      ? "Approved."
+      : payload.status === "rejected"
+        ? "Rejected."
+        : payload.status === "expired"
+          ? "Expired."
+          : null;
+
   return (
     <div
       data-testid="confirmation-card"
@@ -49,7 +60,9 @@ export function ConfirmationCard({
       <p className="mt-1 text-sm text-text-primary">
         {payload.summary ?? "The Assistant needs your confirmation."}
       </p>
-      {done ? (
+      {resolvedLabel ? (
+        <p className="mt-2 text-xs text-text-dim">{resolvedLabel}</p>
+      ) : done ? (
         <p className="mt-2 text-xs text-text-dim">Handled.</p>
       ) : (
         <div className="mt-3 flex items-center gap-2">

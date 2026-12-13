@@ -204,7 +204,13 @@ data class ConfirmationPayload(
     val capability: String? = null,
     val summary: String? = null,
     val items: List<ConfirmationItem> = emptyList(),
+    /** `pending` | `approved` | `rejected` | `expired`, set by the server on a thread reload. */
+    val status: String? = null,
 ) {
+    /** True once the staged action was approved, rejected or expired: no buttons. */
+    val isResolved: Boolean
+        get() = status == "approved" || status == "rejected" || status == "expired"
+
     companion object {
         fun from(params: Map<String, Any?>, fallbackId: String = ""): ConfirmationPayload {
             val id = (params["pending_action_id"] as? String).orEmpty().ifBlank { fallbackId }
@@ -213,6 +219,7 @@ data class ConfirmationPayload(
                 capability = (params["capability"] as? String)?.takeIf { it.isNotBlank() },
                 summary = (params["summary"] as? String)?.takeIf { it.isNotBlank() },
                 items = viewComponentConfirmationItems(params),
+                status = (params["status"] as? String)?.takeIf { it.isNotBlank() },
             )
         }
     }

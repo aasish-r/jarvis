@@ -179,6 +179,21 @@ async def _day_suffix(db: AsyncSession, user_id: str, action: AssistantAction | 
     return f" · {actions_service.day_phrase(day, await user_today(db, user_id))}"
 
 
+def _confirmation_pending_id(ref: object) -> str | None:
+    if not isinstance(ref, dict) or ref.get("component_id") != "assistant.confirmation":
+        return None
+    pending_id = (ref.get("params") or {}).get("pending_action_id")
+    return pending_id if isinstance(pending_id, str) and pending_id else None
+
+
+def _with_confirmation_status(ref: dict, statuses: dict[str, str]) -> dict:
+    """A confirmation card's reference carrying how its pending action ended (#577)."""
+    pending_id = _confirmation_pending_id(ref)
+    if pending_id is None or pending_id not in statuses:
+        return ref
+    return {**ref, "params": {**ref["params"], "status": statuses[pending_id]}}
+
+
 async def _conversation_out(
     db: AsyncSession, conversation: Conversation | None, user_id: str
 ) -> ConversationOut:
@@ -194,6 +209,13 @@ async def _conversation_out(
         if (memory_id := _remembered_id(action)) is not None
     ]
     memories = await memory_service.memories_by_ids(db, user_id, remembered_ids)
+    pending_ids = [
+        pid
+        for message in messages
+        for ref in message.view_references or []
+        if (pid := _confirmation_pending_id(ref)) is not None
+    ]
+    pending_status = await actions_service.pending_statuses(db, pending_ids)
     return ConversationOut(
         id=conversation.id if conversation is not None else "",
         status=conversation.status if conversation is not None else "active",
@@ -202,7 +224,10 @@ async def _conversation_out(
                 id=message.id,
                 role=message.role,
                 content=message.content,
-                view_references=message.view_references,
+                view_references=[
+                    _with_confirmation_status(ref, pending_status)
+                    for ref in message.view_references or []
+                ],
                 attachments=message.attachments,
                 actions=[
                     _action_out(action, today, memories)

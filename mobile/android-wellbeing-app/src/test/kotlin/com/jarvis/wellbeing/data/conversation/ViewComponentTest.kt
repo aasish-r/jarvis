@@ -153,6 +153,17 @@ class ViewComponentTest {
     }
 
     @Test
+    fun confirmationPayloadReadsTheServersResolvedStatus() {
+        val open = ConfirmationPayload.from(mapOf("pending_action_id" to "p1", "status" to "pending"))
+        assertEquals(false, open.isResolved)
+        for (status in listOf("approved", "rejected", "expired")) {
+            val payload = ConfirmationPayload.from(mapOf("pending_action_id" to "p1", "status" to status))
+            assertEquals(true, payload.isResolved)
+        }
+        assertEquals(false, ConfirmationPayload.from(mapOf("pending_action_id" to "p1")).isResolved)
+    }
+
+    @Test
     fun parsesConfirmationPayloadAndFallsBackToTheEventId() {
         val payload = ConfirmationPayload.from(
             mapOf(

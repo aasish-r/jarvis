@@ -57,4 +57,20 @@ describe("ConfirmationCard", () => {
       expect(actions.rejectPending).toHaveBeenCalledWith("p1"),
     );
   });
+
+  it.each([
+    ["approved", "Approved."],
+    ["rejected", "Rejected."],
+    ["expired", "Expired."],
+  ] as const)("a %s card shows its outcome and no buttons", (status, label) => {
+    render(
+      <ConfirmationCard
+        payload={{ pending_action_id: "p1", summary: "Delete a task", status }}
+      />,
+    );
+
+    expect(screen.getByTestId("confirmation-card")).toHaveTextContent(label);
+    expect(screen.queryByTestId("confirm-approve")).toBeNull();
+    expect(screen.queryByTestId("confirm-reject")).toBeNull();
+  });
 });

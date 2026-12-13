@@ -81,6 +81,38 @@ internal fun ConfirmationCard(
                     .padding(top = 2.dp),
             )
         }
+        // A card the server reports as resolved (a reloaded thread) shows how it
+        // ended, whatever this device's local tap state says.
+        val resolvedLabel = confirmationResolvedLabel(payload)
+        when {
+            resolvedLabel != null -> Text(
+                text = resolvedLabel,
+                style = MaterialTheme.typography.labelSmall,
+                color = tokens.textDim,
+                modifier = Modifier.testTag("view_confirmation_handled"),
+            )
+            else -> ConfirmationActions(payload, state, onApprove, onCancel)
+        }
+    }
+}
+
+/** "Deleted" / "Cancelled" / "Expired" for a resolved card, null while it is open. */
+internal fun confirmationResolvedLabel(payload: ConfirmationPayload): String? = when (payload.status) {
+    "approved" -> if (payload.capability?.contains("delete") == true) "Deleted" else "Done"
+    "rejected" -> "Cancelled"
+    "expired" -> "Expired"
+    else -> null
+}
+
+@Composable
+private fun ConfirmationActions(
+    payload: ConfirmationPayload,
+    state: ConfirmationState,
+    onApprove: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    val tokens = LocalJarvisTokens.current
+    run {
         when (state) {
             ConfirmationState.Handled -> Text(
                 text = "Handled.",
