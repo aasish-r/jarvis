@@ -8,8 +8,8 @@ deterministic `POST /api/planner/suggest` read (pinned in
 `tests/domains/test_planner_suggest.py`).
 """
 
+from datetime import UTC, datetime, timedelta
 from datetime import date as date_type
-from datetime import datetime
 
 import pytest
 from pydantic import ValidationError
@@ -350,3 +350,101 @@ async def test_show_day_reports_the_running_focus_session_apart_from_planned_blo
     assert running["block_id"] == block.id
     assert running["elapsed_minutes"] == 0
     assert running["started_at"]
+
+
+# --- "Start a 25 minute focus session" starts THE running session (#577 FIX-H) --
+
+
+async def _run(db, sample_user, name, **params):
+    capability = _registry().get(name)
+    return await capability.run(
+        _context(db, sample_user), capability.input_schema.model_validate(params)
+    )
+
+
+async def _running_id(db, sample_user):
+    from app.domains.planner.service import get_running_focus
+
+    running = await get_running_focus(db, sample_user.id)
+    return running.id if running is not None else None
+
+
+@pytest.mark.asyncio
+async def test_start_focus_with_a_length_starts_the_running_session_with_a_planned_end(
+    db, sample_user
+):
+    result = await _run(db, sample_user, "planner.start_focus", duration_minutes=25)
+
+    block = await get_slot(db, sample_user.id, result.output["block_id"])
+    assert block.status == "in_progress"
+    assert block.ends_at - block.starts_at == timedelta(minutes=25)
+    assert result.output["already_running"] is False
+    assert result.output["ends_at"]
+    assert await _running_id(db, sample_user) == block.id
+
+
+@pytest.mark.parametrize(
+    "start_offset",
+    [
+        pytest.param("floor", id="start-is-now-rounded-down-to-the-minute"),
+        pytest.param("plus-one", id="start-is-the-next-minute"),
+    ],
+)
+@pytest.mark.parametrize("capability", ["planner.create_slot", "planner.create_focus_session"])
+@pytest.mark.asyncio
+async def test_a_focus_window_starting_now_is_the_running_session(
+    db, sample_user, capability, start_offset
+):
+    now = datetime.now(UTC).replace(second=0, microsecond=0)
+    starts_at = now if start_offset == "floor" else now + timedelta(minutes=1)
+    params = {"starts_at": starts_at, "ends_at": starts_at + timedelta(minutes=25)}
+    if capability == "planner.create_slot":
+        params["block_type"] = "focus"
+    else:
+        params["duration_minutes"] = 25
+
+    result = await _run(db, sample_user, capability, **params)
+
+    assert result.output["status"] == "in_progress"
+    assert await _running_id(db, sample_user) == result.output["block_id"]
+    block = await get_slot(db, sample_user.id, result.output["block_id"])
+    assert block.ends_at > block.starts_at
+    assert block.starts_at.replace(tzinfo=UTC) <= datetime.now(UTC)
+
+
+@pytest.mark.parametrize("capability", ["planner.create_slot", "planner.create_focus_session"])
+@pytest.mark.asyncio
+async def test_a_focus_block_at_a_later_time_stays_planned(db, sample_user, capability):
+    starts_at = datetime.now(UTC) + timedelta(hours=2)
+    params = {"starts_at": starts_at, "ends_at": starts_at + timedelta(minutes=25)}
+    if capability == "planner.create_slot":
+        params["block_type"] = "focus"
+
+    result = await _run(db, sample_user, capability, **params)
+
+    assert result.output["status"] == "planned"
+    assert await _running_id(db, sample_user) is None
+
+
+@pytest.mark.asyncio
+async def test_starting_focus_with_a_length_while_one_runs_keeps_the_running_one(db, sample_user):
+    from app.domains.planner.service import start_focus_session
+
+    running, _ = await start_focus_session(db, sample_user.id)
+
+    started = await _run(db, sample_user, "planner.start_focus", duration_minutes=25)
+    assert started.output["already_running"] is True
+    assert started.output["block_id"] == running.id
+    assert (await get_slot(db, sample_user.id, running.id)).ends_at is None
+
+    now = datetime.now(UTC)
+    slot = await _run(
+        db,
+        sample_user,
+        "planner.create_slot",
+        block_type="focus",
+        starts_at=now,
+        ends_at=now + timedelta(minutes=25),
+    )
+    assert slot.output["status"] == "planned"
+    assert await _running_id(db, sample_user) == running.id

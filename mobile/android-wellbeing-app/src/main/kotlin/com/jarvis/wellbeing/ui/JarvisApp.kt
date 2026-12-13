@@ -117,6 +117,9 @@ fun JarvisApp(
         }
         onPauseOrDispose { job.cancel() }
     }
+    // Both tabs share one header and one chip; switching tabs re-reads it so a
+    // session started from chat shows on the Jarvis tab, not only on Home.
+    LaunchedEffect(selected) { refreshFocus() }
     LaunchedEffect(running) {
         while (running != null) {
             nowMs = System.currentTimeMillis()
@@ -191,6 +194,7 @@ fun JarvisApp(
                     seed = chatSeed,
                     onSeedConsumed = { chatSeed = null },
                     onSeedRejected = { chatSeed = null },
+                    onTurnSettled = { scope.launch { refreshFocus() } },
                 )
 
                 JarvisTab.Home -> HomeScreen(onMessage = { selectedIndex = JarvisTab.Jarvis.ordinal })

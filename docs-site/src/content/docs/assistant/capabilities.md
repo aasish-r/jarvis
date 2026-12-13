@@ -25,7 +25,7 @@ See [How Jarvis asks before acting](/start/trust-and-privacy/) for the details.
 
 | Area | It can tell you about | Its main action |
 | --- | --- | --- |
-| [Calendar and focus](/modules/calendar/) | `planner.show_day` | `planner.create_slot` — Create a planner slot (focus or meeting) with start/end and optional tasks or goal. |
+| [Calendar and focus](/modules/calendar/) | `planner.show_day` | `planner.create_slot` — Plan a slot (focus or meeting) at a start/end, with optional tasks or goal. |
 | [Coaching](/modules/today/) | `coaching.board_context`, `coaching.methods`, `coaching.plan_vs_actual`, `coaching.review_day` | `coaching.review_week` — Run the weekly review in four steps. |
 | [Fitness](/modules/fitness/) | `fitness.deficit`, `fitness.weight_trend` | `fitness.log_workout` — Log a workout or activity (run, walk, gym, cycling, steps). |
 | [Focus](/modules/mental-health/) | `focus.week` | Read-only. The Focus page is a read model over planner blocks, tracked-app use and pause answers (#557); the Assistant reads it through focus.week, and the owner acts on it from the page and the Weekly review. Focus habits are gone: no /api/mental/focus-habits, no habit or completion tables, no seeded habits. |
@@ -82,10 +82,10 @@ More about this area: [Calendar and focus](/modules/calendar/).
 | `planner.show_day` | Show the user's day. | Answers |
 | `planner.complete_slot` | Mark any planned slot done ('I finished that block'). | Does it right away |
 | `planner.uncomplete_slot` | Reopen a done slot, returning it to planned. | Does it right away |
-| `planner.start_focus` | Start an open-ended focus session now, or add tasks to the running one. | Does it right away |
+| `planner.start_focus` | Start the focus session now. | Does it right away |
 | `planner.finish_focus` | Finish (end, stop or cancel) the running focus session and open its check-in. | Does it right away |
-| `planner.create_focus_session` | Create a focus session of a known length. | Does it right away |
-| `planner.create_slot` | Create a planner slot (focus or meeting) with start/end and optional tasks or goal. | Does it right away |
+| `planner.create_focus_session` | Log a past focus session of a known length (duration_minutes and start/end; never invent one), recorded done. | Does it right away |
+| `planner.create_slot` | Plan a slot (focus or meeting) at a start/end, with optional tasks or goal. | Does it right away |
 | `planner.update_slot` | Update a slot — attach, add, or remove tasks on a running focus session — plus its title, time, type, life area, effort, notes, goal. | Does it right away |
 | `planner.delete_slot` | Cancel/delete a planner slot (one occurrence by default; scope selects the series). | Asks you first |
 

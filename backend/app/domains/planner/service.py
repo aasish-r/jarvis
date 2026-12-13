@@ -68,6 +68,10 @@ _SLOT_NOTIFICATION_KINDS = ("slot_lead", "slot_start", "focus_checkin", "task_ch
 # between the client and the server, not a real future session).
 MAX_FOCUS_SESSION_MINUTES = 24 * 60
 _FOCUS_SESSION_END_TOLERANCE = timedelta(minutes=1)
+# A focus window whose start is this close to now (either side) is "now": the
+# model often passes the current minute, or the next one, for "start a 25
+# minute focus session" (#577 FIX-H). Such a window starts running.
+_FOCUS_START_NOW_TOLERANCE = timedelta(minutes=2)
 
 
 @dataclass(frozen=True)
@@ -895,9 +899,17 @@ async def _resume_running_session(
 
 
 async def start_focus_session(
-    db: AsyncSession, user_id: str, *, task_ids: list[str] | None = None
+    db: AsyncSession,
+    user_id: str,
+    *,
+    task_ids: list[str] | None = None,
+    duration_minutes: int | None = None,
 ) -> tuple[TimeBlock, bool]:
     """Start one focus session, or return the user's existing active session.
+
+    ``duration_minutes`` keeps the asked-for length as the session's planned
+    end ("start a 25 minute focus session"); Finish stamps the real one. A
+    session already running keeps its own end.
 
     ``task_ids`` attaches the work to the session in the same write: a new
     session starts with them, and when one is already running they are added to
@@ -918,7 +930,7 @@ async def start_focus_session(
         life_area="personal",
         source="manual",
         starts_at=now,
-        ends_at=None,
+        ends_at=now + timedelta(minutes=duration_minutes) if duration_minutes else None,
         status="in_progress",
     )
     try:
@@ -1045,12 +1057,37 @@ async def create_focus_session(
         await db.refresh(block)
         logger.info("Focus session logged id=%s user=%s", block.id, user_id)
         await _emit_day_effects(db, user_id, block, momentum=True)
-    elif _as_utc(starts_at) <= resolved_now + _FOCUS_SESSION_END_TOLERANCE:
-        await _start_created_session(db, user_id, block)
+    elif _as_utc(starts_at) <= resolved_now + _FOCUS_START_NOW_TOLERANCE:
+        await _start_created_session(db, user_id, block, now=resolved_now)
     return block
 
 
-async def _start_created_session(db: AsyncSession, user_id: str, block: TimeBlock) -> None:
+async def start_focus_slot_if_now(
+    db: AsyncSession, user_id: str, block: TimeBlock, *, now: datetime | None = None
+) -> None:
+    """Start a just-created focus slot whose window starts now (#577 FIX-H).
+
+    A plain slot create ("block 25 minutes of focus" with a start at the current
+    or next minute) is the same request as "start a focus session": it becomes
+    the running session. Only a start within a couple of minutes of now counts;
+    a later (or earlier) block stays as planned.
+    """
+    resolved_now = _as_utc(now) if now is not None else datetime.now(UTC)
+    if block.block_type != "focus" or block.status != "planned" or block.ends_at is None:
+        return
+    if block.series_id is not None:
+        return  # a repeating slot is a plan, never "start now"
+    starts_at = _as_utc(block.starts_at)
+    if abs(starts_at - resolved_now) > _FOCUS_START_NOW_TOLERANCE:
+        return
+    if _as_utc(block.ends_at) <= resolved_now + _FOCUS_SESSION_END_TOLERANCE:
+        return
+    await _start_created_session(db, user_id, block, now=resolved_now)
+
+
+async def _start_created_session(
+    db: AsyncSession, user_id: str, block: TimeBlock, *, now: datetime
+) -> None:
     """Make a session whose window has begun the one running session (#577).
 
     "Start a 25 minute focus session" is a running Focus session everywhere:
@@ -1061,12 +1098,21 @@ async def _start_created_session(db: AsyncSession, user_id: str, block: TimeBloc
     """
     if await get_running_focus(db, user_id) is not None:
         return
+    original_start, original_end = block.starts_at, block.ends_at
+    if _as_utc(block.starts_at) > now:
+        # A start a minute or two ahead is "now": the session runs from now,
+        # keeping its length, so it never reads as running before it began.
+        shift = _as_utc(block.starts_at) - now
+        block.starts_at = now
+        if block.ends_at is not None:
+            block.ends_at = _as_utc(block.ends_at) - shift
     try:
         async with db.begin_nested():
             block.status = "in_progress"
             await db.flush()
     except IntegrityError:
         block.status = "planned"
+        block.starts_at, block.ends_at = original_start, original_end
         return
     await sync_slot_notifications(db, block)
     await send_focus_window(db, user_id, block.id)

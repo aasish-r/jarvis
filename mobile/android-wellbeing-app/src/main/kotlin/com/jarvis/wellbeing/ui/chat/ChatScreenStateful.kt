@@ -57,6 +57,9 @@ fun ChatScreen(
     seed: CoachingSeedRequest? = null,
     onSeedConsumed: () -> Unit = {},
     onSeedRejected: (String) -> Unit = {},
+    // A turn finished (or the transcript changed): the shell re-reads what a
+    // turn may have changed, like the running Focus chip (#577).
+    onTurnSettled: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val client = remember(context) { buildConversationClient(context) }
@@ -89,6 +92,10 @@ fun ChatScreen(
     )
     val state by viewModel.state.collectAsState()
     val scope = rememberCoroutineScope()
+
+    LaunchedEffect(state.isStreaming, state.messages.size) {
+        if (!state.isStreaming) onTurnSettled()
+    }
 
     // The shell moved to Chat with the check-back the user tapped (#190). Ask
     // for the seed once; the ViewModel dedupes a re-tap and holds at most one

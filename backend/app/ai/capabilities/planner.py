@@ -50,6 +50,7 @@ from app.domains.planner.service import (
     restore_session,
     restore_slot,
     start_focus_session,
+    start_focus_slot_if_now,
     uncomplete_slot,
     undo_start_focus,
     update_session_feedback,
@@ -319,6 +320,8 @@ class CreateSlotInput(BaseModel):
 @typed_runner(CreateSlotInput)
 async def _run_create_slot(context: CapabilityContext, params: CreateSlotInput) -> CapabilityResult:
     block = await create_slot(context.db, context.user_id, params.model_dump())
+    # A focus slot starting now is "start a focus session": it runs (#577).
+    await start_focus_slot_if_now(context.db, context.user_id, block)
     tz = await user_tz(context.db, context.user_id)
     return CapabilityResult(
         output=_slot_output(block, tz),
@@ -332,9 +335,9 @@ create_slot_capability = Capability(
     label="Add slot",
     memory_domain="planning",
     description=(
-        "Create a planner slot (focus or meeting) with "
-        "start/end and optional tasks or goal. For a focus session with a length "
-        "search for 'focus session'. Applies immediately; undoable."
+        "Plan a slot (focus or meeting) at a start/end, with optional tasks or "
+        "goal. To start focusing now (with or without a length) use "
+        "planner__start_focus instead. Applies immediately; undoable."
     ),
     input_schema=CreateSlotInput,
     output_schema=SlotMutationOutput,
@@ -749,6 +752,12 @@ uncomplete_slot_capability = Capability(
 
 class StartFocusInput(BaseModel):
     task_ids: list[str] = Field(default_factory=list, description="Tasks to attach.")
+    duration_minutes: int | None = Field(
+        default=None,
+        ge=1,
+        le=1440,
+        description="Length asked for ('25 minute focus'); omit for open-ended.",
+    )
 
 
 class StartFocusOutput(BaseModel):
@@ -756,6 +765,8 @@ class StartFocusOutput(BaseModel):
 
     block_id: str
     started_at: str
+    # Planned end when started with a length; empty for an open-ended session.
+    ends_at: str = ""
     already_running: bool
     task_ids: list[str] = Field(default_factory=list)
 
@@ -770,12 +781,16 @@ async def _run_start_focus(context: CapabilityContext, params: StartFocusInput) 
         await context.db.refresh(running_before, ["tasks"])
         undo = UndoSpec(capability="planner.restore_slot", params=_slot_snapshot(running_before))
     block, created = await start_focus_session(
-        context.db, context.user_id, task_ids=params.task_ids
+        context.db,
+        context.user_id,
+        task_ids=params.task_ids,
+        duration_minutes=params.duration_minutes,
     )
     tz = await user_tz(context.db, context.user_id)
     output = StartFocusOutput(
         block_id=block.id,
         started_at=_local_wall_clock(block.starts_at, tz) or "",
+        ends_at=_local_wall_clock(block.ends_at, tz) or "",
         already_running=not created,
         task_ids=[task.id for task in block.tasks],
     )
@@ -806,9 +821,11 @@ start_focus_capability = Capability(
     name="planner.start_focus",
     label="Start focus session",
     description=(
-        "Start an open-ended focus session now, or add tasks to the running "
-        "one. For a named length/window search 'focus session'; for a task "
-        "search 'start task'. Applies immediately; undoable."
+        "Start the focus session now: any 'start/begin a focus session', "
+        "'focus for 25 minutes', 'start focusing'. Pass duration_minutes for a "
+        "length; tasks attach (or add to the running one). For a later time use "
+        "planner__create_slot; for a task search 'start task'. Applies "
+        "immediately; undoable."
     ),
     input_schema=StartFocusInput,
     output_schema=StartFocusOutput,
@@ -945,10 +962,10 @@ create_focus_session_capability = Capability(
     label="Log focus session",
     memory_domain="planning",
     description=(
-        "Create a focus session of a known length: duration_minutes and start/end; "
-        "never invent one. An ended one is recorded done; a later one "
-        "planned. For open-ended focus now use planner__start_focus. Applies "
-        "immediately; undoable."
+        "Log a past focus session of a known length (duration_minutes and "
+        "start/end; never invent one), recorded done; a later one is planned. "
+        "To start focusing now use planner__start_focus. Applies immediately; "
+        "undoable."
     ),
     input_schema=CreateFocusSessionInput,
     output_schema=SlotMutationOutput,
