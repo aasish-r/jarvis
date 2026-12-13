@@ -344,6 +344,11 @@ function MessageBubble({
   onOpenMemory?: (memoryId: string) => Promise<void>;
 }) {
   const isUser = role === "user";
+  // A confirmation is not something to look at again: it has its own Approve and
+  // Reject in the Pane, so it carries no reference chip.
+  const chipViews = views?.filter(
+    (view) => view.component_id !== "assistant.confirmation",
+  );
   return (
     <div className={`flex flex-col ${isUser ? "items-end" : "items-start"}`}>
       <div
@@ -361,9 +366,9 @@ function MessageBubble({
           <Markdown>{content}</Markdown>
         )}
       </div>
-      {views && views.length > 0 && onOpenViews && (
+      {chipViews && chipViews.length > 0 && onOpenViews && (
         <div className="mt-1 flex max-w-[80%] flex-wrap gap-1">
-          {views.map((view) => (
+          {chipViews.map((view) => (
             <Button
               key={view.component_id}
               type="button"
@@ -371,7 +376,7 @@ function MessageBubble({
               size="sm"
               data-testid="view-reference-chip"
               onClick={() =>
-                onOpenViews([view, ...views.filter((v) => v !== view)])
+                onOpenViews([view, ...chipViews.filter((v) => v !== view)])
               }
             >
               {view.title} ›

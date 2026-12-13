@@ -17,7 +17,7 @@ test("a registered user signs in through the form and reaches Today", async ({
 
   await expect(page).toHaveURL(/\/$/);
   await expect(
-    page.getByRole("heading", { name: "Today’s board" }),
+    page.getByRole("heading", { name: /^Today · \w+ \d{1,2} \w+$/ }),
   ).toBeVisible();
 });
 
