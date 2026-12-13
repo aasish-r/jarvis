@@ -1,7 +1,7 @@
 """Condition and Cycle cards (#555 T3).
 
 Contract: one card per open, unmerged health issue (key ``condition:<id>``),
-resolved issue titles in ``resolved``, and the Cycle card only when imported cycle
+resolved issues (id and title) in ``resolved``, and the Cycle card only when imported cycle
 data exists and ``scope.period_visible``.
 
 Everything here is derived on read from ``HealthIssue``, ``HealthOccurrence``,
@@ -35,6 +35,7 @@ from app.health_page.contract import (
     FooterItem,
     HealthCard,
     PageScope,
+    ResolvedCondition,
     TodayFigure,
 )
 
@@ -89,7 +90,13 @@ async def _can_open_briefs(db: AsyncSession, scope: PageScope) -> bool:
 
 async def _add_conditions(db: AsyncSession, scope: PageScope, built: BuiltCards) -> None:
     issues = list(
-        (await db.execute(select(HealthIssue).where(HealthIssue.user_id == scope.owner_id)))
+        (
+            await db.execute(
+                select(HealthIssue).where(
+                    HealthIssue.user_id == scope.owner_id, HealthIssue.deleted_at.is_(None)
+                )
+            )
+        )
         .scalars()
         .all()
     )
@@ -121,7 +128,9 @@ async def _add_conditions(db: AsyncSession, scope: PageScope, built: BuiltCards)
         key=lambda issue: (issue.resolved_at or date.min, issue.display_name),
         reverse=True,
     )
-    built.resolved += [issue.display_name for issue in resolved]
+    built.resolved += [
+        ResolvedCondition(id=issue.id, title=issue.display_name) for issue in resolved
+    ]
 
     open_issues = [issue for issue in live if issue.status == "open" and episodes[issue.id]]
     briefs = await _briefs_by_issue(db, scope, canonical) if open_issues else {}

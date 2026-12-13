@@ -34,7 +34,9 @@ MAX_WINDOW_DAYS = 62
 
 async def _load_user_goals(db: AsyncSession, user_id: str) -> list[Goal]:
     result = await db.execute(
-        select(Goal).where(Goal.user_id == user_id).order_by(Goal.created_at.asc(), Goal.id.asc())
+        select(Goal)
+        .where(Goal.user_id == user_id, Goal.deleted_at.is_(None))
+        .order_by(Goal.created_at.asc(), Goal.id.asc())
     )
     return list(result.scalars().all())
 
@@ -157,7 +159,9 @@ async def _notes(
 ) -> list[GoalHistoryNote]:
     names = {goal.id: goal.name for goal in rolled}
     query = select(GoalProgress).where(
-        GoalProgress.user_id == user_id, GoalProgress.goal_id.in_(list(names))
+        GoalProgress.user_id == user_id,
+        GoalProgress.goal_id.in_(list(names)),
+        GoalProgress.deleted_at.is_(None),
     )
     if start is not None:
         query = query.where(GoalProgress.date >= start)

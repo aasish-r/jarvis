@@ -31,6 +31,7 @@ from app.domains.notes.service import (
     list_note_lists,
     list_notes,
     list_tags,
+    restore_note,
     unlink_task,
     update_note,
     update_note_list,
@@ -237,3 +238,17 @@ async def delete_note_route(
     await delete_note(db, note)
     await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/{note_id}/restore", response_model=NoteResponse)
+async def restore_note_route(
+    note_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Undo a note delete: the note returns with its comments and attachments."""
+    note = await restore_note(db, current_user.id, note_id)
+    if note is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Note not found")
+    await db.commit()
+    return await _note_response(db, current_user.id, note)

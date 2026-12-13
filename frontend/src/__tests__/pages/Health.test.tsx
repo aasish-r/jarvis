@@ -16,6 +16,16 @@ const mocks = vi.hoisted(() => ({
   getHealthPage: vi.fn(),
   placeHealthCard: vi.fn(),
   streamTurn: vi.fn(),
+  healthApi: {
+    get profileUserId(): string | undefined {
+      return mocks.profile.profileUserId;
+    },
+    resolveHealthIssue: vi.fn(),
+    reopenHealthIssue: vi.fn(),
+    deleteHealthIssue: vi.fn(),
+    restoreHealthIssue: vi.fn(),
+    errorMessage: () => "Couldn’t save",
+  },
   profile: {
     profiles: [] as unknown[],
     profileUserId: undefined as string | undefined,
@@ -42,28 +52,36 @@ vi.mock("../../contexts/HealthProfileContext", () => ({
   HealthProfileProvider: ({ children }: { children: React.ReactNode }) =>
     children,
 }));
+vi.mock("../../hooks/useHealthApi", () => ({
+  useHealthApi: () => mocks.healthApi,
+}));
 // The card's own render belongs to its component tests; the page only passes props.
 vi.mock("../../components/health/HealthCard", () => ({
   HealthCard: ({
     card,
-    onPlace,
+    onArchive,
+    onDone,
+    onDelete,
   }: {
     card: HealthCardData;
-    onPlace?: (p: { pinned?: boolean; hidden?: boolean }) => void;
+    onArchive?: () => void;
+    onDone?: () => void;
+    onDelete?: () => void;
   }) => (
     <article aria-label={card.title}>
       <h2>{card.title}</h2>
-      <button onClick={() => onPlace?.({ pinned: true })}>
-        Pin {card.title}
-      </button>
-      <button onClick={() => onPlace?.({ hidden: true })}>
-        Hide {card.title}
-      </button>
+      <button onClick={() => onArchive?.()}>Archive {card.title}</button>
+      {onDone ? <button onClick={onDone}>Done {card.title}</button> : null}
+      {onDelete ? (
+        <button onClick={onDelete}>Delete {card.title}</button>
+      ) : null}
     </article>
   ),
 }));
 
 import { Health } from "../../pages/Health";
+import { ToastProvider } from "../../ui";
+import { resetHealthSurfaceStub } from "../../hooks/useHealthSurfaceStub";
 import { useConversation } from "../../hooks/useConversation";
 import App from "../../App";
 
@@ -131,12 +149,14 @@ function renderPage(
 ) {
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={["/health"]}>
-        <Routes>
-          <Route path="/health" element={<Health />} />
-          <Route path="/health/access" element={<h1>Sharing page</h1>} />
-        </Routes>
-      </MemoryRouter>
+      <ToastProvider>
+        <MemoryRouter initialEntries={["/health"]}>
+          <Routes>
+            <Route path="/health" element={<Health />} />
+            <Route path="/health/access" element={<h1>Sharing page</h1>} />
+          </Routes>
+        </MemoryRouter>
+      </ToastProvider>
     </QueryClientProvider>,
   );
 }
@@ -149,6 +169,7 @@ describe("Health page", () => {
     mocks.profile.profile = undefined;
     mocks.profile.role = "owner";
     mocks.placeHealthCard.mockResolvedValue(undefined);
+    resetHealthSurfaceStub();
   });
 
   it("is one column with no text box, Capture button or pending-meal card, and omits Needs attention when empty (AC3, AC9)", async () => {
@@ -225,29 +246,18 @@ describe("Health page", () => {
     ).toEqual(["Sleep", "Weight", "Food"]);
   });
 
-  it("Pin puts a card first, Hide names it on the Hidden line, and Show brings it back (AC7)", async () => {
+  it("Archive names a card on the Hidden line, and Show brings it back (AC5)", async () => {
     let state = page({
       cards: [card("weight", "Weight"), card("sleep", "Sleep")],
     });
     mocks.getHealthPage.mockImplementation(async () => state);
     mocks.placeHealthCard.mockImplementation(
-      async (
-        key: string,
-        placement: { pinned?: boolean; hidden?: boolean },
-      ) => {
+      async (key: string, placement: { hidden?: boolean }) => {
         const all = [
           ...state.cards,
           ...state.hidden.map((h) => card(h.key, h.title)),
         ];
-        if (placement.pinned) {
-          const pinned = all.find((c) => c.key === key)!;
-          state = page({
-            cards: [
-              { ...pinned, pinned: true },
-              ...all.filter((c) => c.key !== key),
-            ],
-          });
-        } else if (placement.hidden === true) {
+        if (placement.hidden === true) {
           const gone = all.find((c) => c.key === key)!;
           state = page({
             cards: all.filter((c) => c.key !== key),
@@ -261,23 +271,16 @@ describe("Health page", () => {
     renderPage();
     await screen.findByRole("article", { name: "Weight" });
 
-    fireEvent.click(screen.getByRole("button", { name: "Pin Sleep" }));
-    await waitFor(() =>
-      expect(screen.getAllByRole("article")[0].getAttribute("aria-label")).toBe(
-        "Sleep",
-      ),
-    );
-    expect(mocks.placeHealthCard).toHaveBeenCalledWith(
-      "sleep",
-      { pinned: true },
-      undefined,
-    );
-
-    fireEvent.click(screen.getByRole("button", { name: "Hide Weight" }));
+    fireEvent.click(screen.getByRole("button", { name: "Archive Weight" }));
     await waitFor(() =>
       expect(
         screen.queryByRole("article", { name: "Weight" }),
       ).not.toBeInTheDocument(),
+    );
+    expect(mocks.placeHealthCard).toHaveBeenCalledWith(
+      "weight",
+      { hidden: true },
+      undefined,
     );
     expect(screen.getByText(/Hidden: Weight/)).toBeVisible();
 
@@ -288,11 +291,101 @@ describe("Health page", () => {
     expect(screen.queryByText(/Hidden:/)).not.toBeInTheDocument();
   });
 
+  it("Done moves a condition to the Resolved line and Reopen brings it back (AC5)", async () => {
+    let state = page({ cards: [card("condition:k", "Knee ache")] });
+    mocks.getHealthPage.mockImplementation(async () => state);
+    mocks.healthApi.resolveHealthIssue.mockImplementation(async () => {
+      state = page({ resolved: [{ id: "k", title: "Knee ache" }] });
+    });
+    mocks.healthApi.reopenHealthIssue.mockImplementation(async () => {
+      state = page({ cards: [card("condition:k", "Knee ache")] });
+    });
+    renderPage();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Done Knee ache" }),
+    );
+    expect(mocks.healthApi.resolveHealthIssue).toHaveBeenCalledWith("k");
+    expect(await screen.findByText(/Resolved: Knee ache/)).toBeVisible();
+    expect(screen.queryByRole("article")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Reopen Knee ache" }));
+    expect(
+      await screen.findByRole("article", { name: "Knee ache" }),
+    ).toBeVisible();
+    expect(mocks.healthApi.reopenHealthIssue).toHaveBeenCalledWith("k");
+  });
+
+  it("Delete removes a condition at once with an Undo toast, and Undo brings it back (AC6)", async () => {
+    let state = page({ cards: [card("condition:k", "Knee ache")] });
+    mocks.getHealthPage.mockImplementation(async () => state);
+    mocks.healthApi.deleteHealthIssue.mockImplementation(async () => {
+      state = page();
+    });
+    mocks.healthApi.restoreHealthIssue.mockImplementation(async () => {
+      state = page({ cards: [card("condition:k", "Knee ache")] });
+    });
+    renderPage();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Delete Knee ache" }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole("article")).not.toBeInTheDocument(),
+    );
+    expect(mocks.healthApi.deleteHealthIssue).toHaveBeenCalledWith("k");
+    // No confirmation dialog stands in the way.
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    expect(
+      await screen.findByRole("article", { name: "Knee ache" }),
+    ).toBeVisible();
+    expect(mocks.healthApi.restoreHealthIssue).toHaveBeenCalledWith("k");
+  });
+
+  it("puts the card back and says so plainly when a delete fails (AC17)", async () => {
+    mocks.getHealthPage.mockResolvedValue(
+      page({ cards: [card("condition:k", "Knee ache")] }),
+    );
+    mocks.healthApi.deleteHealthIssue.mockRejectedValue(new Error("500"));
+    renderPage();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Delete Knee ache" }),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Couldn’t delete Knee ache. It is still here.",
+    );
+    expect(
+      await screen.findByRole("article", { name: "Knee ache" }),
+    ).toBeVisible();
+  });
+
+  it("offers Delete and Done only on condition cards", async () => {
+    mocks.getHealthPage.mockResolvedValue(
+      page({
+        cards: [card("weight", "Weight"), card("condition:k", "Knee ache")],
+      }),
+    );
+    renderPage();
+    await screen.findByRole("article", { name: "Weight" });
+    expect(
+      screen.queryByRole("button", { name: "Delete Weight" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Delete Knee ache" }),
+    ).toBeVisible();
+  });
+
   it("shows the Resolved line under the cards (AC14)", async () => {
     mocks.getHealthPage.mockResolvedValue(
       page({
         cards: [card("weight", "Weight")],
-        resolved: ["Tension headache", "Sore wrist"],
+        resolved: [
+          { id: "h1", title: "Tension headache" },
+          { id: "h2", title: "Sore wrist" },
+        ],
       }),
     );
     renderPage();
@@ -339,9 +432,11 @@ describe("Health page", () => {
     });
     const { container } = render(
       <QueryClientProvider client={client}>
-        <MemoryRouter>
-          <Harness />
-        </MemoryRouter>
+        <ToastProvider>
+          <MemoryRouter>
+            <Harness />
+          </MemoryRouter>
+        </ToastProvider>
       </QueryClientProvider>,
     );
     expect(await screen.findByLabelText("Get started")).toBeVisible();

@@ -8,21 +8,27 @@ import { DayMealsList } from "../DayMealsList";
 import { DayWorkoutsList } from "../DayWorkoutsList";
 import { HealthCardChartView } from "./HealthCardChart";
 import { ConditionEpisodes } from "./ConditionEpisodes";
+import { ConditionNotes } from "./ConditionNotes";
+import { HealthChartDialog } from "./HealthChartDialog";
 import { HealthCardMenu } from "./HealthCardMenu";
 
 /**
  * One card shape for everything on the Health page (#555): title + latest value
  * + ⋯ menu, one sentence, one chart with its range named, a footer.
  *
- * The Health page (T6) passes `card` and the two callbacks. `day_meals` and
+ * The Health page passes `card` and the callbacks (`onArchive`, and for a
+ * condition `onDone` and `onDelete`). `day_meals` and
  * `day_workouts` footer links open Day ▾ inside the card, and `episodes:<id>`
  * opens Episodes ▾ (a condition's episodes, with edit, delete and merge);
  * other links (visit brief, goal) go to `onFooterLink`.
  */
 export interface HealthCardProps {
   card: HealthCardData;
-  /** Pin to top / Hide from the ⋯ menu. Absent for a read-only viewer. */
-  onPlace?: (placement: { pinned?: boolean; hidden?: boolean }) => void;
+  /** Archive from the ⋯ menu (the "Hidden:" line). Absent for a read-only viewer. */
+  onArchive?: () => void;
+  /** Conditions only: Done (the "Resolved:" line) and Delete (Undo toast). */
+  onDone?: () => void;
+  onDelete?: () => void;
   /** A footer item with a link was chosen (visit brief, goal). */
   onFooterLink?: (link: HealthFooterLink) => void;
 }
@@ -129,9 +135,16 @@ function GoalFooter({ goal }: { goal: NonNullable<HealthCardData["goal"]> }) {
   );
 }
 
-export function HealthCard({ card, onPlace, onFooterLink }: HealthCardProps) {
+export function HealthCard({
+  card,
+  onArchive,
+  onDone,
+  onDelete,
+  onFooterLink,
+}: HealthCardProps) {
   const [panel, setPanel] = useState<DayPanel | null>(null);
   const [episodesOpen, setEpisodesOpen] = useState(false);
+  const [chartOpen, setChartOpen] = useState(false);
   const today = todayLocalIso();
 
   const openLink = (link: HealthFooterLink) => {
@@ -153,6 +166,8 @@ export function HealthCard({ card, onPlace, onFooterLink }: HealthCardProps) {
   );
   const episodesIssueId = episodesItem?.link?.slice(EPISODES_PREFIX.length);
 
+  const isCondition = card.kind === "condition";
+
   return (
     <Card as="article" aria-label={card.title}>
       <div className="flex items-baseline justify-between gap-2">
@@ -160,11 +175,12 @@ export function HealthCard({ card, onPlace, onFooterLink }: HealthCardProps) {
           <Heading variant="section">{card.title}</Heading>
           {card.value ? <Text variant="body">{card.value}</Text> : null}
         </div>
-        {onPlace ? (
+        {onArchive ? (
           <HealthCardMenu
             title={card.title}
-            pinned={card.pinned}
-            onPlace={onPlace}
+            onArchive={onArchive}
+            onDone={isCondition ? onDone : undefined}
+            onDelete={isCondition ? onDelete : undefined}
           />
         ) : null}
       </div>
@@ -173,7 +189,16 @@ export function HealthCard({ card, onPlace, onFooterLink }: HealthCardProps) {
           {card.sentence}
         </Text>
       ) : null}
-      {card.chart ? <HealthCardChartView chart={card.chart} /> : null}
+      {card.chart ? (
+        <HealthCardChartView
+          chart={card.chart}
+          title={card.title}
+          onOpen={() => setChartOpen(true)}
+        />
+      ) : null}
+      {isCondition && episodesIssueId ? (
+        <ConditionNotes issueId={episodesIssueId} />
+      ) : null}
       {card.empty_line ? (
         <Text variant="label" tone="muted">
           {card.empty_line}
@@ -224,6 +249,9 @@ export function HealthCard({ card, onPlace, onFooterLink }: HealthCardProps) {
       {panel === "day_workouts" ? <WorkoutsDay today={today} /> : null}
       {episodesOpen && episodesIssueId ? (
         <ConditionEpisodes issueId={episodesIssueId} />
+      ) : null}
+      {chartOpen && card.chart ? (
+        <HealthChartDialog card={card} onClose={() => setChartOpen(false)} />
       ) : null}
     </Card>
   );

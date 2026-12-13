@@ -77,7 +77,11 @@ async def generate_if_missing(
     )
     goals = list(
         (
-            await db.scalars(select(Goal).where(Goal.user_id == user_id, Goal.status == "active"))
+            await db.scalars(
+                select(Goal).where(
+                    Goal.user_id == user_id, Goal.status == "active", Goal.deleted_at.is_(None)
+                )
+            )
         ).all()
     )
     progress = list(
@@ -86,6 +90,7 @@ async def generate_if_missing(
                 select(GoalProgress)
                 .where(
                     GoalProgress.user_id == user_id,
+                    GoalProgress.deleted_at.is_(None),
                     GoalProgress.date >= month_start,
                     GoalProgress.date <= month_end,
                 )

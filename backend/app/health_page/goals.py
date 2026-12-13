@@ -180,6 +180,7 @@ async def health_goal_links(db: AsyncSession, scope: PageScope) -> list[GoalLink
         select(Goal).where(
             Goal.user_id == scope.owner_id,
             Goal.status == "active",
+            Goal.deleted_at.is_(None),
             Goal.measure.in_(tuple(MEASURE_CARDS)),
         )
     )

@@ -42,9 +42,11 @@ If you have no health data yet for the day, the page shows a single day-one card
 
 ## What you can do
 
-- **Pin or hide a card.** Each card has a **⋯** menu with "Pin to top" and "Hide".
+- **Archive a card.** Each card has a **⋯** menu with "Archive". An archived card moves to the **Hidden:** line, and **Show** brings it back. A condition's menu also has **Done** (it moves to the **Resolved:** line, and **Reopen** brings it back) and **Delete** (it goes at once with an **Undo** toast; its episodes are kept, so Undo restores everything).
+- **Read a chart.** Charts keep their true proportions and show a date axis, the low, high and latest readings, your target as a dashed line and, for weight, the 7-day average. Hover a point, or focus the chart and use the arrow keys, to read one day. Click the chart, or press Enter, to open it large; Weight there has 30 days, 90 days and 1 year.
+- **Keep notes on a condition.** A condition shows its notes, latest 3 first; **N earlier notes** shows the rest in place and **Show fewer** folds them. **Add a note** records an episode for today with that note.
 - **Correct a day.** Food and Steps & workouts have **Day ▾**. Open it to fix a day's meals or workouts in place. Workouts that came from Health Connect can't be edited or deleted.
-- **Manage a condition.** Condition cards have **Episodes ▾**. Use it to edit or delete episodes, mark the condition resolved, or merge it into another condition.
+- **Manage a condition.** Condition cards have **Episodes ▾**. Use it to edit or delete episodes, or merge the condition into another condition.
 - **Follow a health goal.** A goal with a measure (weight, sleep, steps, workouts or kcal) leads its card with a target line, your progress, your pace and its habits. Make goals on the [Goals](/modules/goals/) page.
 - **Switch profile.** The profile pill at the top switches between your record and anyone's record shared with you.
 - **Prepare a visit brief.** Choose a title, an appointment date and a range, tick the open conditions to include, and press "Create brief". You can then save edits, "Regenerate brief", or "Print". Options include "Include cycle timing", "Include interventions", "Include excerpts" and images.

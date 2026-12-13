@@ -10,7 +10,14 @@ import {
 } from "../components/health/HealthPageSections";
 import { HealthProfileSelector } from "../components/HealthProfileSelector";
 import { useHealthProfile } from "../contexts/HealthProfileContext";
-import { usePlaceHealthCard, useHealthPage } from "../hooks/useHealthPage";
+import {
+  conditionIdOf,
+  useConditionActions,
+  useHealthPage,
+  usePlaceHealthCard,
+} from "../hooks/useHealthPage";
+import { useHealthSurface } from "../hooks/useHealthSurfaceStub";
+import { HealthSurfaceViews } from "../components/health/HealthSurfaceViews";
 import { Banner, Heading, LoadingText, Text } from "../ui";
 import type { HealthFooterLink } from "../types/healthPage";
 
@@ -29,6 +36,8 @@ export function Health() {
   const navigate = useNavigate();
   const { data: page, isLoading, isError } = useHealthPage();
   const place = usePlaceHealthCard();
+  const conditions = useConditionActions();
+  const surface = useHealthSurface();
   const shared = role !== "owner";
   const profileQuery =
     shared && profileUserId
@@ -95,20 +104,41 @@ export function Health() {
             >
               <HealthCard
                 card={card}
-                onPlace={(placement) =>
-                  place.mutate({ key: card.key, placement })
+                onArchive={() =>
+                  place.mutate({ key: card.key, placement: { hidden: true } })
+                }
+                onDone={
+                  conditionIdOf(card.key)
+                    ? () =>
+                        void conditions.done(conditionIdOf(card.key) as string)
+                    : undefined
+                }
+                onDelete={
+                  conditionIdOf(card.key)
+                    ? () => void conditions.remove(card)
+                    : undefined
                 }
                 onFooterLink={onFooterLink}
               />
             </div>
           ))}
+          {!shared ? (
+            <HealthSurfaceViews
+              items={surface.items}
+              onRemove={surface.remove}
+              onRestore={(item) => surface.add(item.view_id, item.props)}
+            />
+          ) : null}
           <HiddenLine
             hidden={page.hidden}
             onShow={(key) =>
               place.mutate({ key, placement: { hidden: false } })
             }
           />
-          <ResolvedLine resolved={page.resolved} />
+          <ResolvedLine
+            resolved={page.resolved}
+            onReopen={shared ? undefined : (id) => void conditions.reopen(id)}
+          />
         </>
       )}
     </div>

@@ -1,5 +1,5 @@
 import type { MouseEvent } from "react";
-import { Card, Chip, cn, IconButton, Text } from "../ui";
+import { Card, Chip, ChipButton, cn, IconButton, RowButton, Text } from "../ui";
 
 /**
  * The one Notes renderer. Both hosts draw the same note cards from it:
@@ -69,7 +69,10 @@ export function NotesView<T extends NoteViewItem>({
             variant="default"
             padding="sm"
             className={cn(
-              "flex items-start gap-3",
+              "relative flex items-start gap-3",
+              // The whole card shows the focus ring when its open control has
+              // focus, so closing the detail returns a ring around the card.
+              "has-[[data-row-open]:focus-visible]:outline-2 has-[[data-row-open]:focus-visible]:outline-offset-2 has-[[data-row-open]:focus-visible]:outline-border-focus",
               note.is_favourite && "border-l-[3px] border-l-accent-umber",
             )}
           >
@@ -82,7 +85,10 @@ export function NotesView<T extends NoteViewItem>({
                     : `Add “${note.title}” to favourites`
                 }
                 onClick={() => onToggleFavourite(note)}
-                className={note.is_favourite ? "text-accent-umber" : undefined}
+                className={cn(
+                  "relative z-10",
+                  note.is_favourite && "text-accent-umber",
+                )}
               >
                 <span aria-hidden="true">{note.is_favourite ? "★" : "☆"}</span>
               </IconButton>
@@ -102,7 +108,7 @@ export function NotesView<T extends NoteViewItem>({
                 onOpen={onOpen ? () => onOpen(note) : undefined}
               />
               {tags.length > 0 ? (
-                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                <div className="relative z-10 mt-1.5 flex flex-wrap gap-1.5">
                   {tags.map((tag) => {
                     const active =
                       selectedTags?.some(
@@ -123,17 +129,14 @@ export function NotesView<T extends NoteViewItem>({
                       );
                     }
                     return (
-                      <button
+                      <ChipButton
                         key={tag}
-                        type="button"
-                        aria-pressed={active}
+                        active={active}
                         data-testid={`note-tag-${note.id}-${tag}`}
                         onClick={() => onToggleTag(tag)}
                       >
-                        <Chip variant={active ? "gold" : "neutral"} micro>
-                          #{tag}
-                        </Chip>
-                      </button>
+                        #{tag}
+                      </ChipButton>
                     );
                   })}
                 </div>
@@ -155,7 +158,10 @@ function NoteBody({
 }) {
   const text = (
     <>
-      <Text variant="body-strong" className="block">
+      <Text
+        variant="body-strong"
+        className="block break-words [overflow-wrap:anywhere]"
+      >
         {note.title}
       </Text>
       {note.body ? (
@@ -163,7 +169,11 @@ function NoteBody({
         // conversation arrives as paragraphs and "-"/"1." lists, and the AI
         // and the user both rely on those line breaks to keep it scannable.
         // Preserve them; without this every note renders as one wall of text.
-        <Text variant="muted" className="mt-0.5 block whitespace-pre-line">
+        <Text
+          variant="muted"
+          className="mt-0.5 line-clamp-3 block whitespace-pre-line break-words [overflow-wrap:anywhere]"
+          data-testid={`note-body-${note.id}`}
+        >
           {note.body}
         </Text>
       ) : null}
@@ -180,9 +190,9 @@ function NoteBody({
           anchor inside a button is invalid nesting, and clicking the link must
           navigate rather than open the note. */}
       {onOpen ? (
-        <button type="button" onClick={onOpen} className="w-full text-left">
+        <RowButton stretch onClick={onOpen}>
           {text}
-        </button>
+        </RowButton>
       ) : (
         text
       )}
@@ -193,7 +203,7 @@ function NoteBody({
           target="_blank"
           rel="noopener noreferrer"
           variant="label"
-          className="mt-1 block break-all text-accent-umber hover:underline"
+          className="relative z-10 mt-1 block break-all text-accent-umber [overflow-wrap:anywhere] hover:underline"
           data-testid={`note-url-${note.id}`}
         >
           {note.url}

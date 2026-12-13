@@ -3,6 +3,7 @@ import { Button, Card, Heading, Text } from "../../ui";
 import type {
   HealthAttentionRow,
   HealthHiddenCard,
+  HealthResolvedCondition,
   HealthTodayFigure,
 } from "../../types/healthPage";
 
@@ -115,13 +116,31 @@ export function HiddenLine({
   );
 }
 
-/** One quiet line under the cards. */
-export function ResolvedLine({ resolved }: { resolved: string[] }) {
+/** "Resolved: Knee ache · Reopen": one quiet line under the cards (Done conditions). */
+export function ResolvedLine({
+  resolved,
+  onReopen,
+}: {
+  resolved: HealthResolvedCondition[];
+  onReopen?: (id: string) => void;
+}) {
   if (resolved.length === 0) return null;
   return (
-    <Text variant="label" tone="muted">
-      Resolved: {resolved.join(", ")}
-    </Text>
+    <p className="flex flex-wrap items-baseline gap-x-2 text-body-sm text-text-muted">
+      <span>Resolved: {resolved.map((item) => item.title).join(", ")}</span>
+      {onReopen
+        ? resolved.map((item) => (
+            <Button
+              key={item.id}
+              variant="text"
+              aria-label={`Reopen ${item.title}`}
+              onClick={() => onReopen(item.id)}
+            >
+              {resolved.length > 1 ? `Reopen ${item.title}` : "Reopen"}
+            </Button>
+          ))
+        : null}
+    </p>
   );
 }
 

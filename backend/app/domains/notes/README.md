@@ -34,7 +34,7 @@ Owns the user's note lists: named collections of notes (each with an optional bo
 - `POST /lists/{list_id}/tasks`, `DELETE /lists/{list_id}/tasks/{task_id}` — link/unlink a task.
 - `GET /tags` — the Tag vocabulary as `[{tag, count}]` (see Tags above).
 - `GET ""` — list notes, filterable by `list_id`, `favourites_only`, free-text `q`, and a repeated `tag` query parameter (e.g. `?tag=tried&tag=good`). Every note response (list, create, patch) carries `comment_count`.
-- `POST ""`, `PATCH/DELETE /{note_id}` — note CRUD; `PATCH` can move a note to another list. Note comments are served by the comments domain at `GET/POST /api/comments/notes/{note_id}/comments`.
+- `POST ""`, `PATCH/DELETE /{note_id}` — note CRUD (`DELETE` is a soft delete: `Note.deleted_at`, #576); `POST /{note_id}/restore` undoes it, with its comments and attachments; `PATCH` can move a note to another list. Note comments are served by the comments domain at `GET/POST /api/comments/notes/{note_id}/comments`.
 
 ## Capture policy
 
@@ -45,6 +45,7 @@ Owns the user's note lists: named collections of notes (each with an optional bo
 ## Behavior and gotchas
 
 - Every write emits the `notes` Effect.
+- A deleted note is only hidden (`deleted_at`): lists, tags, search and comment writes skip it, its comments stay attached, and Undo restores it. Deleting a whole list is still a hard delete. There is no purge job.
 - The `tag` filter is exact and case-insensitive; multiple tags **AND** together, so every requested tag must be present on the note.
 - Search (`q`) matches case-insensitively over list name, title, body, **and tag values**: the whole query first, then any single token.
 - `resolve_note_list` / `get_or_create_note_list` resolve a list by id or case-insensitive name — used by the Assistant's `notes.*` Capabilities.
@@ -52,7 +53,7 @@ Owns the user's note lists: named collections of notes (each with an optional bo
 
 ## Frontend
 
-- `frontend/src/pages/Notes.tsx` (no list column: the page heading is the list switcher, `components/NotesListSwitcher.tsx` — a popover of lists with note counts and linked-task chips plus "+ New list"; the selected list's linked task also shows beside the subtitle), `api/notes.ts`, `hooks/useNotes.ts`, `types/notes.ts`; View Component `notes.list` (`viewComponents/NoteListView.tsx`).
+- `frontend/src/pages/Notes.tsx` (no list column: the page heading is the list switcher, `components/NotesListSwitcher.tsx` — a popover of lists with note counts and linked-task chips plus "+ New list"; the selected list's linked task also shows beside the subtitle), `api/notes.ts`, `hooks/useNotes.ts`, `types/notes.ts`; View Component `notes.list` (`viewComponents/NoteListView.tsx`). The editor fills its host and, in the detail modal, shares the modal's one footer (Cancel, Save); Escape or a click outside with unsaved edits keeps the draft and says so; a tag over 50 characters is stopped with a message that states the limit; card previews clamp to 3 lines; the whole card takes the focus ring (`ui/RowButton.tsx`); Delete a note shows an Undo toast.
 
 ## Tests
 

@@ -121,6 +121,7 @@ text is 15px / 1.5 on the ground. The global focus ring is
 - `Toast`: ink, bottom-left, Undo in `accent-gold-soft`. `Drawer` and `Modal`
   use the menu surface.
 - `Divider`: the hairline (both variants).
+- `RowButton` / `ChipButton`: the chromeless left-aligned open control of a card (`stretch` makes the whole card the hit area, so the card draws the focus ring), and a chip that toggles (a tag filter) with a 44px hit area.
 
 ## Raw interactive elements
 

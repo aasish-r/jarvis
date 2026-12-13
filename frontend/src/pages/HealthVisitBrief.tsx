@@ -6,6 +6,7 @@ import { useHealthProfile } from "../contexts/HealthProfileContext";
 import { useHealthApi } from "../hooks/useHealthApi";
 import { useHealthIssues } from "../hooks/useHealthIssues";
 import { useVisitBrief } from "../hooks/useVisitBrief";
+import { useConfirm } from "../ui";
 import type {
   VisitBrief,
   VisitBriefCreate,
@@ -15,6 +16,7 @@ import type {
 export function HealthVisitBrief() {
   const { profile, role, canManageBriefs } = useHealthProfile();
   const api = useHealthApi();
+  const confirm = useConfirm();
   const shared = role !== "owner";
   const [params] = useSearchParams();
   const domain: VisitBriefScope =
@@ -74,7 +76,10 @@ export function HealthVisitBrief() {
   const replaceContent = async () => {
     if (
       brief &&
-      window.confirm("Replace your edits with a regenerated brief?")
+      (await confirm({
+        title: "Replace your edits with a regenerated brief?",
+        confirmLabel: "Replace",
+      }))
     ) {
       setError(undefined);
       try {

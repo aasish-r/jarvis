@@ -41,6 +41,8 @@ class HealthIssue(OwnedBase, TimestampMixin):
         String(16), nullable=False, default="open", server_default="open"
     )
     resolved_at: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # Soft delete (#576): hidden, not removed; its episodes stay, so Undo restores all.
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     occurrences: Mapped[list["HealthOccurrence"]] = relationship(back_populates="issue")
 

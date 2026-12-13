@@ -12,7 +12,7 @@ appropriate HTTP status.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -142,8 +142,31 @@ async def delete_occurrence(db: AsyncSession, *, owner_id: str, occurrence_id: s
 
 async def get_issue(db: AsyncSession, owner_id: str, issue_id: str) -> HealthIssue:
     issue = await db.get(HealthIssue, issue_id)
+    if issue is None or issue.user_id != owner_id or issue.deleted_at is not None:
+        raise LookupError("Issue not found")
+    return issue
+
+
+async def delete_issue(db: AsyncSession, *, owner_id: str, issue_id: str) -> HealthIssue:
+    """Soft-delete a condition (#576): hide it everywhere, keep its episodes."""
+    issue = await get_issue(db, owner_id, issue_id)
+    if issue.merged_into_id:
+        raise CannotWriteThroughMergedIssueError("Cannot write through a merged issue")
+    issue.deleted_at = datetime.now(UTC)
+    await db.flush()
+    write_effect(EffectResource.health)
+    return issue
+
+
+async def restore_issue(db: AsyncSession, *, owner_id: str, issue_id: str) -> HealthIssue:
+    """Undo ``delete_issue``: the condition returns with all its episodes."""
+    issue = await db.get(HealthIssue, issue_id)
     if issue is None or issue.user_id != owner_id:
         raise LookupError("Issue not found")
+    issue.deleted_at = None
+    await db.flush()
+    await db.refresh(issue)
+    write_effect(EffectResource.health)
     return issue
 
 
@@ -183,6 +206,7 @@ async def list_issues(
         HealthIssue.user_id == owner_id,
         HealthIssue.domain == domain,
         HealthIssue.merged_into_id.is_(None),
+        HealthIssue.deleted_at.is_(None),
     )
     if category:
         statement = statement.where(HealthIssue.primary_category == category)
@@ -401,6 +425,7 @@ async def owner_summary(
                     HealthIssue.user_id == owner_id,
                     HealthIssue.status == "open",
                     HealthIssue.merged_into_id.is_(None),
+                    HealthIssue.deleted_at.is_(None),
                 )
                 .order_by(HealthIssue.display_name.asc(), HealthIssue.id.asc())
             )

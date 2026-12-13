@@ -36,6 +36,7 @@ vi.mock("../../api/health", () => ({
 vi.mock("../../hooks/useHealthIssues", () => ({
   useHealthIssues: useHealthIssuesMock,
 }));
+import { ConfirmProvider } from "../../ui";
 import { HealthProfileProvider } from "../../contexts/HealthProfileContext";
 import { HealthVisitBrief } from "../../pages/HealthVisitBrief";
 
@@ -88,11 +89,12 @@ describe("HealthVisitBrief", () => {
     createMock.mockResolvedValue(brief);
     updateMock.mockResolvedValue(brief);
     regenerateMock.mockResolvedValue({ ...brief, content_text: "Regenerated" });
-    vi.spyOn(window, "confirm").mockReturnValue(true);
     render(
-      <MemoryRouter initialEntries={["/health/visit-brief?domain=physical"]}>
-        <HealthVisitBrief />
-      </MemoryRouter>,
+      <ConfirmProvider>
+        <MemoryRouter initialEntries={["/health/visit-brief?domain=physical"]}>
+          <HealthVisitBrief />
+        </MemoryRouter>
+      </ConfirmProvider>,
     );
     fireEvent.click(screen.getByRole("checkbox", { name: "Migraine" }));
     fireEvent.click(screen.getByRole("button", { name: "Create brief" }));
@@ -109,8 +111,9 @@ describe("HealthVisitBrief", () => {
       }),
     );
     fireEvent.click(screen.getByRole("button", { name: "Regenerate brief" }));
-    expect(await screen.findByLabelText("Brief content")).toHaveValue(
-      "Regenerated",
+    fireEvent.click(await screen.findByRole("button", { name: "Replace" }));
+    await waitFor(() =>
+      expect(screen.getByLabelText("Brief content")).toHaveValue("Regenerated"),
     );
     expect(
       screen.getByRole("button", { name: "Regenerate brief" }),
@@ -120,9 +123,11 @@ describe("HealthVisitBrief", () => {
   it("groups combined concerns and only submits deliberately selected IDs", async () => {
     createMock.mockResolvedValue(brief);
     render(
-      <MemoryRouter initialEntries={["/health/visit-brief?domain=combined"]}>
-        <HealthVisitBrief />
-      </MemoryRouter>,
+      <ConfirmProvider>
+        <MemoryRouter initialEntries={["/health/visit-brief?domain=combined"]}>
+          <HealthVisitBrief />
+        </MemoryRouter>
+      </ConfirmProvider>,
     );
 
     expect(
@@ -154,9 +159,11 @@ describe("HealthVisitBrief", () => {
       getIssue: vi.fn(),
     });
     render(
-      <MemoryRouter initialEntries={["/health/visit-brief?domain=physical"]}>
-        <HealthVisitBrief />
-      </MemoryRouter>,
+      <ConfirmProvider>
+        <MemoryRouter initialEntries={["/health/visit-brief?domain=physical"]}>
+          <HealthVisitBrief />
+        </MemoryRouter>
+      </ConfirmProvider>,
     );
 
     expect(screen.getByText(/couldn't load open concerns/i)).toBeVisible();
@@ -174,13 +181,17 @@ describe("HealthVisitBrief", () => {
     ]);
     createMock.mockResolvedValue(brief);
     render(
-      <MemoryRouter
-        initialEntries={["/health/visit-brief?domain=physical&profile=owner-2"]}
-      >
-        <HealthProfileProvider>
-          <HealthVisitBrief />
-        </HealthProfileProvider>
-      </MemoryRouter>,
+      <ConfirmProvider>
+        <MemoryRouter
+          initialEntries={[
+            "/health/visit-brief?domain=physical&profile=owner-2",
+          ]}
+        >
+          <HealthProfileProvider>
+            <HealthVisitBrief />
+          </HealthProfileProvider>
+        </MemoryRouter>
+      </ConfirmProvider>,
     );
 
     expect(await screen.findByText("Maya’s Physical health")).toBeVisible();
@@ -201,13 +212,17 @@ describe("HealthVisitBrief", () => {
     ]);
     createMock.mockRejectedValue({ response: { status: 404 } });
     render(
-      <MemoryRouter
-        initialEntries={["/health/visit-brief?domain=physical&profile=owner-2"]}
-      >
-        <HealthProfileProvider>
-          <HealthVisitBrief />
-        </HealthProfileProvider>
-      </MemoryRouter>,
+      <ConfirmProvider>
+        <MemoryRouter
+          initialEntries={[
+            "/health/visit-brief?domain=physical&profile=owner-2",
+          ]}
+        >
+          <HealthProfileProvider>
+            <HealthVisitBrief />
+          </HealthProfileProvider>
+        </MemoryRouter>
+      </ConfirmProvider>,
     );
 
     await screen.findByText("Maya’s Physical health");

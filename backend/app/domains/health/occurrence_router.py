@@ -32,9 +32,11 @@ from app.domains.health.service import (
     InvalidDateRangeError,
     can_view_period,
     create_occurrence,
+    delete_issue,
     delete_occurrence,
     get_issue_detail,
     list_issues,
+    restore_issue,
     serialize_occurrence,
     update_issue,
     update_occurrence,
@@ -205,6 +207,40 @@ async def patch_issue_route(
         not_found("Issue not found")
     except CannotWriteThroughMergedIssueError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    await db.commit()
+    return HealthIssueResponse.model_validate(issue)
+
+
+@router.delete("/issues/{issue_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_issue_route(
+    issue_id: str,
+    profile_user_id: str | None = None,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Soft-delete a condition: hidden everywhere, its episodes kept for Undo."""
+    try:
+        owner = await resolve_health_profile(db, current_user.id, profile_user_id, "manage_records")
+        await delete_issue(db, owner_id=owner.id, issue_id=issue_id)
+    except LookupError:
+        not_found("Issue not found")
+    except CannotWriteThroughMergedIssueError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    await db.commit()
+
+
+@router.post("/issues/{issue_id}/restore", response_model=HealthIssueResponse)
+async def restore_issue_route(
+    issue_id: str,
+    profile_user_id: str | None = None,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        owner = await resolve_health_profile(db, current_user.id, profile_user_id, "manage_records")
+        issue = await restore_issue(db, owner_id=owner.id, issue_id=issue_id)
+    except LookupError:
+        not_found("Issue not found")
     await db.commit()
     return HealthIssueResponse.model_validate(issue)
 

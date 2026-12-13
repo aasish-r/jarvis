@@ -16,3 +16,23 @@ export async function logGoalProgress(
 ): Promise<void> {
   await api.post(`/goals/${goalId}/progress`, data);
 }
+
+/** Undo a goal delete (#576): the goal returns with its notes and linked tasks. */
+export async function restoreGoal(goalId: string): Promise<void> {
+  await api.post(`/goals/${goalId}/restore`);
+}
+
+/** Soft-delete one progress note; `restoreGoalProgress` brings it back. */
+export async function deleteGoalProgress(
+  goalId: string,
+  progressId: string,
+): Promise<void> {
+  await api.delete(`/goals/${goalId}/progress/${progressId}`);
+}
+
+export async function restoreGoalProgress(
+  goalId: string,
+  progressId: string,
+): Promise<void> {
+  await api.post(`/goals/${goalId}/progress/${progressId}/restore`);
+}

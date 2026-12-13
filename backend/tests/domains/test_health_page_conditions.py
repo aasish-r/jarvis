@@ -133,7 +133,7 @@ async def test_owner_sees_one_card_per_open_condition(client, db):
     back = cards[f"condition:{issues['back'].id}"]
     anxiety = cards[f"condition:{issues['anxiety'].id}"]
     assert set(cards) == {back["key"], anxiety["key"]}  # no merged, resolved or empty card
-    assert body["resolved"] == ["Knee ache"]
+    assert [r["title"] for r in body["resolved"]] == ["Knee ache"]
 
     assert back["kind"] == "condition" and back["chip"] == "Body"
     assert anxiety["chip"] == "Mind"
@@ -290,7 +290,7 @@ async def test_shared_viewer_sees_conditions_and_cycle_only_with_period_access(c
     viewer = await _page(client, viewer_headers, owner_id)
     assert viewer["is_owner"] is False
     assert set(_cards(viewer)) == condition_keys | {"cycle"}
-    assert viewer["resolved"] == ["Knee ache"]
+    assert [r["title"] for r in viewer["resolved"]] == ["Knee ache"]
     # Briefs open only for the owner or a manager, so a viewer's condition footer links
     # only to Episodes ▾ (AC25: the list opens for a viewer; the client hides the writes).
     for card in viewer["cards"]:

@@ -103,7 +103,9 @@ async def compute_insights(
 
     # 4. Goal neglect
     goals_result = await db.execute(
-        select(Goal).where(Goal.user_id == user_id, Goal.status == "active")
+        select(Goal).where(
+            Goal.user_id == user_id, Goal.status == "active", Goal.deleted_at.is_(None)
+        )
     )
     active_goals = list(goals_result.scalars().all())
     if active_goals:

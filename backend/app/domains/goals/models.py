@@ -31,6 +31,9 @@ class Goal(OwnedBase, TimestampMixin):
     measure: Mapped[str | None] = mapped_column(String(20), nullable=True)
     status: Mapped[str] = mapped_column(String(50), nullable=False, default="active")
     finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # Soft delete (#576): a deleted goal is only hidden, so Undo restores it with its
+    # progress notes and linked tasks. No purge job.
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
 class GoalProgress(OwnedBase):
@@ -41,3 +44,4 @@ class GoalProgress(OwnedBase):
     note: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(String(50), nullable=False, default="confirmed")
     date: Mapped[date] = mapped_column(Date, nullable=False)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

@@ -10,7 +10,12 @@ from app.core.models import User
 from app.core.time import today as today_helper
 from app.core.time import week_span
 from app.domains.goals.aggregation import list_goal_commitments
-from app.domains.goals.progress_service import create_progress, list_progress
+from app.domains.goals.progress_service import (
+    create_progress,
+    delete_progress,
+    list_progress,
+    restore_progress,
+)
 from app.domains.goals.schemas import (
     GoalCommitment,
     GoalCreate,
@@ -25,6 +30,7 @@ from app.domains.goals.service import (
     delete_goal,
     get_goal,
     list_goals,
+    restore_goal,
     update_goal,
     update_goal_status,
 )
@@ -125,6 +131,20 @@ async def delete_goal_route(
     return {"ok": True}
 
 
+@router.post("/{goal_id}/restore", response_model=GoalResponse)
+async def restore_goal_route(
+    goal_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Undo a goal delete: the goal returns with its progress notes and linked tasks."""
+    goal = await restore_goal(db, current_user.id, goal_id)
+    if goal is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Goal not found")
+    await db.commit()
+    return GoalResponse.model_validate(goal)
+
+
 @router.patch("/{goal_id}/status", response_model=GoalResponse)
 async def update_goal_status_route(
     goal_id: str,
@@ -164,5 +184,32 @@ async def create_progress_route(
     if not goal:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Goal not found")
     entry = await create_progress(db, current_user.id, goal_id, req.model_dump())
+    await db.commit()
+    return GoalProgressResponse.model_validate(entry)
+
+
+@router.delete("/{goal_id}/progress/{progress_id}")
+async def delete_progress_route(
+    goal_id: str,
+    progress_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    if not await delete_progress(db, current_user.id, goal_id, progress_id):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Progress note not found")
+    await db.commit()
+    return {"ok": True}
+
+
+@router.post("/{goal_id}/progress/{progress_id}/restore", response_model=GoalProgressResponse)
+async def restore_progress_route(
+    goal_id: str,
+    progress_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    entry = await restore_progress(db, current_user.id, goal_id, progress_id)
+    if entry is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Progress note not found")
     await db.commit()
     return GoalProgressResponse.model_validate(entry)

@@ -69,6 +69,7 @@ async def find_exact_issue(
                 HealthIssue.domain == domain,
                 HealthIssue.normalized_name == normalized_name,
                 HealthIssue.status == "open",
+                HealthIssue.deleted_at.is_(None),
             )
         )
     ).scalar_one_or_none()
@@ -82,6 +83,7 @@ async def find_exact_issue(
                     HealthIssueAlias.domain == domain,
                     HealthIssueAlias.normalized_name == normalized_name,
                     HealthIssue.status == "open",
+                    HealthIssue.deleted_at.is_(None),
                 )
             )
         ).scalar_one_or_none()
@@ -248,7 +250,7 @@ async def set_issue_status(
     resolved_at: date | None,
 ) -> HealthIssue:
     issue = await db.get(HealthIssue, issue_id)
-    if issue is None or issue.user_id != user_id:
+    if issue is None or issue.user_id != user_id or issue.deleted_at is not None:
         raise LookupError("Issue not found")
     if issue.merged_into_id:
         raise ValueError("Cannot write through a merged issue")
@@ -280,7 +282,7 @@ async def list_timeline(
         statement = statement.where(
             func.coalesce(HealthOccurrence.end_date, HealthOccurrence.start_date) >= date_from
         )
-    statement = statement.where(HealthIssue.status == status)
+    statement = statement.where(HealthIssue.status == status, HealthIssue.deleted_at.is_(None))
     rows = await db.execute(
         statement.order_by(
             HealthOccurrence.start_date, HealthOccurrence.time_of_day, HealthOccurrence.id

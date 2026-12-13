@@ -130,6 +130,16 @@ export function createHealthApi(profileUserId?: string) {
           params: scope,
         })
         .then((response) => response.data),
+    // Soft delete (#576): the condition is hidden, its episodes kept; restore undoes it.
+    deleteHealthIssue: async (id: string) => {
+      await api.delete(`/health/issues/${id}`, { params: scope });
+    },
+    restoreHealthIssue: (id: string) =>
+      api
+        .post<HealthIssue>(`/health/issues/${id}/restore`, undefined, {
+          params: scope,
+        })
+        .then((response) => response.data),
     getHealthTimeline: (params: TimelineParams = {}) =>
       api
         .get<

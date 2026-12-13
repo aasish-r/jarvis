@@ -235,15 +235,51 @@ describe("HealthCard", () => {
     expect(onFooterLink).toHaveBeenCalledWith("visit_brief:c1");
   });
 
-  it("pins and hides from the ⋯ menu", () => {
-    const onPlace = vi.fn();
-    render(wrap(<HealthCard card={card()} onPlace={onPlace} />));
+  it("offers Archive on every card and no Move to top", () => {
+    const onArchive = vi.fn();
+    render(wrap(<HealthCard card={card()} onArchive={onArchive} />));
     fireEvent.click(screen.getByRole("button", { name: "Weight options" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Pin to top" }));
-    expect(onPlace).toHaveBeenLastCalledWith({ pinned: true });
-    fireEvent.click(screen.getByRole("button", { name: "Weight options" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Hide" }));
-    expect(onPlace).toHaveBeenLastCalledWith({ hidden: true });
+    expect(
+      screen.queryByRole("menuitem", { name: /top|pin/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("menuitem", { name: "Done" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("menuitem", { name: "Delete" }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Archive" }));
+    expect(onArchive).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers Done, Archive and Delete on a condition card", () => {
+    const onArchive = vi.fn();
+    const onDone = vi.fn();
+    const onDelete = vi.fn();
+    render(
+      wrap(
+        <HealthCard
+          card={card({
+            key: "condition:back",
+            kind: "condition",
+            title: "Back pain",
+            chart: null,
+          })}
+          onArchive={onArchive}
+          onDone={onDone}
+          onDelete={onDelete}
+        />,
+      ),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Back pain options" }));
+    expect(
+      screen.getAllByRole("menuitem").map((item) => item.textContent),
+    ).toEqual(["Done", "Archive", "Delete"]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Done" }));
+    expect(onDone).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Back pain options" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+    expect(onDelete).toHaveBeenCalledTimes(1);
   });
 
   it("offers no ⋯ menu to a read-only viewer", () => {

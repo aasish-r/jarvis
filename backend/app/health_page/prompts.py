@@ -118,7 +118,12 @@ async def _health_goal_used(db: AsyncSession, user_id: str) -> bool:
     found = await db.scalar(
         select(func.count())
         .select_from(Goal)
-        .where(Goal.user_id == user_id, Goal.measure.is_not(None), Goal.status == "active")
+        .where(
+            Goal.user_id == user_id,
+            Goal.measure.is_not(None),
+            Goal.status == "active",
+            Goal.deleted_at.is_(None),
+        )
     )
     return bool(found)
 
