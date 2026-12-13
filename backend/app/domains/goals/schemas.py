@@ -37,7 +37,6 @@ class GoalUpdate(BaseModel):
     current_value: float | None = None
     measure: GoalMeasure | None = None
     deadline: date | None = None
-    status: str | None = None
 
 
 class CommitmentDayState(BaseModel):
@@ -106,14 +105,3 @@ class GoalStatusUpdate(BaseModel):
 class GoalProgressCreate(BaseModel):
     note: str
     date: date
-
-
-class GoalProgressResponse(BaseModel):
-    id: str
-    goal_id: str
-    note: str
-    status: str
-    date: date
-    created_at: datetime
-
-    model_config = {"from_attributes": True}
