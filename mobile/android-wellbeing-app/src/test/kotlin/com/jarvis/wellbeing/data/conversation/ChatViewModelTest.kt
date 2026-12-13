@@ -41,8 +41,7 @@ class ChatViewModelTest {
 
     private fun viewModel(
         source: ConversationTurnSource,
-        pending: PendingSuggestionsSource? = null,
-    ) = ChatViewModel(client = source, pendingSource = pending, clock = { now })
+    ) = ChatViewModel(client = source, clock = { now })
 
     private fun threadViewModel(
         source: ConversationTurnSource,
@@ -50,7 +49,6 @@ class ChatViewModelTest {
         day: DaySource? = null,
     ) = ChatViewModel(
         client = source,
-        pendingSource = null,
         threadSource = thread,
         daySource = day,
         clock = { now },
@@ -184,98 +182,6 @@ class ChatViewModelTest {
 
         assertTrue(vm.state.value.messages.isEmpty())
         assertFalse(vm.state.value.isStreaming)
-    }
-
-    @Test
-    fun bellLoadsPendingAndBadgeReflectsCount() = runTest(dispatcher) {
-        val pending = FakePendingSource(
-            pending = mutableListOf(suggestion("s1"), suggestion("s2"), suggestion("s3")),
-        )
-        val vm = viewModel(ScriptedSource(emptyList()), pending)
-
-        vm.openBell()
-        dispatcher.scheduler.advanceUntilIdle()
-
-        assertTrue(vm.state.value.bellOpen)
-        assertEquals(3, vm.state.value.pendingCount)
-        assertEquals("3", vm.state.value.badge)
-    }
-
-    @Test
-    fun approveResolvesThroughTheStoreAndRemovesTheCard() = runTest(dispatcher) {
-        val pending = FakePendingSource(
-            pending = mutableListOf(suggestion("s1"), suggestion("s2")),
-        )
-        val vm = viewModel(ScriptedSource(emptyList()), pending)
-        vm.openBell()
-        dispatcher.scheduler.advanceUntilIdle()
-
-        vm.approveSuggestion("s1")
-        dispatcher.scheduler.advanceUntilIdle()
-
-        assertEquals(listOf("s1"), pending.approved)
-        assertEquals(listOf("s2"), vm.state.value.pendingSuggestions.map { it.id })
-        assertEquals("1", vm.state.value.badge)
-    }
-
-    @Test
-    fun dismissRemovesTheCardWithoutApproving() = runTest(dispatcher) {
-        val pending = FakePendingSource(pending = mutableListOf(suggestion("s1")))
-        val vm = viewModel(ScriptedSource(emptyList()), pending)
-        vm.openBell()
-        dispatcher.scheduler.advanceUntilIdle()
-
-        vm.dismissSuggestion("s1")
-        dispatcher.scheduler.advanceUntilIdle()
-
-        assertEquals(listOf("s1"), pending.rejected)
-        assertTrue(vm.state.value.pendingSuggestions.isEmpty())
-        assertNull(vm.state.value.badge)
-    }
-
-    @Test
-    fun failedApproveKeepsTheCardAndSurfacesAnError() = runTest(dispatcher) {
-        val pending = FakePendingSource(pending = mutableListOf(suggestion("s1")), failApprove = true)
-        val vm = viewModel(ScriptedSource(emptyList()), pending)
-        vm.openBell()
-        dispatcher.scheduler.advanceUntilIdle()
-
-        vm.approveSuggestion("s1")
-        dispatcher.scheduler.advanceUntilIdle()
-
-        assertEquals(listOf("s1"), vm.state.value.pendingSuggestions.map { it.id })
-        assertNotNull(vm.state.value.error)
-        assertTrue(vm.state.value.resolving.isEmpty())
-    }
-
-    private fun suggestion(id: String) = PendingSuggestion(
-        id = id,
-        type = "task",
-        bodyText = "Call amma",
-        parsedData = mapOf("priority" to 2),
-        createdAt = "2026-10-03T18:40:00+00:00",
-    )
-
-    /** Serves a mutable pending list so the approve/dismiss flows are observable. */
-    private class FakePendingSource(
-        private val pending: MutableList<PendingSuggestion>,
-        private val failApprove: Boolean = false,
-    ) : PendingSuggestionsSource {
-        val approved = mutableListOf<String>()
-        val rejected = mutableListOf<String>()
-
-        override suspend fun loadPending(): List<PendingSuggestion> = pending.toList()
-
-        override suspend fun approve(id: String) {
-            if (failApprove) throw ConversationException("Could not approve")
-            approved += id
-            pending.removeAll { it.id == id }
-        }
-
-        override suspend fun reject(id: String) {
-            rejected += id
-            pending.removeAll { it.id == id }
-        }
     }
 
     @Test
@@ -592,7 +498,6 @@ class ChatViewModelTest {
         val thread = FakeThreadSource(emptyList())
         val vm = ChatViewModel(
             client = ScriptedSource(emptyList()),
-            pendingSource = null,
             threadSource = thread,
             actionsSource = actions,
             clock = { now },
@@ -622,7 +527,6 @@ class ChatViewModelTest {
         )
         val vm = ChatViewModel(
             client = ScriptedSource(emptyList()),
-            pendingSource = null,
             threadSource = null,
             actionsSource = actions,
             clock = { now },
@@ -643,7 +547,6 @@ class ChatViewModelTest {
         val thread = FakeThreadSource(emptyList())
         val vm = ChatViewModel(
             client = ScriptedSource(emptyList()),
-            pendingSource = null,
             threadSource = thread,
             actionsSource = actions,
             clock = { now },
@@ -689,7 +592,6 @@ class ChatViewModelTest {
         source: JournalSource,
     ) = ChatViewModel(
         client = source,
-        pendingSource = null,
         threadSource = null,
         clock = { now },
         now = { OffsetDateTime.parse("2026-10-03T18:42:00+00:00") },
@@ -721,7 +623,6 @@ class ChatViewModelTest {
                     ConversationEvent.Done("m1"),
                 ),
             ),
-            pendingSource = null,
             threadSource = null,
             clock = { now },
             today = { java.time.LocalDate.of(2026, 10, 3) },

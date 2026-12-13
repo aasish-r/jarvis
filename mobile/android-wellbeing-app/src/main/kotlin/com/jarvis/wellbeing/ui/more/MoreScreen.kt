@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -25,6 +26,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -53,27 +57,46 @@ import com.jarvis.wellbeing.HealthConnectStatus
 import com.jarvis.wellbeing.MoreSettings
 import com.jarvis.wellbeing.Pairing
 import com.jarvis.wellbeing.SleepEvidenceStatus
-import com.jarvis.wellbeing.data.coaching.CoachingPreferences
-import com.jarvis.wellbeing.data.coaching.familyLabel
-import com.jarvis.wellbeing.data.coaching.pushLevelLabel
-import com.jarvis.wellbeing.ui.components.JarvisHeader
 import com.jarvis.wellbeing.ui.openInBrowser
 import com.jarvis.wellbeing.ui.theme.BgButtonPrimary
 import com.jarvis.wellbeing.ui.theme.JarvisPill
 import com.jarvis.wellbeing.ui.theme.LocalJarvisTokens
+import com.jarvis.wellbeing.ui.theme.Scrim
 import com.jarvis.wellbeing.ui.theme.TextOncardDark
 
 /**
- * The More tab (mockup screen A3). It absorbs the device machinery the retired
- * single-activity UI carried: pairing, Health Connect, notification toggles and
- * the About block. Data lives in [MoreState]; this file is layout only.
+ * The device settings sheet behind the header avatar (#577 AC8, mock
+ * `final-PhoneDevice.dc.html`). It holds what only the phone does: pairing,
+ * Health Connect and wellbeing sync, sleep evidence, notifications (focus
+ * check-in reminders included), pause during focus, then Open Settings on web
+ * and Log out. Account settings live on the web. Data lives in [MoreState];
+ * this file is layout only.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MoreScreen(
+fun DeviceSettingsSheet(
+    onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     state: MoreState = rememberMoreState(),
-    badge: String? = null,
-    onOpenBell: () -> Unit = {},
+) {
+    val tokens = LocalJarvisTokens.current
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = tokens.bgEdit,
+        scrimColor = Scrim,
+        modifier = modifier,
+    ) {
+        DeviceSettingsContent(state = state, onClose = onDismiss)
+    }
+}
+
+/** The sheet's body, separate so it renders in a test without the sheet. */
+@Composable
+fun DeviceSettingsContent(
+    state: MoreState,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val permissionIntentLauncher = rememberLauncherForActivityResult(
@@ -96,7 +119,6 @@ fun MoreScreen(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 state.refreshHealthConnect()
-                state.refreshCoaching()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -106,33 +128,42 @@ fun MoreScreen(
     val tokens = LocalJarvisTokens.current
     Column(
         modifier = modifier
-            .fillMaxSize()
-            .background(tokens.bgPage)
+            .fillMaxWidth()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 22.dp)
-            .testTag("screen_more"),
+            .padding(horizontal = 20.dp)
+            .testTag("sheet_device_settings"),
     ) {
-        JarvisHeader(
-            badge = badge,
-            onBellClick = onOpenBell,
-            contentPadding = PaddingValues(top = 10.dp, bottom = 12.dp),
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 64.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "JARVIS FOR ANDROID",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = tokens.textMuted,
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = "More",
-                    style = MaterialTheme.typography.headlineMedium,
+                    text = "This phone",
+                    style = MaterialTheme.typography.headlineSmall,
                     color = tokens.textPrimary,
                 )
+                Text(
+                    text = if (state.paired) state.deviceLabel else Pairing.statusSummary(false),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tokens.textSecondary,
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button, onClick = onClose)
+                    .testTag("action_close_settings"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(text = "\u2715", style = MaterialTheme.typography.bodyLarge, color = tokens.textSecondary)
             }
         }
 
-        SectionLabel("Connection")
+        SectionLabel("Pairing")
         ConnectionCard(state)
 
         SectionLabel("Health Connect")
@@ -161,18 +192,42 @@ fun MoreScreen(
             onOpen = { runCatching { context.startActivity(FocusPauseScheduler.setupIntent(context)) } },
         )
 
-        SectionLabel("Coaching")
-        CoachingCard(
-            state = state,
-            onManageOnWeb = {
-                openInBrowser(context, state.serverUrl)
-            },
+        Spacer(Modifier.height(8.dp))
+        HorizontalDivider(thickness = 1.dp, color = tokens.borderDefault)
+        SheetLink(
+            label = "Open Settings on web",
+            color = tokens.umber,
+            testTag = "action_open_web_settings",
+            onClick = { openInBrowser(context, state.serverUrl.trimEnd('/') + "/settings") },
         )
+        if (state.paired) {
+            SheetLink(
+                label = "Log out",
+                color = tokens.textPrimary,
+                testTag = "action_log_out",
+                onClick = state::unpair,
+            )
+        }
+        Text(
+            text = "Version ${state.versionName}",
+            style = MaterialTheme.typography.labelSmall,
+            color = tokens.textMuted,
+            modifier = Modifier.padding(top = 8.dp, bottom = 24.dp),
+        )
+    }
+}
 
-        SectionLabel("About")
-        AboutCard(state.versionName)
-
-        Spacer(Modifier.height(28.dp))
+@Composable
+private fun SheetLink(label: String, color: androidx.compose.ui.graphics.Color, testTag: String, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .testTag(testTag),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Text(text = label, style = MaterialTheme.typography.labelLarge, color = color)
     }
 }
 
@@ -186,18 +241,6 @@ private fun ConnectionCard(state: MoreState) {
             SetRow("Server", state.serverUrl, last = false)
             SetRow("Device", state.deviceLabel, last = false)
             StatusRow("Status", Pairing.statusSummary(true), ok = true)
-            CardFoot {
-                Text(
-                    text = "Unpair",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = tokens.red,
-                    modifier = Modifier
-                        .clip(JarvisPill)
-                        .clickable(role = Role.Button, onClick = state::unpair)
-                        .padding(horizontal = 4.dp, vertical = 4.dp)
-                        .testTag("action_unpair"),
-                )
-            }
         } else {
             SetRow("Server", state.serverUrl, last = false)
             StatusRow("Status", Pairing.statusSummary(false), ok = false)
@@ -454,96 +497,15 @@ private fun FocusPauseRow(onOpen: () -> Unit) {
     }
 }
 
-// --- Coaching (#191) -------------------------------------------------------
-
-/**
- * The read-only coaching summary: what the coach may read, the push level, and
- * the method set. Consent is account-level and edited on the web only, so every
- * row here is a statement, never a control.
- */
-@Composable
-private fun CoachingCard(state: MoreState, onManageOnWeb: () -> Unit) {
-    val tokens = LocalJarvisTokens.current
-    val preferences = state.coachingPreferences
-    MoreCard(testTag = "card_coaching") {
-        if (!state.paired) {
-            Text(
-                text = "Pair this device to see what the coach may read.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = tokens.textMuted,
-            )
-        } else if (preferences == null) {
-            Text(
-                text = state.coachingMessage.ifEmpty {
-                    "Coaching settings aren't available right now."
-                },
-                style = MaterialTheme.typography.bodyMedium,
-                color = tokens.textMuted,
-            )
-        } else {
-            CoachingPreferencesRows(preferences)
-            if (state.coachingMessage.isNotEmpty()) {
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = state.coachingMessage,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = tokens.textMuted,
-                )
-            }
-            Spacer(Modifier.height(10.dp))
-            GhostButton(
-                label = "Manage on the web",
-                enabled = true,
-                onClick = onManageOnWeb,
-                testTag = "action_coaching_web",
-            )
-            Text(
-                text = "Editing consent and methods happens in Jarvis settings.",
-                style = MaterialTheme.typography.bodySmall,
-                color = tokens.textDim,
-                modifier = Modifier.padding(top = 6.dp),
-            )
-        }
-    }
-}
-
-@Composable
-private fun CoachingPreferencesRows(preferences: CoachingPreferences) {
-    preferences.families.forEach { family ->
-        SetRow(
-            label = familyLabel(family.key),
-            value = if (family.enabled) "On" else "Off",
-            last = false,
-        )
-    }
-    SetRow(label = "Push level", value = pushLevelLabel(preferences.pushLevel), last = preferences.methods.isEmpty())
-    preferences.methods.forEachIndexed { index, method ->
-        SetRow(
-            label = method.name,
-            value = if (method.enabled) "On" else "Off",
-            last = index == preferences.methods.lastIndex,
-        )
-    }
-}
-
-// --- About ------------------------------------------------------------------
-
-@Composable
-private fun AboutCard(versionName: String) {
-    MoreCard(testTag = "card_about") {
-        SetRow("Version", versionName, last = true)
-    }
-}
-
 // --- Building blocks --------------------------------------------------------
 
 @Composable
 private fun SectionLabel(text: String) {
     val tokens = LocalJarvisTokens.current
     Text(
-        text = text.uppercase(),
-        style = MaterialTheme.typography.labelSmall,
-        color = tokens.textDim,
+        text = text,
+        style = MaterialTheme.typography.labelMedium,
+        color = tokens.textMuted,
         modifier = Modifier.padding(start = 2.dp, top = 14.dp, bottom = 8.dp),
     )
 }

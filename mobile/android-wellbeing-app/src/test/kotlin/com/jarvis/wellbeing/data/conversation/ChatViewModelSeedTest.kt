@@ -327,7 +327,6 @@ class ChatViewModelSeedTest {
         thread: ConversationThreadSource? = null,
     ) = ChatViewModel(
         client = turn,
-        pendingSource = null,
         threadSource = thread,
         seedSource = seed,
         coachingSource = coaching,

@@ -41,7 +41,6 @@ fun interface DaySource {
  */
 class ChatViewModel(
     private val client: ConversationTurnSource,
-    private val pendingSource: PendingSuggestionsSource? = client as? PendingSuggestionsSource,
     private val threadSource: ConversationThreadSource? = client as? ConversationThreadSource,
     private val actionsSource: ConversationActionsSource? = client as? ConversationActionsSource,
     private val journalSource: JournalCaptureSource? = client as? JournalCaptureSource,
@@ -97,7 +96,6 @@ class ChatViewModel(
     private var seedJob: Job? = null
 
     init {
-        refreshPending()
         loadThread()
         loadOpening()
         observeConnectivity()
@@ -118,7 +116,6 @@ class ChatViewModel(
                 if (online && wasOffline) {
                     // Reconnected: revalidate the cached slices.
                     loadThread()
-                    refreshPending()
                     loadOpening()
                 }
                 wasOffline = !online
@@ -189,63 +186,6 @@ class ChatViewModel(
                 throw cancelled
             } catch (_: Throwable) {
                 // No day to witness: keep the greeting-only empty state (B1).
-            }
-        }
-    }
-
-    /** Refresh the bell count from the pending store (mockup C3). */
-    fun refreshPending() {
-        val source = pendingSource ?: return
-        viewModelScope.launch {
-            try {
-                val pending = source.loadPending()
-                _state.update { it.copy(pendingSuggestions = pending) }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (t: Throwable) {
-                // A failed feed must not blank the chat: keep whatever we had.
-                _state.update { it.copy(error = t.message ?: "Couldn't load suggestions") }
-            }
-        }
-    }
-
-    fun openBell() {
-        _state.update { it.copy(bellOpen = true) }
-        refreshPending()
-    }
-
-    fun closeBell() {
-        _state.update { it.copy(bellOpen = false) }
-    }
-
-    /** Approve a suggestion; the card leaves the list once the store confirms. */
-    fun approveSuggestion(id: String) = resolveSuggestion(id, approve = true)
-
-    /** Dismiss a suggestion without applying it. */
-    fun dismissSuggestion(id: String) = resolveSuggestion(id, approve = false)
-
-    private fun resolveSuggestion(id: String, approve: Boolean) {
-        val source = pendingSource ?: return
-        if (id in _state.value.resolving) return
-        _state.update { it.copy(resolving = it.resolving + id) }
-        viewModelScope.launch {
-            try {
-                if (approve) source.approve(id) else source.reject(id)
-                _state.update { current ->
-                    current.copy(
-                        pendingSuggestions = current.pendingSuggestions.filterNot { it.id == id },
-                        resolving = current.resolving - id,
-                    )
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (t: Throwable) {
-                _state.update {
-                    it.copy(
-                        resolving = it.resolving - id,
-                        error = t.message ?: "Couldn't update that suggestion",
-                    )
-                }
             }
         }
     }

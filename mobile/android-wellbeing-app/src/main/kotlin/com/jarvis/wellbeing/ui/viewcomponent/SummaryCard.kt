@@ -1,5 +1,11 @@
 package com.jarvis.wellbeing.ui.viewcomponent
 
+import com.jarvis.wellbeing.ui.theme.AccentGoldFill
+import com.jarvis.wellbeing.ui.theme.AccentUmber
+import com.jarvis.wellbeing.ui.theme.BgRail
+import com.jarvis.wellbeing.ui.theme.TextMuted
+import com.jarvis.wellbeing.ui.theme.TextPrimary
+import com.jarvis.wellbeing.ui.theme.TextSecondary
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -30,12 +36,13 @@ import com.jarvis.wellbeing.data.conversation.SummaryAction
 import com.jarvis.wellbeing.data.conversation.ViewSummary
 
 // Mock "Weight trend" colours (final-PhoneChat). Private until the theme owns them.
-private val Rail = Color(0xFFF1ECE2)
-private val InkMuted = Color(0xFF62594D)
-private val Ink = Color(0xFF1F1C18)
-private val InkSecondary = Color(0xFF4A443B)
-private val Umber = Color(0xFF8A5A1F)
-private val Gold = Color(0xFFC89B63)
+// Look A tokens (ui/theme/Color.kt).
+private val Rail = BgRail
+private val InkMuted = TextMuted
+private val Ink = TextPrimary
+private val InkSecondary = TextSecondary
+private val Umber = AccentUmber
+private val Gold = AccentGoldFill
 
 /**
  * The card for every View Component without a native renderer (ADR-0030):

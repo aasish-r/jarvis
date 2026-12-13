@@ -5,10 +5,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -16,125 +19,156 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import com.jarvis.wellbeing.data.coaching.CoachingApiClient
-import com.jarvis.wellbeing.data.coaching.CoachingCheckBack
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.jarvis.wellbeing.TodayApi
+import com.jarvis.wellbeing.WellbeingSync
 import com.jarvis.wellbeing.data.coaching.CoachingSeedRequest
-import com.jarvis.wellbeing.data.coaching.DispositionReason
-import com.jarvis.wellbeing.data.coaching.DispositionOutcome
-import com.jarvis.wellbeing.data.conversation.ConversationClient
-import com.jarvis.wellbeing.data.conversation.PendingSuggestion
-import com.jarvis.wellbeing.ui.bell.PendingSuggestionsSheet
-import com.jarvis.wellbeing.ui.bell.rememberBellState
+import com.jarvis.wellbeing.data.finance.FINANCE_REVIEW
 import com.jarvis.wellbeing.ui.chat.ChatScreen
-import com.jarvis.wellbeing.ui.coaching.CoachingDispositionSheet
-import com.jarvis.wellbeing.ui.more.MoreScreen
+import com.jarvis.wellbeing.ui.components.FocusChipState
+import com.jarvis.wellbeing.ui.components.JarvisHeader
+import com.jarvis.wellbeing.ui.focus.RunningFocus
+import com.jarvis.wellbeing.ui.home.HomeRows
+import com.jarvis.wellbeing.ui.home.HomeScreen
+import com.jarvis.wellbeing.ui.more.DeviceSettingsSheet
 import com.jarvis.wellbeing.ui.nav.JarvisBottomBar
 import com.jarvis.wellbeing.ui.nav.JarvisTab
+import com.jarvis.wellbeing.ui.nav.TabRequest
 import com.jarvis.wellbeing.ui.nav.jarvisTabAt
 import com.jarvis.wellbeing.ui.theme.LocalJarvisTokens
-import com.jarvis.wellbeing.ui.today.TodayScreen
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.LocalDate
+
+/** A notification asked Chat to open one suggestion or check-back (#190, #536). */
+data class SeedRequest(val suggestionId: String, val opensSuggestion: Boolean, val serial: Long)
 
 /**
- * The 3-tab shell. Tab state is saved across rotation; #131 can swap the
- * `when` for a NavHost without touching [JarvisBottomBar].
+ * The shell (#577): one header (page title, device-settings avatar and, while
+ * Focus runs, the one Focus chip with Finish) over two tabs, Jarvis first and
+ * Home second. No bell and no More tab: phone-only settings sit in the sheet
+ * behind the avatar.
  *
- * [initialTab] seeds the selected tab from a notification deep-link (#139);
- * null keeps Chat, the home tab, as the default.
- *
- * The bell is shell state (#190): one read, one badge and one agenda shared by
- * all three tabs, so they can never disagree. [seedCheckBackId] is the
- * coaching deep-link's check-back id (the suggestion id the seed route takes);
- * when present the shell moves to Chat and hands the request to the ViewModel.
- * There is no fourth tab and no coaching route.
+ * [tabRequest] is a notification tap's destination; every new request switches
+ * tab, including a warm tap while the app is open (AC14). [seed] asks Chat to
+ * open a suggestion or check-back.
  */
 @Composable
 fun JarvisApp(
-    initialTab: JarvisTab? = null,
-    seedCheckBackId: String? = null,
+    tabRequest: TabRequest? = null,
+    seed: SeedRequest? = null,
     onSeedHandled: () -> Unit = {},
 ) {
     val tokens = LocalJarvisTokens.current
     val context = LocalContext.current
     val prefs = remember(context) {
-        context.getSharedPreferences("jarvis_wellbeing", Context.MODE_PRIVATE)
+        context.getSharedPreferences(WellbeingSync.PREFS_NAME, Context.MODE_PRIVATE)
     }
-    val conversation = remember(prefs) { conversationClientFrom(prefs) }
-    val coaching = remember(prefs) { CoachingApiClient.fromPrefs(prefs) }
-    val bell = rememberBellState(pending = conversation, coaching = coaching)
     val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
 
     var selectedIndex by rememberSaveable {
-        mutableIntStateOf((initialTab ?: JarvisTab.Chat).ordinal)
+        mutableIntStateOf((tabRequest?.tab ?: JarvisTab.Jarvis).ordinal)
     }
     val selected = jarvisTabAt(selectedIndex)
+    var settingsOpen by remember { mutableStateOf(false) }
 
-    // The one check-back Chat should open on first show.
+    // Every request switches, not only the first composition's (AC14).
+    LaunchedEffect(tabRequest) {
+        tabRequest?.let { selectedIndex = it.tab.ordinal }
+    }
+
     var chatSeed by remember { mutableStateOf<CoachingSeedRequest?>(null) }
-    // The bell's dropped reason sheet; null means the agenda is showing.
-    var reasonTarget by remember { mutableStateOf<BellReasonRequest?>(null) }
-    var reasonSaving by remember { mutableStateOf(false) }
-    var reasonError by remember { mutableStateOf<String?>(null) }
-    // The reason's one-line next step, shown inside the agenda after a write.
-    var nextStep by remember { mutableStateOf<String?>(null) }
-
-    LaunchedEffect(Unit) { bell.refresh() }
-
-    LaunchedEffect(seedCheckBackId) {
-        val id = seedCheckBackId ?: return@LaunchedEffect
-        selectedIndex = JarvisTab.Chat.ordinal
-        // Await the read so a notification tap can find the row's metadata; a
-        // cold start would otherwise race the agenda load.
-        bell.reload()
-        val suggestion = bell.items.firstOrNull { it.id == id }
+    LaunchedEffect(seed) {
+        val request = seed ?: return@LaunchedEffect
+        selectedIndex = JarvisTab.Jarvis.ordinal
         chatSeed = CoachingSeedRequest(
-            suggestionId = id,
-            checkBack = suggestion?.let(CoachingCheckBack::from),
-            type = suggestion?.type,
+            suggestionId = request.suggestionId,
+            checkBack = null,
+            type = if (request.opensSuggestion) FINANCE_REVIEW else null,
         )
         onSeedHandled()
     }
 
-    fun resolveFromBell(
-        suggestion: PendingSuggestion,
-        outcome: DispositionOutcome,
-        reason: DispositionReason? = null,
-    ) {
-        scope.launch {
-            reasonSaving = true
-            reasonError = null
-            val result = bell.resolve(suggestion, outcome, reason)
-            reasonSaving = false
-            if (result == null) {
-                val message = "Couldn't save that. The card is still here."
-                reasonError = message
-                bell.notify(message)
-                return@launch
+    // --- The running Focus chip (G5): read on resume and every minute. ------
+    var running by remember { mutableStateOf<RunningFocus?>(null) }
+    var finishing by remember { mutableStateOf(false) }
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+
+    suspend fun refreshFocus() {
+        val body = withContext(Dispatchers.IO) { runCatching { TodayApi.pauseContext(prefs) }.getOrNull() }
+        // A failed read keeps what we knew; a successful one is the truth.
+        if (body != null) running = RunningFocus.parse(body)
+    }
+
+    LifecycleResumeEffect(Unit) {
+        val job = scope.launch {
+            while (isActive) {
+                refreshFocus()
+                delay(60_000)
             }
-            result.fold(
-                onSuccess = { resolved ->
-                    nextStep = resolved.nextStep.ifBlank { reason?.nextStep.orEmpty() }
-                        .takeIf { it.isNotBlank() }
-                    reasonTarget = null
-                    bell.notify(null)
-                },
-                onFailure = {
-                    val message = "Couldn't save that. The card is still here."
-                    reasonError = message
-                    bell.notify(message)
-                },
-            )
         }
+        onPauseOrDispose { job.cancel() }
+    }
+    LaunchedEffect(running) {
+        while (running != null) {
+            nowMs = System.currentTimeMillis()
+            delay(1_000)
+        }
+    }
+
+    fun finishFocus() {
+        val focus = running ?: return
+        if (finishing) return
+        finishing = true
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching { TodayApi.finishFocus(prefs, focus.slotId) }.isSuccess
+            }
+            finishing = false
+            if (ok) {
+                running = null
+                snackbar.showSnackbar("Finished ${focus.title}")
+            } else {
+                snackbar.showSnackbar("Couldn't finish focus. Try again.")
+                refreshFocus()
+            }
+        }
+    }
+
+    val focusChip = running?.let {
+        FocusChipState(
+            elapsed = RunningFocus.elapsedLabel(it.startedAtMs, nowMs),
+            title = it.title,
+            finishing = finishing,
+        )
     }
 
     Scaffold(
         containerColor = tokens.bgPage,
+        topBar = {
+            JarvisHeader(
+                title = when (selected) {
+                    JarvisTab.Jarvis -> "Jarvis"
+                    JarvisTab.Home -> HomeRows.heading(LocalDate.now())
+                },
+                large = selected == JarvisTab.Jarvis,
+                avatarLetter = "J",
+                onOpenSettings = { settingsOpen = true },
+                focus = focusChip,
+                onFinishFocus = ::finishFocus,
+            )
+        },
         bottomBar = {
             JarvisBottomBar(
                 selected = selected,
                 onSelect = { selectedIndex = it.ordinal },
             )
         },
+        snackbarHost = { SnackbarHost(snackbar) },
     ) { innerPadding ->
         Box(
             modifier = Modifier
@@ -142,100 +176,19 @@ fun JarvisApp(
                 .padding(innerPadding),
         ) {
             when (selected) {
-                JarvisTab.Chat -> ChatScreen(
-                    onOpenToday = { selectedIndex = JarvisTab.Today.ordinal },
-                    badge = bell.badge,
-                    onOpenBell = bell::openBell,
+                JarvisTab.Jarvis -> ChatScreen(
+                    onOpenToday = { selectedIndex = JarvisTab.Home.ordinal },
                     seed = chatSeed,
                     onSeedConsumed = { chatSeed = null },
-                    onSeedRejected = { rejected ->
-                        // Resolved or expired elsewhere: refresh the bell and drop it.
-                        bell.drop(rejected)
-                    },
+                    onSeedRejected = { chatSeed = null },
                 )
 
-                JarvisTab.Today -> TodayScreen(
-                    badge = bell.badge,
-                    onOpenBell = bell::openBell,
-                    onOpenChat = { selectedIndex = JarvisTab.Chat.ordinal },
-                )
-
-                JarvisTab.More -> MoreScreen(
-                    badge = bell.badge,
-                    onOpenBell = bell::openBell,
-                )
+                JarvisTab.Home -> HomeScreen()
             }
         }
     }
 
-    if (bell.open && reasonTarget == null) {
-        PendingSuggestionsSheet(
-            suggestions = bell.items,
-            nowMillis = System.currentTimeMillis(),
-            resolving = bell.resolving,
-            notice = bell.notice,
-            nextStep = nextStep,
-            onApprove = bell::approve,
-            onDismiss = bell::dismiss,
-            onClose = {
-                bell.closeBell()
-                nextStep = null
-                reasonError = null
-            },
-            onSeed = { suggestion ->
-                // Body tap opens the conversation; the sheet closes behind it.
-                bell.closeBell()
-                selectedIndex = JarvisTab.Chat.ordinal
-                chatSeed = CoachingSeedRequest(
-                    suggestionId = suggestion.id,
-                    checkBack = CoachingCheckBack.from(suggestion),
-                    type = suggestion.type,
-                )
-            },
-            onResolveCoaching = { suggestion, outcome ->
-                if (outcome == DispositionOutcome.Done) {
-                    resolveFromBell(suggestion, outcome)
-                } else {
-                    reasonError = null
-                    reasonTarget = BellReasonRequest(suggestion)
-                }
-            },
-            onNotNow = bell::notNow,
-            onTalkItThrough = {
-                bell.closeBell()
-                nextStep = null
-                selectedIndex = JarvisTab.Chat.ordinal
-            },
-            onLater = { nextStep = null },
-        )
+    if (settingsOpen) {
+        DeviceSettingsSheet(onDismiss = { settingsOpen = false })
     }
-
-    reasonTarget?.let { target ->
-        CoachingDispositionSheet(
-            title = "Why is it dropped?",
-            pending = reasonSaving,
-            error = reasonError,
-            onDismiss = {
-                reasonTarget = null
-                reasonError = null
-            },
-            onSave = { reason ->
-                resolveFromBell(target.suggestion, DispositionOutcome.Dropped, reason)
-            },
-        )
-    }
-}
-
-/** The bell card whose optional-reason sheet is open. */
-private data class BellReasonRequest(
-    val suggestion: PendingSuggestion,
-)
-
-/** The shell's device-token conversation client, read like the Chat screen does. */
-private fun conversationClientFrom(
-    prefs: android.content.SharedPreferences,
-): ConversationClient {
-    val serverUrl = prefs.getString("server_url", "https://jarvis-assist.help").orEmpty()
-    val token = prefs.getString("device_token", "").orEmpty()
-    return ConversationClient(baseUrl = serverUrl, deviceToken = token)
 }

@@ -1,14 +1,14 @@
 package com.jarvis.wellbeing.ui.nav
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
@@ -21,16 +21,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.jarvis.wellbeing.ui.theme.JarvisPill
 import com.jarvis.wellbeing.ui.theme.LocalJarvisTokens
 
 /**
- * Mockup `.bottomnav` / `.navitem` (section 01): `bg.card`, 1px top
- * `border.subtle`, items in `text.dim`; the active icon sits in a 58x29
- * gold-pale pill and the label switches to `text.primary`.
+ * The bottom tabs (mock `final-PhoneChat.dc.html`, #577): page ground, one
+ * hairline on top, each item at least 64dp tall; the active icon sits in a
+ * 56x30 chip-coloured pill and its label is ink, the other is secondary.
  */
 @Composable
 fun JarvisBottomBar(
@@ -42,49 +44,47 @@ fun JarvisBottomBar(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(tokens.bgCard)
+            .background(tokens.bgPage)
             .navigationBarsPadding(),
     ) {
-        HorizontalDivider(thickness = 1.dp, color = tokens.borderSubtle)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 10.dp, end = 10.dp, top = 7.dp, bottom = 3.dp),
-        ) {
+        HorizontalDivider(thickness = 1.dp, color = tokens.borderDefault)
+        Row(modifier = Modifier.fillMaxWidth()) {
             JarvisTab.entries.forEach { tab ->
                 val active = tab == selected
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .clip(JarvisPill)
+                        .heightIn(min = 64.dp)
                         .selectable(
                             selected = active,
                             role = Role.Tab,
                             onClick = { onSelect(tab) },
                         )
-                        .padding(top = 3.dp),
+                        .testTag("tab_${tab.name.lowercase()}"),
                     horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
                 ) {
                     Box(
                         modifier = Modifier
-                            .width(58.dp)
-                            .height(29.dp)
+                            .width(56.dp)
+                            .height(30.dp)
                             .clip(JarvisPill)
-                            .background(if (active) tokens.goldPale else Color.Transparent),
+                            .background(if (active) tokens.bgChip else Color.Transparent),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             painter = painterResource(tab.icon),
-                            contentDescription = tab.label,
-                            tint = if (active) tokens.textPrimary else tokens.textDim,
-                            modifier = Modifier.size(19.dp),
+                            contentDescription = null,
+                            tint = if (active) tokens.textPrimary else tokens.textSecondary,
+                            modifier = Modifier.size(22.dp),
                         )
                     }
-                    Spacer(Modifier.height(3.dp))
                     Text(
                         text = tab.label,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (active) tokens.textPrimary else tokens.textDim,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                        ),
+                        color = if (active) tokens.textPrimary else tokens.textSecondary,
                     )
                 }
             }

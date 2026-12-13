@@ -39,7 +39,6 @@ class ChatViewModelOfflineTest {
         val turns = RecordingTurnSource()
         val vm = ChatViewModel(
             client = turns,
-            pendingSource = null,
             threadSource = null,
             clock = { 0L },
             connectivity = FakeConnectivity(online = false),
@@ -61,7 +60,6 @@ class ChatViewModelOfflineTest {
     fun onlineLeavesSendingEnabled() = runTest(dispatcher) {
         val vm = ChatViewModel(
             client = RecordingTurnSource(),
-            pendingSource = null,
             threadSource = null,
             clock = { 0L },
             connectivity = FakeConnectivity(online = true),
@@ -80,7 +78,6 @@ class ChatViewModelOfflineTest {
         val thread = CountingThreadSource()
         val vm = ChatViewModel(
             client = RecordingTurnSource(),
-            pendingSource = null,
             threadSource = thread,
             clock = { 0L },
             connectivity = connectivity,

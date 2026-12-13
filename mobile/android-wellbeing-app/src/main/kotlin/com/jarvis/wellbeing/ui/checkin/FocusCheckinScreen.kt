@@ -101,8 +101,8 @@ fun FocusCheckinContent(
 
         if (slot != null) {
             Text(
-                text = FocusCheckin.eyebrow(slot, zone).uppercase(),
-                style = MaterialTheme.typography.labelSmall,
+                text = FocusCheckin.eyebrow(slot, zone),
+                style = MaterialTheme.typography.labelMedium,
                 color = tokens.textMuted,
             )
             Spacer(Modifier.height(8.dp))

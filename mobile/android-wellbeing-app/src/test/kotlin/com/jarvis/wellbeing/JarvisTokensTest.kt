@@ -3,6 +3,7 @@ package com.jarvis.wellbeing
 import androidx.compose.ui.graphics.Color
 import com.jarvis.wellbeing.ui.nav.JarvisTab
 import com.jarvis.wellbeing.ui.theme.AccentGold
+import com.jarvis.wellbeing.ui.theme.AccentGoldFill
 import com.jarvis.wellbeing.ui.theme.BgCard
 import com.jarvis.wellbeing.ui.theme.BgPage
 import com.jarvis.wellbeing.ui.theme.BorderDefault
@@ -14,16 +15,18 @@ import org.junit.Test
 class JarvisTokensTest {
     @Test
     fun colorsMirrorIndexCss() {
-        assertEquals(Color(0xFFFAF7F2), BgPage)
-        assertEquals(Color(0xFFFFFFFF), BgCard)
-        assertEquals(Color(0xFFE4DDD1), BorderDefault)
-        assertEquals(Color(0xFF2D2A26), TextPrimary)
-        assertEquals(Color(0xFFC89B63), AccentGold)
+        // Look A (#570 G1): warm paper ground, no white cards, umber accent.
+        assertEquals(Color(0xFFF7F4EE), BgPage)
+        assertEquals(Color(0xFFF1ECE2), BgCard)
+        assertEquals(Color(0xFFDDD5C6), BorderDefault)
+        assertEquals(Color(0xFF1F1C18), TextPrimary)
+        assertEquals(Color(0xFF8A5A1F), AccentGold)
+        assertEquals(Color(0xFFC89B63), AccentGoldFill)
     }
 
     @Test
-    fun tabsAreChatTodayMoreWithChatFirst() {
-        assertEquals(listOf("Chat", "Today", "More"), JarvisTab.entries.map { it.label })
-        assertEquals(JarvisTab.Chat, JarvisTab.entries.first())
+    fun tabsAreJarvisThenHome() {
+        assertEquals(listOf("Jarvis", "Home"), JarvisTab.entries.map { it.label })
+        assertEquals(JarvisTab.Jarvis, JarvisTab.entries.first())
     }
 }

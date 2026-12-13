@@ -301,4 +301,12 @@ class TodayScheduleTest {
         assertEquals("/api/planner/device/quota/abc/log", TodayApi.quotaLogPath("abc"))
         assertEquals("{}", TodayApi.QUOTA_LOG_BODY)
     }
+
+    @Test
+    fun homeRowWritesUseTheDeviceTokenTaskRoutes() {
+        // #577: the phone's Home rows write through /api/tasks with the device token.
+        assertEquals("/api/tasks/t%2F1/complete", TodayApi.taskPath("t/1", "complete"))
+        assertEquals("/api/tasks/abc/restore", TodayApi.taskPath("abc", "restore"))
+        assertEquals("/api/tasks/abc", TodayApi.taskPath("abc"))
+    }
 }

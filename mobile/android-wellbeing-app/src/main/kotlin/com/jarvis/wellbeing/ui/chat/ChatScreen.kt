@@ -67,7 +67,6 @@ import com.jarvis.wellbeing.data.conversation.ConversationAction
 import com.jarvis.wellbeing.data.conversation.TranscriptFormat
 import com.jarvis.wellbeing.data.conversation.ViewComponent
 import com.jarvis.wellbeing.ui.coaching.CoachingSeedDispositionCard
-import com.jarvis.wellbeing.ui.components.JarvisHeader
 import com.jarvis.wellbeing.ui.theme.AccentGoldDark
 import com.jarvis.wellbeing.ui.theme.BgButtonPrimary
 import com.jarvis.wellbeing.ui.theme.DangerBg
@@ -91,8 +90,6 @@ fun ChatScreen(
     onSend: () -> Unit,
     onStop: () -> Unit,
     onRetry: () -> Unit,
-    badge: String? = null,
-    onOpenBell: () -> Unit = {},
     onUndoAction: (String) -> Unit = {},
     onSendPrompt: (String) -> Unit = {},
     onCompleteTask: (componentId: String, taskId: String) -> Unit = { _, _ -> },
@@ -144,10 +141,6 @@ fun ChatScreen(
             .imePadding()
             .testTag("screen_chat"),
     ) {
-        ChatHeader(
-            badge = badge,
-            onBellClick = onOpenBell,
-        )
         LazyColumn(
             state = listState,
             modifier = Modifier
@@ -303,19 +296,6 @@ internal fun transcriptRows(
     }
 }
 
-/** The chat header: the flight shell's shared header with the Jarvis wordmark. */
-@Composable
-private fun ChatHeader(badge: String?, onBellClick: () -> Unit) {
-    val tokens = LocalJarvisTokens.current
-    JarvisHeader(badge = badge, onBellClick = onBellClick) {
-        Text(
-            text = "Jarvis",
-            style = MaterialTheme.typography.headlineMedium,
-            color = tokens.textPrimary,
-        )
-    }
-}
-
 /**
  * The opening witness block (mockup A1): date eyebrow, greeting, narration, and
  * affirmation, sourced from today's data. With no day to witness it keeps the
@@ -326,7 +306,7 @@ private fun OpeningState(opening: TranscriptFormat.OpeningWitness?) {
     val tokens = LocalJarvisTokens.current
     Column(modifier = Modifier.padding(top = 8.dp, start = 6.dp, end = 6.dp, bottom = 4.dp)) {
         Text(
-            text = (opening?.eyebrow ?: "JARVIS").uppercase(),
+            text = opening?.eyebrow ?: "Jarvis",
             style = MaterialTheme.typography.labelSmall,
             color = tokens.textDim,
         )
@@ -381,7 +361,7 @@ private fun DayDivider(label: String, modifier: Modifier = Modifier) {
     ) {
         Divider()
         Text(
-            text = label.uppercase(),
+            text = label,
             style = MaterialTheme.typography.labelSmall,
             color = tokens.textDim,
             modifier = Modifier.padding(horizontal = 10.dp),

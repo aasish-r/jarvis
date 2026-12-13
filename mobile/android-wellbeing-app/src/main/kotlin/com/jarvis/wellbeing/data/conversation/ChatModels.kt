@@ -93,12 +93,6 @@ data class ChatUiState(
     val retryAttachment: PendingAttachment? = null,
     /** The attachment state of the composer (#137). */
     val attachment: AttachmentSlot = AttachmentSlot.Empty,
-    /** Pending suggestions shown by the bell (mockup C3). */
-    val pendingSuggestions: List<PendingSuggestion> = emptyList(),
-    /** True while the bottom sheet is over the dimmed thread. */
-    val bellOpen: Boolean = false,
-    /** Ids currently being approved/dismissed, so their cards can dim. */
-    val resolving: Set<String> = emptySet(),
     /** The opening witness block, sourced from today's data (mockup A1/B1). */
     val opening: TranscriptFormat.OpeningWitness? = null,
     /** Quick-action prompt chips above the composer (mockup C2). */
@@ -150,10 +144,6 @@ data class ChatUiState(
 
     /** True when a picked photo is waiting to be sent (#137). */
     val hasAttachment: Boolean get() = attachment is AttachmentSlot.Selected
-
-    val pendingCount: Int get() = pendingSuggestions.size
-
-    val badge: String? get() = badgeLabel(pendingCount)
 
     fun taskRow(id: String): TaskRowState = taskRows[id] ?: TaskRowState.Idle
 

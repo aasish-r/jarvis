@@ -93,11 +93,9 @@ interface ConversationActionsSource {
  * matches no Capability, its text is offered as a journal entry and accepting
  * writes a real `input_sources` record through the notes/journal domain.
  *
- * NOTE (backend gap): the journal domain's `PUT /api/journal/{date}` is guarded
- * by `get_current_user` (JWT only), so a paired device token is rejected with
- * `401`. The call is implemented against that route so it works the moment the
- * route admits device tokens (or a device-token Conversation route is added);
- * until then the ViewModel surfaces the failure and keeps the text preserved.
+ * `PUT /api/journal/{date}` accepts a user JWT or a paired device token
+ * (`get_user_from_jwt_or_device`, ADR-0029), so the phone saves with its device
+ * token. A failure is surfaced and the text stays preserved.
  */
 interface JournalCaptureSource {
     /** Upsert a journal entry for [date] holding [text]. */
@@ -406,11 +404,8 @@ class ConversationClient(
     /**
      * Write the no-loss journal fallback (#138).
      *
-     * Targets the journal domain's upsert route, `PUT /api/journal/{date}`. That
-     * route currently authenticates with `get_current_user` (JWT only), so a
-     * device token is rejected with `401` — the response detail is surfaced so
-     * the gap is legible rather than swallowed. Once the route admits device
-     * tokens this succeeds unchanged.
+     * Targets the journal domain's upsert route, `PUT /api/journal/{date}`, which
+     * admits the device token. A failed write surfaces the response detail.
      *
      * @throws ConversationException when the device is unpaired or the write fails.
      */

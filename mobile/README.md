@@ -8,7 +8,7 @@ The native Android client lives in
 [`android-wellbeing-app/`](./android-wellbeing-app/README.md) (package
 `com.jarvis.wellbeing`) — a Kotlin + Jetpack Compose app that pairs with Jarvis,
 syncs usage telemetry and Health Connect data, and surfaces the Assistant
-conversation, Today, and settings.
+conversation (Jarvis tab), Home (Today) and a device settings sheet (#577).
 
 Start with that app's [`README.md`](./android-wellbeing-app/README.md) for the
 source layout and the build/test commands.
