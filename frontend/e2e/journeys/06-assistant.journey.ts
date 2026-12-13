@@ -1,4 +1,7 @@
 import { expect, test } from "@playwright/test";
+import { startFromEmptyConversation } from "../support";
+
+test.beforeEach(startFromEmptyConversation);
 
 test("the assistant answers a trivial message", async ({ page }) => {
   test.slow();

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { startFromEmptyConversation } from "../support";
 
 // The Focus coaching page (#557). Scenarios S1, S3, S5, S6, S12 (empty), S16,
 // S18. Written against accessible names; focus blocks are seeded through the
@@ -8,6 +9,7 @@ import { expect, test, type Page } from "@playwright/test";
 // running block counts toward the week's focused time, so run beside S18 it
 // moved S18's figure mid-question (the config is fullyParallel).
 test.describe.configure({ mode: "default" });
+test.beforeEach(startFromEmptyConversation);
 
 type Headers = { Authorization: string };
 
@@ -186,7 +188,12 @@ test("S16: the Day view lists the seeded focus block with its time and title", a
 }) => {
   const headers = await authHeaders(page);
   const title = `E2E focus block ${Date.now()}`;
-  const start = new Date(Date.now() - 20 * 60_000);
+  // Running now, and begun today: the Day view lists today's blocks only.
+  const midnight = new Date();
+  midnight.setHours(0, 0, 0, 0);
+  const start = new Date(
+    Math.max(Date.now() - 20 * 60_000, midnight.getTime()),
+  );
   const end = new Date(Date.now() + 20 * 60_000);
   const created = await page.request.post("/api/planner/slots", {
     headers,
@@ -245,43 +252,57 @@ test("S18: asking how focus went this week answers with the Focus page's figure"
 }) => {
   test.slow();
   const headers = await authHeaders(page);
-  // This Monday in the browser's local date.
-  const monday = await page.evaluate(() => {
-    const d = new Date();
-    d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
-    const pad = (n: number) => String(n).padStart(2, "0");
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-  });
-  const focused = async (): Promise<number> => {
-    const res = await page.request.get(
-      `/api/mental/focus-week?start=${monday}&period=week`,
-      { headers },
-    );
+  // "This week" as the Assistant reads it: the account's week, from the server.
+  const focusWeek = async (start?: string) => {
+    const query = start ? `start=${start}&period=week` : "period=week";
+    const res = await page.request.get(`/api/mental/focus-week?${query}`, {
+      headers,
+    });
     expect(res.ok(), await res.text()).toBeTruthy();
     const week = (await res.json()) as {
+      start: string;
       figures: { focused_minutes: { value: number } };
     };
-    return Math.round(week.figures.focused_minutes.value);
+    return {
+      start: week.start,
+      minutes: Math.round(week.figures.focused_minutes.value),
+    };
   };
   // The shared account may already hold focus this week: measure from it.
-  const before = await focused();
+  const { start: monday, minutes: before } = await focusWeek();
 
-  const now = Date.now();
+  // A finished block inside this week: 45 minutes that ended 75 minutes ago,
+  // or, early on a Monday, as much as fits since the week began. Whole minutes,
+  // so the figure moves by exactly its length.
+  const minute = 60_000;
+  const now = Math.floor(Date.now() / minute) * minute;
+  const weekStart = new Date(`${monday}T00:00:00`).getTime(); // TZ is the account's
+  let begin = now - 120 * minute;
+  let end = now - 75 * minute;
+  if (begin < weekStart) {
+    begin = weekStart;
+    end = Math.min(begin + 45 * minute, now - minute);
+  }
+  const length = (end - begin) / minute;
+  test.skip(
+    length < 5,
+    "the week began minutes ago: no room for a finished block",
+  );
   const created = await page.request.post("/api/planner/slots", {
     headers,
     data: {
       title: `E2E S18 focus ${now}`,
       block_type: "focus",
-      starts_at: new Date(now - 120 * 60_000).toISOString(),
-      ends_at: new Date(now - 75 * 60_000).toISOString(),
+      starts_at: new Date(begin).toISOString(),
+      ends_at: new Date(end).toISOString(),
     },
   });
   expect(created.ok(), await created.text()).toBeTruthy();
   const { id } = (await created.json()) as { id: string };
 
   try {
-    const total = await focused();
-    expect(total - before).toBe(45);
+    const total = (await focusWeek(monday)).minutes;
+    expect(total - before).toBe(length);
     const figure = spoken(total);
 
     await page.goto("/");

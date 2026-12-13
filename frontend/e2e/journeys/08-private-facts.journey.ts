@@ -1,4 +1,7 @@
 import { expect, test, type APIRequestContext } from "@playwright/test";
+import { startFromEmptyConversation } from "../support";
+
+test.beforeEach(startFromEmptyConversation);
 
 // Synthetic, PAN-shaped values: never a real identifier.
 const PAN = "ABCDE1234F"; // pragma: allowlist secret

@@ -1,4 +1,7 @@
 import { expect, test } from "@playwright/test";
+import { startFromEmptyConversation } from "../support";
+
+test.beforeEach(startFromEmptyConversation);
 
 // Money answers "once my salary lands, can I pay the card bills?" (#558).
 // Scenarios S1 (the first figure), S2 (opening it), S3 (a card bill row) and

@@ -1,4 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
+import { startFromEmptyConversation } from "../support";
+
+test.beforeEach(startFromEmptyConversation);
 
 // The one Health page (#555). Scenarios S1, S2, S3, S7, S10, S11, S12 and S18.
 // Written against accessible names; data is read and seeded through the API.

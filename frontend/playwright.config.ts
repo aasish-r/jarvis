@@ -1,5 +1,6 @@
 import { defineConfig, devices } from "@playwright/test";
 import { existsSync } from "node:fs";
+import { ACCOUNT_TIMEZONE, STATE_FILE } from "./e2e/support";
 
 // Load the local credentials file when present (CI passes secrets through the
 // environment instead).
@@ -19,6 +20,19 @@ if (!ALLOWED_HOSTS.includes(host) && !host.endsWith(".localhost")) {
   );
 }
 
+// The specs' own date math ("today", "this Monday") runs on the account's day,
+// like the browser below (see ACCOUNT_TIMEZONE). Workers inherit it.
+process.env.TZ = ACCOUNT_TIMEZONE;
+
+// Journeys that talk to Jarvis. The account has one Conversation, so two of them
+// at once read and tap each other's turns, and the model answers with the other
+// journey's messages in its history. They run one at a time in the
+// `conversation` project, beside the rest, and each starts from an empty thread
+// (`startFromEmptyConversation` in e2e/support.ts). A new journey that sends a
+// message to Jarvis belongs in this list.
+const CONVERSATION_JOURNEYS =
+  /(06-assistant|08-private-facts|12-settings-revamp|13-health-page|14-focus-page|14-money-after-salary)\.journey\.ts$/;
+
 export default defineConfig({
   testDir: "e2e/journeys",
   // Not `*.spec.ts`: vitest would pick those up.
@@ -26,9 +40,14 @@ export default defineConfig({
   fullyParallel: true,
   workers: 4,
   retries: 1,
+  // Staging is one small VM serving four workers and the Assistant's turns: a
+  // page that loads a dozen API calls can take over 5 s (the default) to show
+  // its first figure (Money's overview, 5.5 s, 13 Dec 2026).
+  expect: { timeout: 10_000 },
   reporter: [["html", { outputFolder: "playwright-report", open: "never" }]],
   use: {
     baseURL,
+    timezoneId: ACCOUNT_TIMEZONE,
     trace: "on-first-retry",
     screenshot: "only-on-failure",
     video: "retain-on-failure",
@@ -53,9 +72,20 @@ export default defineConfig({
     },
     {
       name: "chromium",
+      testIgnore: CONVERSATION_JOURNEYS,
       use: {
         ...devices["Desktop Chrome"],
-        storageState: "e2e/.auth/state.json",
+        storageState: STATE_FILE,
+      },
+      dependencies: ["setup"],
+    },
+    {
+      name: "conversation",
+      testMatch: CONVERSATION_JOURNEYS,
+      workers: 1,
+      use: {
+        ...devices["Desktop Chrome"],
+        storageState: STATE_FILE,
       },
       dependencies: ["setup"],
     },

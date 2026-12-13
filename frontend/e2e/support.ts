@@ -1,6 +1,19 @@
 import { readFileSync } from "node:fs";
 import { expect, type APIRequestContext, type Page } from "@playwright/test";
 
+/**
+ * The staging test account's timezone (the app's default). The web app takes
+ * "today" from the browser's clock and the server takes it from the account, so
+ * the configs run the browser (`timezoneId`) and the specs' own date math (`TZ`)
+ * in this zone. In any other zone every date-keyed check breaks for the hours
+ * the two calendars disagree (18:30-24:00 UTC for India). The setup project
+ * fails fast when the account's day is not this zone's day.
+ */
+export const ACCOUNT_TIMEZONE = process.env.E2E_TIMEZONE || "Asia/Kolkata";
+
+/** Where the setup project saves the signed-in session. */
+export const STATE_FILE = "e2e/.auth/state.json";
+
 /** Baseline data the setup project seeds. Names are fixed so re-runs match. */
 export const SEED = {
   goal: "E2E seed goal",
@@ -84,6 +97,21 @@ export async function resetConversation(
     clear.ok(),
     `POST /api/conversation/clear: ${clear.status()}`,
   ).toBeTruthy();
+}
+
+/**
+ * `test.beforeEach` for the journeys that talk to Jarvis. The account has one
+ * Conversation, so those journeys run one at a time (the `conversation` project
+ * in playwright.config.ts), and each starts from an empty thread: it never reads
+ * or taps another journey's turn, and the model never answers with another
+ * journey's messages in its history.
+ */
+export async function startFromEmptyConversation({
+  request,
+}: {
+  request: APIRequestContext;
+}): Promise<void> {
+  await resetConversation(request, savedToken(STATE_FILE));
 }
 
 /** The bearer token the setup project saved in its storage state file. */

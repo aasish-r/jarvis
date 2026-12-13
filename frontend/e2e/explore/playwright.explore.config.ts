@@ -1,6 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
+import { ACCOUNT_TIMEZONE } from "../support";
 
 const localEnv = resolve(import.meta.dirname, "../.env.e2e.local");
 if (existsSync(localEnv)) process.loadEnvFile(localEnv);
@@ -14,6 +15,9 @@ if (!ALLOWED_HOSTS.includes(host) && !host.endsWith(".localhost")) {
     `Refusing to explore a non-allowlisted host (${host}). Allowed hosts: staging.jarvis-assist.help, localhost, 127.0.0.1, *.localhost.`,
   );
 }
+
+// Run on the account's day, like the journeys (see ACCOUNT_TIMEZONE).
+process.env.TZ = ACCOUNT_TIMEZONE;
 
 const mission = process.env.EXPLORE_MISSION ?? ".scratch/explore";
 const specName = process.env.EXPLORE_SPEC ?? "spec";
@@ -34,6 +38,7 @@ export default defineConfig({
   use: {
     ...devices["Desktop Chrome"],
     baseURL,
+    timezoneId: ACCOUNT_TIMEZONE,
     viewport: { width: 1280, height: 800 },
     headless: true,
     storageState: resolve(import.meta.dirname, "../.auth/state.json"),

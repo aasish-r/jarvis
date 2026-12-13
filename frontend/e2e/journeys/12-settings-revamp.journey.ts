@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext } from "@playwright/test";
+import { startFromEmptyConversation } from "../support";
 
 // #556 Settings revamp: a rail of six sections with a state line each (AC1,
 // AC2), section addresses (AC3, AC4), and the memory-save marker that opens
@@ -14,6 +15,8 @@ const SECTIONS = [
   "Digital wellbeing",
 ];
 
+test.beforeEach(startFromEmptyConversation);
+
 type MemoryRow = { id: string; text: string; status: string };
 
 async function listMemories(
@@ -24,6 +27,18 @@ async function listMemories(
   if (!res.ok()) return [];
   const body = (await res.json()) as { memories?: MemoryRow[] } | MemoryRow[];
   return Array.isArray(body) ? body : (body.memories ?? []);
+}
+
+/** Forgets every gym locker fact: only this spec tells Jarvis one. */
+async function forgetLockers(
+  request: APIRequestContext,
+  headers: Record<string, string>,
+) {
+  for (const m of await listMemories(request, headers)) {
+    if (/gym locker/i.test(m.text) && m.status !== "forgotten") {
+      await request.delete(`/api/memories/${m.id}`, { headers });
+    }
+  }
 }
 
 test("Settings opens on a section rail with a state line per entry and section addresses", async ({
@@ -71,7 +86,8 @@ test("Settings opens on a section rail with a state line per entry and section a
 test("A saved memory's marker opens What Jarvis knows in the Pane at that memory", async ({
   page,
 }) => {
-  test.slow();
+  // The reply may take 90 s; the cleanup below still needs time after that.
+  test.setTimeout(3 * 60_000);
   await page.goto("/");
   const token = await page.evaluate(() => localStorage.getItem("jarvis_token"));
   expect(token).toBeTruthy();
@@ -79,6 +95,9 @@ test("A saved memory's marker opens What Jarvis knows in the Pane at that memory
   // The Assistant keeps the owner's words and drops anything that looks like a
   // test code, so the fact itself carries the unique part: a locker number.
   const marker = String(1000 + Math.floor(Math.random() * 9000));
+  // A locker fact an earlier run left behind turns this save into an edit of
+  // it, and an edit's marker is "Edit memory", not "Saved under".
+  await forgetLockers(page.request, headers);
 
   try {
     const box = page.getByRole("textbox", { name: "Message Jarvis" });
@@ -109,10 +128,6 @@ test("A saved memory's marker opens What Jarvis knows in the Pane at that memory
       page.getByRole("listitem").filter({ hasText: marker }),
     ).toHaveCount(0);
   } finally {
-    for (const m of await listMemories(page.request, headers)) {
-      if (m.text.includes(marker) && m.status !== "forgotten") {
-        await page.request.delete(`/api/memories/${m.id}`, { headers });
-      }
-    }
+    await forgetLockers(page.request, headers);
   }
 });

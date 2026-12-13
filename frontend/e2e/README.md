@@ -30,6 +30,10 @@ The suite reads `E2E_EMAIL` and `E2E_PASSWORD` from:
 
 Both are written by `scripts/e2e/new-staging-account.mjs`, which registers a fresh staging test account. **Only the owner runs it; agents must not mint credentials.** It refuses any host but staging, never prints the password, and never overwrites an existing `.env.e2e.local`.
 
+## The account's day
+
+The web app takes "today" from the browser's clock; the server takes it from the account's timezone. Both configs run the browser (`timezoneId`) and the specs' own date math (`TZ`) in `ACCOUNT_TIMEZONE` (`e2e/support.ts`: `E2E_TIMEZONE`, default `Asia/Kolkata`, the test account's zone). Specs compute "today" in plain local time (`new Date()`), or read it from the app, never in UTC. The setup project fails when the account's day is not that zone's day.
+
 ## Staging only
 
 The suite creates data, so `playwright.config.ts` (and the exploration config) refuse any host outside the allowlist: `staging.jarvis-assist.help`, `localhost`, `127.0.0.1` and `*.localhost`. Set `E2E_BASE_URL` to point at a local server; production is always refused.
@@ -41,7 +45,10 @@ Journeys and every exploration tester sign in as the same staging account. Anyth
 `resetConversation(request, token)` in `support.ts` keeps the conversation clean: it reads `GET /api/conversation`, rejects every pending action it carries (`POST /api/conversation/pending-actions/{id}/reject`), then clears the thread (`POST /api/conversation/clear`). It never deletes data. It runs:
 
 - in `auth.setup.ts`, after sign-in and before any journey,
+- before every conversation journey (`startFromEmptyConversation`),
 - in `auth.teardown.ts`, after the journeys,
 - after every exploration spec (`afterEach` in `explore/helpers.ts`), pass or fail.
+
+Journeys that talk to Jarvis share that one Conversation, so they run one at a time: they are listed in `CONVERSATION_JOURNEYS` in `playwright.config.ts` (the `conversation` project, one worker, beside the parallel `chromium` project) and each starts from an empty thread (`test.beforeEach(startFromEmptyConversation)`). Run side by side, they read and tap each other's turns, and the model answers with the other journey's messages in its history. A new journey that sends a message to Jarvis goes in that list.
 
 Data a spec creates is not reset for it. Give it a unique name and delete it through the API in a `finally` block (see `authHeaders()` in `explore/helpers.ts`). Never ask the Assistant to delete things, and never delete the seed data.

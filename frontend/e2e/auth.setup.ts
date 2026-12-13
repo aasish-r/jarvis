@@ -1,8 +1,21 @@
 import { expect, test as setup } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { SEED, requireCredentials, resetConversation } from "./support";
+import {
+  ACCOUNT_TIMEZONE,
+  SEED,
+  STATE_FILE,
+  requireCredentials,
+  resetConversation,
+} from "./support";
 
-const STATE = "e2e/.auth/state.json";
+/** Local calendar date, as the app computes "today" (src/lib/dates.ts). */
+function localIso(d: Date): string {
+  return [
+    d.getFullYear(),
+    String(d.getMonth() + 1).padStart(2, "0"),
+    String(d.getDate()).padStart(2, "0"),
+  ].join("-");
+}
 
 // Logs in through the API, stores the session token where the app reads it
 // (localStorage "jarvis_token"), resets the conversation and seeds baseline
@@ -46,14 +59,19 @@ setup("sign in and seed baseline data", async ({ playwright, baseURL }) => {
     expect(res.ok()).toBeTruthy();
   }
 
+  // The account's day (the server's "today") must be the browser's day, or
+  // date-keyed journeys fail only in the hours the two calendars disagree.
+  const before = localIso(new Date());
+  const day = await api.get("/api/planner/day", { headers });
+  expect(day.ok(), `GET /api/planner/day: ${day.status()}`).toBeTruthy();
+  const today = ((await day.json()) as { date: string }).date;
+  expect(
+    [before, localIso(new Date())],
+    `The account's day is ${today}, but in ${ACCOUNT_TIMEZONE} it is ${before}: ` +
+      "set E2E_TIMEZONE to the test account's timezone.",
+  ).toContain(today);
+
   // Journal: one entry per date, so a PUT is naturally idempotent.
-  // Local calendar date, as the app computes "today" (src/lib/dates.ts).
-  const now = new Date();
-  const today = [
-    now.getFullYear(),
-    String(now.getMonth() + 1).padStart(2, "0"),
-    String(now.getDate()).padStart(2, "0"),
-  ].join("-");
   const journal = await api.put(`/api/journal/${today}`, {
     headers,
     data: { text: SEED.journal },
@@ -67,7 +85,7 @@ setup("sign in and seed baseline data", async ({ playwright, baseURL }) => {
   // page.evaluate arguments (and so never lands in a trace).
   const origin = new URL(baseURL ?? "").origin;
   writeFileSync(
-    STATE,
+    STATE_FILE,
     JSON.stringify({
       cookies: [],
       origins: [
