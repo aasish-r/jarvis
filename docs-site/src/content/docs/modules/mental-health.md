@@ -25,10 +25,10 @@ Top nav: **Reflect**, then **Focus**, beside Journal. The address is `/focus`. O
 
 ## What you can do
 
-- **Switch between a week and a month.** The arrows step back and forward. Every change is against the previous period over the same days, so a week in progress is compared with the same days of the last one.
+- **Switch between Day, Week and Month.** The page opens on Day. The arrows step back and forward (a day cannot go past today). Every change is against the previous period over the same days, so a week in progress is compared with the same days of the last one.
 - **Read the figures.** Focused time, days on target, opens during focus, follow-through (blocks done and dropped, as counts) and your average check-in focus rating.
 - **Read "This week's change".** The change you set in your Weekly review, with how it is going since, as plain counts.
-- **See "Today".** Each focus block with its focused time, the app that broke it and your check-in.
+- **Read the Day.** The day's focused time against your target, blocks, opens during focus and time outside focus; a 07:00 to 23:00 "Plan and worked" timeline with each block's planned and worked time; the day's pauses with your answers; and "Next to try". A running block shows as a marker only: Finish is the chip in the top bar. A past day with no focus says so.
 - **See "Where your time went".** Tracked-app time *outside* focus blocks. It is neutral: only use during a focus block counts as distraction.
 - **Read "Why you opened them during focus".** Once you have answered ten pauses, your answers group into themes in your own words, each with one of your answers as a quote and one idea: make it next week's change, ask Jarvis, or mark the app as used for work.
 - **Try "Next to try".** After about two weeks of history Jarvis offers one pattern with its sample size. Accepting it carries it into your next Weekly review.

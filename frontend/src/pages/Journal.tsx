@@ -1,23 +1,18 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { DailyReflection } from "../components/DailyReflection";
 import { DayLine } from "../components/DayLine";
-import { JournalCalendar } from "../components/JournalCalendar";
 import { JournalEditor } from "../components/JournalEditor";
 import { JournalMargin } from "../components/JournalMargin";
+import { JournalReflections } from "../components/JournalReflections";
+import { JournalWeekStrip } from "../components/JournalWeekStrip";
 import { JournalPrompts } from "../components/JournalPrompts";
-import { useOptionalBoardCoachChannel } from "../components/BoardCoachContext";
 import { useRevealConversation } from "../components/conversationReveal";
-import { MonthlyReflection } from "../components/MonthlyReflection";
-import { WeeklyReflection } from "../components/WeeklyReflection";
 import { WeeklyReviewCoach } from "../components/WeeklyReviewCoach";
 import {
   getDailyReflection,
   getMonthlyReflection,
-  getMonthlyReflectionHistory,
   getWeeklySummary,
 } from "../api/journal";
-import { getHistory as getWeeklySummaryHistory } from "../api/weekly-summary";
 import { useDateParam } from "../hooks/useDateParam";
 import {
   useAcceptPrompt,
@@ -26,11 +21,17 @@ import {
   useJournalPrompts,
   useNoteAction,
 } from "../hooks/useJournal";
+import { seedComposer } from "../lib/composerSeed";
 import { appendAskedLine } from "../lib/journalAskedLines";
-import type { JournalNote, JournalPrompt } from "../types/journal";
+import {
+  discussReference,
+  placeNotes,
+  type PlacedNote,
+} from "../lib/journalNotes";
+import type { JournalPrompt } from "../types/journal";
 import { formatLocalDate } from "../lib/dates";
 import { queryKeys } from "../lib/queryKeys";
-import { Heading, SectionLabel, useToast } from "../ui";
+import { Button, Heading, SectionLabel, Text, useToast } from "../ui";
 
 /** Entry (max 640) + gap (32) + margin (~250): the room a column needs. */
 const SIDE_BY_SIDE_MIN_WIDTH = 920;
@@ -67,19 +68,6 @@ function previousMonthStart(date: string): string {
   );
 }
 
-function weekEnd(weekStart: string): string {
-  const end = new Date(`${weekStart}T12:00:00`);
-  end.setDate(end.getDate() + 6);
-  return formatLocalDate(end);
-}
-
-function followingMonthStart(monthStart: string): string {
-  const month = new Date(`${monthStart}T12:00:00`);
-  return formatLocalDate(
-    new Date(month.getFullYear(), month.getMonth() + 1, 1),
-  );
-}
-
 export function Journal() {
   const [selectedDate, setSelectedDate] = useDateParam("allow-future");
   const { data: reflections } = useQuery({
@@ -97,23 +85,6 @@ export function Journal() {
       return { daily, weekly, monthly };
     },
   });
-  const { data: weeklyHistory = [] } = useQuery({
-    queryKey: queryKeys.journal.weeklySummaries(),
-    queryFn: getWeeklySummaryHistory,
-  });
-  const { data: monthlyHistory = [] } = useQuery({
-    queryKey: queryKeys.journal.monthlyReflections(),
-    queryFn: getMonthlyReflectionHistory,
-  });
-  const weeklyDates = new Set(
-    weeklyHistory.map((reflection) => weekEnd(reflection.week_start)),
-  );
-  const monthlyDates = new Set(
-    monthlyHistory.map((reflection) =>
-      followingMonthStart(reflection.month_start),
-    ),
-  );
-
   const {
     text,
     loading,
@@ -130,11 +101,9 @@ export function Journal() {
   const toast = useToast();
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const [lineTops, setLineTops] = useState<number[]>([]);
   const [pendingCursor, setPendingCursor] = useState<number | null>(null);
   const [pageWidth, pageRef] = useElementWidth();
   const sideBySide = pageWidth === null || pageWidth >= SIDE_BY_SIDE_MIN_WIDTH;
-  const channel = useOptionalBoardCoachChannel();
   const revealConversation = useRevealConversation();
   const { data: notesData } = useJournalNotes(date, isToday);
   const { data: promptsData } = useJournalPrompts(date, isToday);
@@ -149,6 +118,8 @@ export function Journal() {
     void queryClient.invalidateQueries({ queryKey: ["journal-margin", date] });
   }, [lastSaved, date, queryClient]);
   const notes = notesData?.notes ?? [];
+  const placed = placeNotes(text, notes);
+  const [activeNoteId, setActiveNoteId] = useState<string | null>(null);
   const prompts = (promptsData?.prompts ?? []).slice(0, 3);
 
   // The cursor goes on the empty line beneath a freshly written asked line.
@@ -177,12 +148,11 @@ export function Journal() {
     }
   }
 
-  function discuss(note: JournalNote) {
-    // An ordinary Conversation turn that names the action and its line.
+  // Discuss opens the rail and puts a reference to the note in the composer.
+  // Nothing is sent: the owner says what to do and sends it.
+  function discuss(target: PlacedNote) {
     revealConversation();
-    void channel?.send(
-      `Can we talk about "${note.label}"? It came from this line in my journal: "${note.source_line}".`,
-    );
+    seedComposer(discussReference(target));
   }
 
   async function actOnNote(
@@ -255,16 +225,16 @@ export function Journal() {
   if (loading) {
     return (
       <div ref={pageRef}>
-        <JournalCalendar
+        <JournalWeekStrip
           selectedDate={selectedDate}
-          weeklyDates={weeklyDates}
-          monthlyDates={monthlyDates}
           onSelect={setSelectedDate}
         />
         <SectionLabel as="p" className="mb-6">
           {dateLabel}
         </SectionLabel>
-        <p className="text-text-dim text-sm italic">Loading…</p>
+        <Text as="p" variant="dim" className="italic">
+          Loading…
+        </Text>
       </div>
     );
   }
@@ -281,10 +251,8 @@ export function Journal() {
         <div className="mb-4 max-w-[640px]">
           <DayLine date={selectedDate} />
         </div>
-        <JournalCalendar
+        <JournalWeekStrip
           selectedDate={selectedDate}
-          weeklyDates={weeklyDates}
-          monthlyDates={monthlyDates}
           onSelect={setSelectedDate}
         />
 
@@ -306,15 +274,17 @@ export function Journal() {
               text={text}
               onChange={handleChange}
               textareaRef={textareaRef}
-              onLineTops={setLineTops}
+              placed={placed}
+              activeNoteId={activeNoteId}
+              onActive={setActiveNoteId}
             />
           </div>
           {sideBySide ? (
             <JournalMargin
               layout="column"
-              notes={notes}
-              text={text}
-              lineTops={lineTops}
+              placed={placed}
+              activeNoteId={activeNoteId}
+              onActive={setActiveNoteId}
               busy={noteAction.isPending}
               onAct={(a) => void actOnNote(a)}
               onDiscuss={discuss}
@@ -323,20 +293,25 @@ export function Journal() {
         </div>
 
         <div className="max-w-[640px] border-t border-border-default mt-4 pt-4 flex items-center justify-between">
-          <p className="text-body-sm text-text-dim">{statusText()}</p>
+          <Text as="p" variant="dim">
+            {statusText()}
+          </Text>
           {canManuallyExtract && (
-            <button
+            <Button
+              variant="text"
+              size="sm"
               onClick={() => void readEntry()}
               disabled={extracting}
-              className="text-xs text-accent-umber hover:underline disabled:cursor-not-allowed disabled:opacity-50"
             >
               {extracting ? "Thinking…" : "Read this entry"}
-            </button>
+            </Button>
           )}
         </div>
 
         {!isToday && (
-          <p className="mt-3 text-body-sm text-text-dim">{extractionLabel()}</p>
+          <Text as="p" variant="dim" className="mt-3">
+            {extractionLabel()}
+          </Text>
         )}
 
         {entryEmpty ? null : <div className="mt-4">{promptList}</div>}
@@ -344,26 +319,23 @@ export function Journal() {
         {sideBySide ? null : (
           <JournalMargin
             layout="folded"
-            notes={notes}
-            text={text}
+            placed={placed}
+            activeNoteId={activeNoteId}
+            onActive={setActiveNoteId}
             busy={noteAction.isPending}
             onAct={(a) => void actOnNote(a)}
             onDiscuss={discuss}
           />
         )}
 
-        {reflections?.daily && (
-          <DailyReflection reflection={reflections.daily} />
-        )}
-        {reflections?.weekly && (
-          <WeeklyReflection reflection={reflections.weekly} />
-        )}
+        <JournalReflections
+          daily={reflections?.daily}
+          weekly={reflections?.weekly}
+          monthly={reflections?.monthly}
+        />
         <div className="mt-8">
           <WeeklyReviewCoach weeklyMoment={Boolean(reflections?.weekly)} />
         </div>
-        {reflections?.monthly && (
-          <MonthlyReflection reflection={reflections.monthly} />
-        )}
       </div>
     </div>
   );

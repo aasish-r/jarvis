@@ -25,6 +25,8 @@ export {
   type HeadingVariant,
 } from "./Text";
 export { Markdown } from "./Markdown";
+export { EntryTextarea, ENTRY_TEXT } from "./EntryTextarea";
+export { NoteMarker } from "./NoteMarker";
 export { Divider } from "./Divider";
 export { EmptyState } from "./EmptyState";
 export { LoadingText } from "./LoadingText";

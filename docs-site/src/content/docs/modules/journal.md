@@ -12,7 +12,8 @@ covers:
   - frontend/src/components/WeeklyReflection.tsx
   - frontend/src/components/WeeklyReviewCoach.tsx
   - frontend/src/components/MonthlyReflection.tsx
-  - frontend/src/components/JournalCalendar.tsx
+  - frontend/src/components/JournalWeekStrip.tsx
+  - frontend/src/components/JournalReflections.tsx
   - backend/app/domains/journal/**
   - backend/app/domains/coaching/digest.py
   - backend/app/domains/coaching/digest_router.py
@@ -24,7 +25,7 @@ covers:
   - backend/app/ai/capabilities/reflections.py
 ---
 
-The Journal is a free-text page for each day. Write what happened. When you pause, Jarvis reads the new lines, does what they say is done or decided, and puts a note in the margin beside each line it acted on. A few questions sit above or below the entry for you to answer if you want to. Below the entry are the daily, weekly and monthly reflections Jarvis writes.
+The Journal is a free-text page for each day. Write what happened. When you pause, Jarvis reads the new lines, does what they say is done or decided, and puts a note in the margin beside each line it acted on. A few questions sit above or below the entry for you to answer if you want to. Below the entry is one "Reflections" region with the daily, weekly and monthly reflections Jarvis writes.
 
 ## Where to find it
 
@@ -32,15 +33,18 @@ The Journal is a free-text page for each day. Write what happened. When you paus
 
 ## What you can do
 
-- **Write.** Pick a day in the calendar and type in the editor ("Start writing…"). The entry saves as you type. The heading asks "How was today?" (or "How was that day?" for a past day).
+- **Pick a day.** A strip of the week (Monday to Sunday) sits above the entry, with a dot on each day that has an entry. Use the arrows to move a week, **Today** to come back, or the month button ("December 2026") to jump to any date.
+- **Write.** Type in the editor ("Start writing…"). The entry saves as you type. The heading asks "How was today?" (or "How was that day?" for a past day).
 - **Let Jarvis read it.** About a minute and a half after you stop typing, Jarvis reads only the lines that are new or changed. It acts on what you say is done or decided ("ran 5k before lunch", "let the passport go") with the same actions it uses in the Conversation. It ignores wishes and venting ("I should quit the gym, ugh"). If nothing changed since the last read, nothing happens.
-- **Check the margin.** Each thing Jarvis took from the entry is a note level with the line that caused it (on a narrow screen, tap "N things from this entry" under the editor). A note is one of:
-  - **Done**, with **Undo** and **Discuss**. Undo reverses what Jarvis did. Discuss opens the Conversation with that action and its line.
+- **Check the margin.** Each thing Jarvis took from the entry is a numbered note, packed one under another beside the entry, with a matching number on the line that caused it (on a narrow screen, tap "N things from this entry" under the editor). Point at or tab to a note and its line lights up, and the other way round. A note is one of:
+  - **Done**, with **Undo**. Undo reverses what Jarvis did.
   - **needs your OK**, when the item was unclear or the action deletes or overwrites something. Tap one of the choices ("Saturday", "Sunday", "Leave it"), or **Approve** / **Reject**. You can also just keep writing: if a later line settles it ("Sunday, after lunch"), Jarvis applies it at the next read and the note becomes done.
   - **Undone** or **Left alone**, once you've undone it or declined it.
+
+  Every note, in any state, has **Discuss**. It opens the Conversation and puts a reference to the note (its number, label and line) in the message box. Nothing is sent until you tell Jarvis what to do and send it. Ask it to accept, dismiss, or change something first ("add it for tomorrow morning instead"), and Jarvis settles the note and replies with one **Undo** that puts the note back as it was. If the note is already settled, Jarvis says so and changes nothing.
 - **Answer a prompt.** While the entry is empty, up to three questions from Jarvis sit above the editor. Each names what it's about. Tap one and it's written into the entry as a "Jarvis asked" line; write your answer beneath it. Once the entry has text, the prompts you didn't use move below it, along with any question Jarvis asks about what you wrote. A question your later writing answers disappears at the next read.
 - **Read a past day.** On a past day nothing applies by itself: everything Jarvis finds waits as a "needs your OK" note. If a past entry hasn't been read, use **Read this entry**.
-- **Read "Your day".** The daily reflection Jarvis writes in the evening.
+- **Read "Reflections".** One region under the entry. "Your day" is the daily reflection Jarvis writes in the evening.
 - **Read "Your week".** On a Sunday, the weekly summary and "Done that week" appear. The "Weekly review" card walks you through what happened, one pattern, one change and next week's behavior. The pattern can be about your focus, for example a time of day when your blocks stay clean or an app that keeps breaking them. If you chose "Make this next week's change" on the [Focus page](/modules/mental-health/), that pattern takes step 2 and its suggested change is filled in at step 3 for you to keep or rewrite. When last week's change held, the card offers **Keep it as a lesson**, which saves it as a Planning lesson in [What Jarvis knows](/modules/memory/).
 - **Read "Your month".** On the 1st of a month, you see the reflection for the month before.
 

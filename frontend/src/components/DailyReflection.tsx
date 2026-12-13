@@ -1,5 +1,5 @@
 import type { DailyReflection as DailyReflectionData } from "../types/journal";
-import { SectionLabel, Text } from "../ui";
+import { Heading, Text } from "../ui";
 
 export function DailyReflection({
   reflection,
@@ -7,12 +7,14 @@ export function DailyReflection({
   reflection: DailyReflectionData;
 }) {
   return (
-    <section className="border-t border-border-default mt-7 pt-6">
-      <SectionLabel as="p">Your day</SectionLabel>
-      <Text variant="prose" as="p" className="mt-2">
+    <section className="mt-6">
+      <Heading as="h3" variant="rail">
+        Your day
+      </Heading>
+      <Text variant="body" as="p" className="mt-2">
         {reflection.narrative}
       </Text>
-      <Text variant="prose" as="p" className="mt-3 italic">
+      <Text variant="body" as="p" className="mt-3 italic">
         {reflection.reflection_question}
       </Text>
     </section>

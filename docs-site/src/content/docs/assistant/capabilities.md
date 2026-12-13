@@ -224,6 +224,7 @@ More about this area: [Journal](/modules/journal/).
 | `journal.append` | Append a passage to the user's journal for a day, creating the day's entry if needed. | Does it right away *(no undo)* |
 | `journal.read` | Read the user's journal entries for one local date or a window of at most 31 days (defaults to today). | Answers |
 | `journal.search` | Search the user's journal for a case-insensitive text match, newest first, with a date and snippet per result (max 20). | Answers |
+| `journal.settle_note` | Settle a Journal margin note that needs the owner's OK. | Does it right away |
 
 ### Reflections
 
@@ -279,6 +280,6 @@ Some parts of Jarvis have no assistant access on purpose. You can still use them
 
 ## Numbers
 
-- 90 actions the assistant can choose from.
-- 27 more are hidden helpers it uses only to undo a change.
+- 91 actions the assistant can choose from.
+- 28 more are hidden helpers it uses only to undo a change.
 - 20 areas covered, 12 left out on purpose (most of those are internal plumbing).

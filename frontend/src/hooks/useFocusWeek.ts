@@ -1,14 +1,29 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isAxiosError } from "axios";
 import { acceptFocusNext, getFocusChange, getFocusNext } from "../api/coaching";
-import { acceptFocusTarget, getFocusWeek } from "../api/mental";
+import { acceptFocusTarget, getFocusDay, getFocusWeek } from "../api/mental";
 import { listDomains, upsertDomain } from "../api/wellbeing";
 import { queryKeys } from "../lib/queryKeys";
 import type { FocusPeriod, FocusTargetAccept } from "../types/mental";
 import type { FocusNextAccept } from "../types/coaching";
 
-export function useFocusWeek(start: string, period: FocusPeriod) {
+export function useFocusDay(date: string, enabled = true) {
   return useQuery({
+    enabled,
+    queryKey: queryKeys.mental.focusDay(date),
+    queryFn: () => getFocusDay(date),
+    staleTime: 30_000,
+    retry: false,
+  });
+}
+
+export function useFocusWeek(
+  start: string,
+  period: FocusPeriod,
+  enabled = true,
+) {
+  return useQuery({
+    enabled,
     queryKey: queryKeys.mental.focusWeek(start, period),
     queryFn: () => getFocusWeek(start, period),
     staleTime: 30_000,

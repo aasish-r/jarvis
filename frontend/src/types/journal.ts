@@ -3,46 +3,12 @@ export interface JournalSaveResponse {
   saved_at: string;
 }
 
-export interface JournalReceiptItem {
-  entity_type: string;
-  entity_id: string;
-  label: string;
-}
-
-/** The active extraction receipt the journal read reports, if any. */
-export interface AutoAddedReceipt {
-  receipt_id: string;
-  count: number;
-  items: JournalReceiptItem[];
-  suggestion_count: number;
-}
-
 export interface JournalEntry {
   input_source_id: string;
   text: string;
   date: string;
   extraction_status: string;
   saved_at: string;
-  auto_added?: AutoAddedReceipt | null;
-}
-
-export interface ReceiptUndoItem {
-  entity_type: string;
-  entity_id: string;
-  label: string;
-  /** removed | kept | missing | unsupported */
-  status: string;
-  detail: string | null;
-}
-
-export interface ReceiptUndoResponse {
-  receipt_id: string;
-  /** undone | already_undone */
-  status: string;
-  removed: number;
-  kept: number;
-  failed: number;
-  items: ReceiptUndoItem[];
 }
 
 export interface ExtractResponse {

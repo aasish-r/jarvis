@@ -5,26 +5,25 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type {
-  MonthlyReflectionPreview,
-  WeeklySummaryPreview,
-} from "../../types/journal";
 
 const {
+  listEntryDates,
   getDailyReflection,
   getWeeklySummary,
   getMonthlyReflection,
-  getMonthlyReflectionHistory,
-  getWeeklySummaryHistory,
   getEntry,
   listJournalNotes,
   listJournalPrompts,
   acceptJournalPrompt,
   undoAction,
 } = vi.hoisted(() => ({
+  listEntryDates: vi.fn<(from: string, to: string) => Promise<string[]>>(
+    async () => [],
+  ),
   getEntry: vi.fn(),
   listJournalNotes: vi.fn(),
   listJournalPrompts: vi.fn(),
@@ -33,17 +32,11 @@ const {
   getDailyReflection: vi.fn(),
   getWeeklySummary: vi.fn(),
   getMonthlyReflection: vi.fn(),
-  getMonthlyReflectionHistory: vi.fn<() => Promise<MonthlyReflectionPreview[]>>(
-    async () => [],
-  ),
-  getWeeklySummaryHistory: vi.fn<() => Promise<WeeklySummaryPreview[]>>(
-    async () => [],
-  ),
 }));
 
 vi.mock("../../api/journal", () => ({
   getEntry,
-  listEntryDates: vi.fn(async () => []),
+  listEntryDates,
   saveEntry: vi.fn(),
   extractEntry: vi.fn(),
   listJournalNotes,
@@ -53,20 +46,15 @@ vi.mock("../../api/journal", () => ({
   getDailyReflection,
   getWeeklySummary,
   getMonthlyReflection,
-  getMonthlyReflectionHistory,
 }));
 
 vi.mock("../../api/conversation", () => ({ undoAction }));
 
-vi.mock("../../api/weekly-summary", () => ({
-  getHistory: getWeeklySummaryHistory,
-}));
-
 import { ToastProvider } from "../../ui";
-import { BoardCoachProvider } from "../../components/BoardCoachContext";
 import { ConversationRevealContext } from "../../components/conversationReveal";
 import { Journal } from "../../pages/Journal";
 import { extractEntry } from "../../api/journal";
+import { takeComposerSeed } from "../../lib/composerSeed";
 
 const send = vi.fn(async () => {});
 const reveal = vi.fn();
@@ -78,13 +66,11 @@ function renderAt(route: string) {
   return render(
     <QueryClientProvider client={queryClient}>
       <ToastProvider>
-        <BoardCoachProvider onSend={send}>
-          <ConversationRevealContext.Provider value={reveal}>
-            <MemoryRouter initialEntries={[route]}>
-              <Journal />
-            </MemoryRouter>
-          </ConversationRevealContext.Provider>
-        </BoardCoachProvider>
+        <ConversationRevealContext.Provider value={reveal}>
+          <MemoryRouter initialEntries={[route]}>
+            <Journal />
+          </MemoryRouter>
+        </ConversationRevealContext.Provider>
       </ToastProvider>
     </QueryClientProvider>,
   );
@@ -300,29 +286,111 @@ describe("Journal", () => {
     expect(getMonthlyReflection).toHaveBeenCalledWith("2026-07-01");
   });
 
-  it("marks calendar dates from persisted reflection histories", async () => {
-    mockReflections({ daily: null, weekly: null });
-    getWeeklySummaryHistory.mockResolvedValue([
-      {
-        week_start: "2026-07-27",
-        week_end: "2026-08-02",
-        narrative_preview: "Weekly",
-        generated_at: "2026-08-02T16:30:00Z",
-      },
-    ]);
-    getMonthlyReflectionHistory.mockResolvedValue([
-      { month_start: "2026-07-01", generated_at: "2026-08-01T16:30:00Z" },
-    ]);
-    renderAt("/journal?date=2026-08-03");
+  describe("the week strip", () => {
+    it("shows Monday to Sunday of the selected day with an entry dot and no month grid", async () => {
+      listEntryDates.mockResolvedValue(["2026-08-03", "2026-08-05"]);
+      renderAt("/journal?date=2026-08-05");
 
-    await waitFor(() => {
-      expect(
-        screen.getByTestId("journal-calendar-date-2026-08-02"),
-      ).toHaveAttribute("data-reflection", "weekly");
-      expect(
-        screen.getByTestId("journal-calendar-date-2026-08-01"),
-      ).toHaveAttribute("data-reflection", "monthly");
+      const days = await screen.findAllByTestId(/^journal-day-2026-/);
+      expect(days.map((d) => d.getAttribute("data-testid"))).toEqual([
+        "journal-day-2026-08-03",
+        "journal-day-2026-08-04",
+        "journal-day-2026-08-05",
+        "journal-day-2026-08-06",
+        "journal-day-2026-08-07",
+        "journal-day-2026-08-08",
+        "journal-day-2026-08-09",
+      ]);
+      expect(days[2]).toHaveAttribute("aria-current", "date");
+      expect(days[1]).not.toHaveAttribute("aria-current");
+      await waitFor(() =>
+        expect(screen.getAllByTestId("journal-day-dot")).toHaveLength(2),
+      );
+      expect(listEntryDates).toHaveBeenCalledWith("2026-08-03", "2026-08-09");
+      expect(screen.queryByTestId(/journal-calendar-date/)).toBeNull();
+      expect(screen.queryByTestId(/journal-month-day/)).toBeNull();
     });
+
+    it("loads the picked day, and the arrows and Today move by a week", async () => {
+      renderAt("/journal?date=2026-08-05");
+      await screen.findByRole("textbox");
+
+      fireEvent.click(screen.getByTestId("journal-day-2026-08-07"));
+      await waitFor(() =>
+        expect(getEntry).toHaveBeenLastCalledWith("2026-08-07"),
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: "Next week" }));
+      await waitFor(() =>
+        expect(screen.getByTestId("journal-day-2026-08-14")).toHaveAttribute(
+          "aria-current",
+          "date",
+        ),
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Previous week" }));
+      await waitFor(() =>
+        expect(screen.getByTestId("journal-day-2026-08-07")).toHaveAttribute(
+          "aria-current",
+          "date",
+        ),
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Today" }));
+      await waitFor(() =>
+        expect(screen.queryByTestId("journal-day-2026-08-07")).toBeNull(),
+      );
+    });
+
+    it("jumps to a date from the month button and shows that date's week", async () => {
+      renderAt("/journal?date=2026-08-05");
+      await screen.findByRole("textbox");
+
+      fireEvent.click(screen.getByRole("button", { name: /August 2026/ }));
+      fireEvent.click(screen.getByRole("button", { name: "Previous month" }));
+      fireEvent.click(screen.getByTestId("journal-month-day-2026-07-15"));
+
+      await waitFor(() =>
+        expect(getEntry).toHaveBeenLastCalledWith("2026-07-15"),
+      );
+      expect(screen.getByTestId("journal-day-2026-07-13")).toBeInTheDocument();
+      expect(screen.getByTestId("journal-day-2026-07-15")).toHaveAttribute(
+        "aria-current",
+        "date",
+      );
+      expect(screen.queryByTestId(/journal-month-day/)).toBeNull();
+    });
+  });
+
+  it("merges the reflections into one region with a subheading each", async () => {
+    mockReflections({
+      daily: {
+        id: "d",
+        date: "2026-11-01",
+        narrative: "Daily narrative",
+        reflection_question: "Daily question",
+        push_level_used: 2,
+        generated_at: "",
+      },
+      weekly: {
+        id: "w",
+        week_start: "2026-10-26",
+        narrative: "Weekly narrative",
+        patterns: [],
+        wins: [],
+        reflection_question: "Weekly question",
+        push_level_used: 2,
+        generated_at: "",
+        wellbeing_week: null,
+      },
+    });
+    renderAt("/journal?date=2026-11-01");
+
+    const region = await screen.findByTestId("journal-reflections");
+    expect(
+      within(region).getByRole("heading", { name: "Reflections" }),
+    ).toBeInTheDocument();
+    expect(within(region).getByText("Your day")).toBeInTheDocument();
+    expect(within(region).getByText("Your week")).toBeInTheDocument();
+    expect(screen.getAllByTestId("journal-reflections")).toHaveLength(1);
   });
 
   it("offers a small read action only for a pending past entry", async () => {
@@ -466,18 +534,18 @@ describe("Journal", () => {
       expect(await screen.findByText("Undone")).toBeInTheDocument();
     });
 
-    it("Discuss reveals the Conversation with a turn naming the action and its line", async () => {
+    it("Discuss opens the rail and puts a reference to the note in the composer, sending nothing", async () => {
       setEntry("Paid the electric bill");
       listJournalNotes.mockResolvedValue({ date: "d", notes: [NOTE] });
       renderAt("/journal?date=2026-08-03");
       fireEvent.click(await screen.findByRole("button", { name: /Discuss:/ }));
       expect(reveal).toHaveBeenCalled();
-      expect(send).toHaveBeenCalledWith(
-        expect.stringContaining("Marked 'Pay electric bill' done"),
-      );
-      expect(send).toHaveBeenCalledWith(
-        expect.stringContaining("Paid the electric bill"),
-      );
+      const seed = takeComposerSeed();
+      expect(seed).toContain("note 1");
+      expect(seed).toContain("Marked 'Pay electric bill' done");
+      expect(seed).toContain("Paid the electric bill");
+      expect(seed).toContain("note id n1");
+      expect(send).not.toHaveBeenCalled();
     });
 
     it("posts nothing into the Conversation while typing", async () => {

@@ -1,5 +1,5 @@
 import type { WeeklySummary } from "../types/journal";
-import { SectionLabel, Text } from "../ui";
+import { Heading, SectionLabel, Text } from "../ui";
 
 export function WeeklyReflection({
   reflection,
@@ -7,9 +7,11 @@ export function WeeklyReflection({
   reflection: WeeklySummary;
 }) {
   return (
-    <section className="border-t border-border-default mt-7 pt-6">
-      <SectionLabel as="p">Your week</SectionLabel>
-      <Text variant="prose" as="p" className="mt-2">
+    <section className="mt-6">
+      <Heading as="h3" variant="rail">
+        Your week
+      </Heading>
+      <Text variant="body" as="p" className="mt-2">
         {reflection.narrative}
       </Text>
 
@@ -65,7 +67,7 @@ export function WeeklyReflection({
         </div>
       )}
 
-      <Text variant="prose" as="p" className="mt-3 italic">
+      <Text variant="body" as="p" className="mt-3 italic">
         {reflection.reflection_question}
       </Text>
     </section>

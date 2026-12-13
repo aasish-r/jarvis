@@ -1,56 +1,77 @@
-import { useLayoutEffect, useRef, useState } from "react";
-import type { JournalNote } from "../types/journal";
+import { useState } from "react";
+import type { PlacedNote } from "../lib/journalNotes";
 import type { NoteAction } from "../hooks/useJournal";
-import { Button, Text, cn } from "../ui";
+import { Button, Chip, Text, cn } from "../ui";
 
 export interface JournalMarginProps {
-  notes: JournalNote[];
-  /** The entry text, to find each note's source line. */
-  text: string;
-  /** Top of every entry line; present only in the side-by-side layout. */
-  lineTops?: number[];
-  /** `column` sits level with the lines; `folded` is one line under the editor. */
+  /** The notes in entry order, numbered. */
+  placed: PlacedNote[];
+  /** `column` sits beside the entry; `folded` is one line under the editor. */
   layout: "column" | "folded";
   busy?: boolean;
+  /** The note being hovered or focused (here or by its line marker). */
+  activeNoteId?: string | null;
+  onActive?(noteId: string | null): void;
   onAct(action: NoteAction): void;
-  onDiscuss(note: JournalNote): void;
-}
-
-/** Index of the line a note was taken from (first exact match, else substring). */
-function noteLineIndex(text: string, note: JournalNote): number {
-  const lines = text.split("\n").map((line) => line.trim());
-  const target = note.source_line.trim();
-  const exact = lines.indexOf(target);
-  if (exact >= 0) return exact;
-  const partial = lines.findIndex((line) => line && target.includes(line));
-  return partial >= 0 ? partial : lines.length - 1;
+  onDiscuss(placed: PlacedNote): void;
 }
 
 function NoteBody({
-  note,
+  placed,
   busy,
+  active,
+  onActive,
   onAct,
   onDiscuss,
 }: {
-  note: JournalNote;
+  placed: PlacedNote;
   busy?: boolean;
+  active: boolean;
+  onActive?(noteId: string | null): void;
   onAct(action: NoteAction): void;
-  onDiscuss(note: JournalNote): void;
+  onDiscuss(placed: PlacedNote): void;
 }) {
+  const { note, n } = placed;
   const pending = note.pending_action_id;
   return (
-    <div
+    <li
       data-testid="journal-note"
       data-note-id={note.id}
       data-state={note.state}
-      className="flex flex-col gap-1 border-l-2 border-accent-gold-soft pl-3"
+      data-active={active || undefined}
+      onMouseEnter={() => onActive?.(note.id)}
+      onMouseLeave={() => onActive?.(null)}
+      onFocus={() => onActive?.(note.id)}
+      onBlur={() => onActive?.(null)}
+      className={cn(
+        "flex gap-2 border-t border-border-subtle py-2 first:border-t-0",
+        active && "bg-bg-hover",
+      )}
     >
-      <Text as="p" variant="body">
-        {note.label}
-      </Text>
-      {note.state === "done" ? (
-        <div className="flex items-center gap-2">
-          {note.assistant_action_id ? (
+      <Chip micro size="sm" className="mt-1 h-fit" aria-label={`Note ${n}`}>
+        {n}
+      </Chip>
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <Text as="p" variant="body">
+          {note.label}
+        </Text>
+        {note.state === "needs_ok" ? (
+          <Text as="span" variant="micro">
+            Needs your OK
+          </Text>
+        ) : null}
+        {note.state === "undone" ? (
+          <Text as="p" variant="dim">
+            Undone
+          </Text>
+        ) : null}
+        {note.state === "declined" ? (
+          <Text as="p" variant="dim">
+            Left alone
+          </Text>
+        ) : null}
+        <div className="flex flex-wrap items-center">
+          {note.state === "done" && note.assistant_action_id ? (
             <Button
               variant="text"
               size="sm"
@@ -63,28 +84,10 @@ function NoteBody({
               Undo
             </Button>
           ) : null}
-          <Text as="span" variant="dim" aria-hidden="true">
-            ·
-          </Text>
-          <Button
-            variant="text"
-            size="sm"
-            aria-label={`Discuss: ${note.label}`}
-            onClick={() => onDiscuss(note)}
-          >
-            Discuss
-          </Button>
-        </div>
-      ) : null}
-      {note.state === "needs_ok" ? (
-        <div className="flex flex-wrap items-center gap-2">
-          <Text as="span" variant="micro">
-            needs your OK
-          </Text>
-          {pending ? (
+          {note.state === "needs_ok" && pending ? (
             <>
               <Button
-                variant="gold-outline"
+                variant="ghost"
                 size="sm"
                 disabled={busy}
                 onClick={() => onAct({ kind: "approve", pendingId: pending })}
@@ -92,7 +95,7 @@ function NoteBody({
                 Approve
               </Button>
               <Button
-                variant="ghost"
+                variant="quiet"
                 size="sm"
                 disabled={busy}
                 onClick={() => onAct({ kind: "reject", pendingId: pending })}
@@ -100,91 +103,77 @@ function NoteBody({
                 Reject
               </Button>
             </>
-          ) : (
-            note.choices.map((choice) => (
-              <Button
-                key={choice.id}
-                variant="ghost"
-                size="sm"
-                disabled={busy}
-                onClick={() =>
-                  onAct({
-                    kind: "choose",
-                    noteId: note.id,
-                    choiceId: choice.id,
-                  })
-                }
-              >
-                {choice.label}
-              </Button>
-            ))
-          )}
+          ) : null}
+          {note.state === "needs_ok" && !pending
+            ? note.choices.map((choice) => (
+                <Button
+                  key={choice.id}
+                  variant="ghost"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() =>
+                    onAct({
+                      kind: "choose",
+                      noteId: note.id,
+                      choiceId: choice.id,
+                    })
+                  }
+                >
+                  {choice.label}
+                </Button>
+              ))
+            : null}
+          <Button
+            variant="text"
+            size="sm"
+            aria-label={`Discuss: ${note.label}`}
+            onClick={() => onDiscuss(placed)}
+          >
+            Discuss
+          </Button>
         </div>
-      ) : null}
-      {note.state === "undone" ? (
-        <Text as="p" variant="dim">
-          Undone
-        </Text>
-      ) : null}
-      {note.state === "declined" ? (
-        <Text as="p" variant="dim">
-          Left alone
-        </Text>
-      ) : null}
-    </div>
+      </div>
+    </li>
   );
 }
 
 /**
- * The Journal margin: each thing Jarvis took from the entry, level with the
- * line that caused it. Done notes offer Undo · Discuss; needs-OK notes offer
- * their choices or Approve/Reject. Notes change only after a read and never
+ * The Journal margin: every note Jarvis took from the entry, packed one under
+ * another and numbered, each with a numbered marker on its source line.
+ * Hovering or focusing a note lights its line, and a line's marker lights its
+ * note. Every note, in any state, can be talked over (Discuss puts a reference
+ * in the Conversation's composer). Notes change only after a read and never
  * animate. When the window can't fit Conversation, entry and margin side by
  * side, the same notes fold into one line under the editor.
  */
 export function JournalMargin({
-  notes,
-  text,
-  lineTops,
+  placed,
   layout,
   busy,
+  activeNoteId = null,
+  onActive,
   onAct,
   onDiscuss,
 }: JournalMarginProps) {
   const [open, setOpen] = useState(false);
-  const refs = useRef<(HTMLDivElement | null)[]>([]);
-  const [tops, setTops] = useState<number[]>([]);
-  const [height, setHeight] = useState(0);
+  if (placed.length === 0) return null;
 
-  const placed = notes
-    .map((note) => ({ note, line: noteLineIndex(text, note) }))
-    .sort((a, b) => a.line - b.line);
-  const key = placed.map((p) => p.note.id).join(",");
-
-  useLayoutEffect(() => {
-    if (layout !== "column") return;
-    let floor = 0;
-    let bottom = 0;
-    const next = placed.map((p, i) => {
-      const desired = lineTops?.[p.line] ?? 0;
-      const top = Math.max(desired, floor);
-      const noteBottom = top + (refs.current[i]?.offsetHeight ?? 0);
-      floor = noteBottom + 8;
-      bottom = Math.max(bottom, noteBottom);
-      return top;
-    });
-    // Notes are absolute, so the column must grow to the last note or the
-    // content below the entry sits underneath it.
-    setHeight(bottom);
-    setTops((prev) =>
-      prev.length === next.length && prev.every((v, i) => v === next[i])
-        ? prev
-        : next,
-    );
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `key` stands for `placed`
-  }, [layout, lineTops, key, notes, text]);
-
-  if (notes.length === 0) return null;
+  const needOk = placed.filter((p) => p.note.state === "needs_ok").length;
+  const list = (
+    <ol className="flex flex-col">
+      {placed.map((p) => (
+        <NoteBody
+          key={p.note.id}
+          placed={p}
+          busy={busy}
+          active={activeNoteId === p.note.id}
+          onActive={onActive}
+          onAct={onAct}
+          onDiscuss={onDiscuss}
+        />
+      ))}
+    </ol>
+  );
 
   if (layout === "folded") {
     return (
@@ -196,20 +185,10 @@ export function JournalMargin({
           className="self-start"
           onClick={() => setOpen((v) => !v)}
         >
-          {notes.length} {notes.length === 1 ? "thing" : "things"} from this
-          entry
+          {placed.length} {placed.length === 1 ? "thing" : "things"} from this
+          entry{needOk > 0 ? ` · ${needOk} need your OK` : ""}
         </Button>
-        {open
-          ? placed.map(({ note }) => (
-              <NoteBody
-                key={note.id}
-                note={note}
-                busy={busy}
-                onAct={onAct}
-                onDiscuss={onDiscuss}
-              />
-            ))
-          : null}
+        {open ? list : null}
       </section>
     );
   }
@@ -218,26 +197,13 @@ export function JournalMargin({
     <section
       aria-label="Journal margin"
       data-testid="journal-margin"
-      className="relative w-56 shrink-0"
-      style={{ minHeight: height }}
+      className="w-64 shrink-0"
     >
-      {placed.map(({ note }, i) => (
-        <div
-          key={note.id}
-          ref={(el) => {
-            refs.current[i] = el;
-          }}
-          className={cn("absolute inset-x-0")}
-          style={{ top: tops[i] ?? 0 }}
-        >
-          <NoteBody
-            note={note}
-            busy={busy}
-            onAct={onAct}
-            onDiscuss={onDiscuss}
-          />
-        </div>
-      ))}
+      <Text as="p" variant="label" className="mb-1">
+        {placed.length} {placed.length === 1 ? "thing" : "things"} from this
+        entry{needOk > 0 ? ` · ${needOk} need your OK` : ""}
+      </Text>
+      {list}
     </section>
   );
 }

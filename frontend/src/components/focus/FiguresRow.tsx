@@ -6,7 +6,7 @@ import type {
 import { Card, SectionLabel, Text } from "../../ui";
 import { minutesLabel, signed } from "./format";
 
-function Figure({
+export function Figure({
   label,
   value,
   sub,

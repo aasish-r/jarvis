@@ -96,8 +96,9 @@ Radius: `rounded-sm` 4 (inputs), `rounded-lg` / `rounded-md` 8 (buttons, menus),
 | Small / meta | `Text variant="muted"` | 13, muted |
 | Floor | `Text variant="micro"` / `"dim"` | 12 |
 
-Fraunces is for the page title and Journal entry text only (the Journal
-editor keeps it). Everything else is Inter. Utilities: `text-xs` 12,
+Fraunces is for the page title and Journal entry text only: `EntryTextarea` (the Journal editor's text box). A
+`NoteMarker` is the small numbered marker on an entry line that points to its
+margin note. Everything else is Inter. Utilities: `text-xs` 12,
 `text-body-sm` 13, `text-sm` 14, `text-prose` 15, `text-hero` 20,
 `text-display` 36.
 
