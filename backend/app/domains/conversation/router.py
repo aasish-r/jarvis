@@ -39,6 +39,7 @@ from app.ai.capabilities.suggestions import (
     suggestion_review_view,
 )
 from app.ai.turn_context import DOMAIN_LABELS
+from app.ai.view_summaries import with_summary
 from app.core.db import get_db
 from app.core.effects import drain_effects
 from app.core.models import User
@@ -359,7 +360,7 @@ def _format_sse(event: AssistantEvent) -> str:
     if event.type == "token":
         payload["text"] = event.text
     elif event.type in ("view", "confirmation") and event.view is not None:
-        payload["view"] = event.view.to_dict()
+        payload["view"] = with_summary(event.view.to_dict())
         if event.type == "confirmation":
             payload["pending_action_id"] = event.pending_action_id
     elif event.type == "done" and event.message is not None:

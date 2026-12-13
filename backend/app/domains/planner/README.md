@@ -41,7 +41,7 @@ Owns the day plan: scheduled **slots** (time blocks), recurring **slot series**,
 - `POST /slots/{id}/snooze` and `/cancel` — action endpoints used by notifications and chat.
 - `GET /momentum` — Progress-page momentum.
 - `POST /suggest` — deterministic suggested times for the board→Planner handoff (see below). A **read**: no slot, notification or audit write and no LLM call; an empty candidate set is `200` with empty lists.
-- `POST /focus-sessions/start` and `/focus-sessions/{id}/finish` — focus sessions (409 if one is already running).
+- `POST /focus-sessions/start` and `/focus-sessions/{id}/finish` — focus sessions (409 if one is already running). `finish` accepts a JWT **or** a paired device token (`get_user_from_jwt_or_device`) so the phone can end a session. `GET /device/tasks` rows carry `id`, `title`, `priority`, `life_area`, `status`, `due_date`, `scheduled_date`, `estimated_minutes`, `effort_category`.
 - `POST /sessions/{id}/done|feedback`, `PATCH/DELETE /sessions/{id}/feedback`, `GET /sessions/{id}/feedback`. Session feedback is for a done focus block (ratings + optional note); there is no missed-session feedback. A note that states a lesson is saved by `save_feedback_lesson` as a `lesson` memory under Planning with the note as its quote (an edited note rewrites it, a note that stops stating one forgets it); no evidence is recorded and the feedback payload has no `learning_id` (#552).
 - Device-scoped (`/device/*`) endpoints for the wellbeing app, authenticated with `get_device_from_token` and scoped to `device.user_id`:
   - `GET /device/today` — today's slots (with `life_area` and attached `tasks`).

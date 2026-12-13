@@ -1,7 +1,9 @@
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+from app.ai.view_summaries import with_summary
 
 
 class ActionMemoryOut(BaseModel):
@@ -29,6 +31,13 @@ class MessageOut(BaseModel):
     role: str
     content: str
     view_references: list[dict[str, Any]] = Field(default_factory=list)
+
+    @field_validator("view_references")
+    @classmethod
+    def _with_summaries(cls, refs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Every View Reference leaves the API with its phone ``summary`` (not stored)."""
+        return [with_summary(ref) for ref in refs]
+
     attachments: list[dict[str, Any]] = Field(default_factory=list)
     actions: list[ActionOut] = Field(default_factory=list)
     created_at: datetime
@@ -108,5 +117,11 @@ class InvokeActionResponse(BaseModel):
     null), so the View Component's own toast owns Undo through this id.
     """
     views: list[dict[str, Any]] = Field(default_factory=list)
+
+    @field_validator("views")
+    @classmethod
+    def _with_summaries(cls, views: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return [with_summary(view) for view in views]
+
     output: dict[str, Any] | None = None
     message: str = ""

@@ -80,6 +80,8 @@ Owns the user's tasks: their lifecycle (`pending_review` → `confirmed` → `sc
 
 ## Endpoints (`/api/tasks`)
 
+The phone acts with a paired device token: `POST /{id}/complete`, `/skip`, `/defer`, `DELETE /{id}` and `POST /{id}/restore` accept a JWT or a device token (`get_user_from_jwt_or_device`). `POST /{id}/restore` undoes the phone's Delete or Skip: a soft-deleted task is restored (`restore_deleted_tasks`); a skipped one goes back to open (`scheduled` if it has a day, else `confirmed`, through `restore_task` so the transition log and reminders stay right); anything else is `409`, an unknown id `404`.
+
 - `GET ""` — list, `status=open` (everything but `done`) or `status=<value>`. Passing `completed_on=YYYY-MM-DD` switches it to a single local day's completed tasks (the calendar's day-detail read; the other list params are ignored).
 - `GET /week`, `GET /backlog`, `GET /board` — weekly, backlog, and board-bucket reads (board window 30 days from the user's local today).
 - `GET /whiteboard?date=YYYY-MM-DD&order=coach|mine` — the one board read: the four zones plus the derived `quotas` and `evidence` blocks (see below). `date` defaults to the user-local today through the Clock; `order` is the caller's override and is derived when omitted. Returns the four zones, their counts, `carried_days`, per-zone order and (in Coach mode) one reason per SOMEDAY card. No signal state and no LLM; the one write it may make is the idempotent lazy recurring catch-up, which declares no effect token.

@@ -13,7 +13,7 @@ from app.ai.task_filter_parser import TaskFilterParser
 from app.ai.task_parser import TaskParser
 from app.ai.week_planner import WeekPlanner
 from app.config import settings
-from app.core.auth.dependencies import get_current_user
+from app.core.auth.dependencies import get_current_user, get_user_from_jwt_or_device
 from app.core.db import get_db
 from app.core.models import User
 from app.core.time import today as today_helper
@@ -64,6 +64,8 @@ from app.domains.tasks.service import (
     list_tasks,
     list_tasks_for_week,
     log_quota_occurrence,
+    restore_deleted_tasks,
+    restore_task,
     update_task_series,
 )
 from app.domains.tasks.whiteboard import read_whiteboard
@@ -562,7 +564,7 @@ async def update_task_route(
 @router.delete("/{task_id}")
 async def delete_task_route(
     task_id: str,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_user_from_jwt_or_device),
     db: AsyncSession = Depends(get_db),
 ):
     task = await get_task(db, current_user.id, task_id)
@@ -621,7 +623,7 @@ async def start_task_route(
 @router.post("/{task_id}/complete", response_model=TaskResponse)
 async def complete_task_route(
     task_id: str,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_user_from_jwt_or_device),
     db: AsyncSession = Depends(get_db),
 ):
     task = await get_task(db, current_user.id, task_id)
@@ -639,7 +641,7 @@ async def complete_task_route(
 async def skip_task_route(
     task_id: str,
     req: SkipRequest | None = None,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_user_from_jwt_or_device),
     db: AsyncSession = Depends(get_db),
 ):
     task = await get_task(db, current_user.id, task_id)
@@ -663,7 +665,7 @@ async def skip_task_route(
 async def defer_task_route(
     task_id: str,
     req: DeferRequest | None = None,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_user_from_jwt_or_device),
     db: AsyncSession = Depends(get_db),
 ):
     task = await get_task(db, current_user.id, task_id)
@@ -685,6 +687,33 @@ async def defer_task_route(
         # validation error (the unique index would otherwise raise): report it
         # as 422 so the UI can point at the collision instead of dropping it.
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(e)) from e
+    updated = await get_task(db, current_user.id, task_id)
+    await db.commit()
+    return TaskResponse.model_validate(updated)
+
+
+@router.post("/{task_id}/restore", response_model=TaskResponse)
+async def restore_task_route(
+    task_id: str,
+    current_user: User = Depends(get_user_from_jwt_or_device),
+    db: AsyncSession = Depends(get_db),
+):
+    """Undo the phone's Delete or Skip: bring a deleted or skipped task back.
+
+    A soft-deleted task is restored as it was; a skipped one goes back to open
+    (scheduled when it has a day, else confirmed). Anything else is a 409.
+    """
+    restored = await restore_deleted_tasks(db, current_user.id, [task_id])
+    if not restored:
+        task = await get_task(db, current_user.id, task_id)
+        if not task:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found")
+        if task.status != "skipped":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT, detail="Only a deleted or skipped task"
+            )
+        reopened = "scheduled" if task.scheduled_date is not None else "confirmed"
+        await restore_task(db, task, {"status": reopened, "auto_skipped_at": None})
     updated = await get_task(db, current_user.id, task_id)
     await db.commit()
     return TaskResponse.model_validate(updated)

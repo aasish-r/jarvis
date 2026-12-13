@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.auth.dependencies import get_current_user
+from app.core.auth.dependencies import get_current_user, get_user_from_jwt_or_device
 from app.core.db import get_db
 from app.core.models import User
 from app.core.time import today, user_tz
@@ -155,7 +155,7 @@ async def start_focus_session_route(
 @router.post("/focus-sessions/{slot_id}/finish", response_model=TimeBlockOut)
 async def finish_focus_session_route(
     slot_id: str,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_user_from_jwt_or_device),
     db: AsyncSession = Depends(get_db),
 ):
     block = await get_slot(db, current_user.id, slot_id)
