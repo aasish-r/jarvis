@@ -589,8 +589,22 @@ class ShowDaySlot(BaseModel):
     block_type: str
 
 
+class RunningFocusOut(BaseModel):
+    """The user's running focus session (the one `in_progress` block), local clock."""
+
+    block_id: str
+    title: str
+    started_at: str
+    elapsed_minutes: int
+    planned_end: str | None = None
+    task_ids: list[str] = Field(default_factory=list)
+
+
 class ShowDayOutput(BaseModel):
     date: str
+    # The focus session running right now, whichever day is shown; null when none
+    # is. Answers "is a focus session running?" / "how long have I been focusing?".
+    running_focus: RunningFocusOut | None = None
     slots: list[ShowDaySlot] = Field(default_factory=list)
 
 
@@ -606,8 +620,23 @@ async def _run_show_day(context: CapabilityContext, params: ShowDayInput) -> Cap
     blocks = await list_slots_for_day(context.db, context.user_id, day)
     tz = await user_tz(context.db, context.user_id)
 
+    running = await get_running_focus(context.db, context.user_id)
+    running_out = None
+    if running is not None:
+        await context.db.refresh(running, ["tasks"])
+        started = running.starts_at.replace(tzinfo=UTC)
+        running_out = RunningFocusOut(
+            block_id=running.id,
+            title=running.title,
+            started_at=_local_wall_clock(running.starts_at, tz) or "",
+            elapsed_minutes=max(0, int((datetime.now(UTC) - started).total_seconds() // 60)),
+            planned_end=_local_wall_clock(running.ends_at, tz),
+            task_ids=[task.id for task in running.tasks],
+        )
+
     output = ShowDayOutput(
         date=day.isoformat(),
+        running_focus=running_out,
         slots=[
             ShowDaySlot(
                 block_id=block.id,
@@ -629,7 +658,8 @@ show_day_capability = Capability(
     description=(
         "Show the user's day: the day grid plus each slot's block_id. Use to see "
         "the schedule and to resolve a slot named loosely ('that meeting', 'it') "
-        "before changing it."
+        "before changing it. Its running_focus answers 'am I focusing?' and how "
+        "long (null: none; only status 'in_progress' is live, 'planned' is not)."
     ),
     input_schema=ShowDayInput,
     output_schema=ShowDayOutput,

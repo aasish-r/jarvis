@@ -321,3 +321,32 @@ async def test_update_slot_attaches_tasks_to_a_running_session(db, sample_user):
     assert set(result.output["task_ids"]) == {trip.id, review.id}
     assert result.output["title"] == "Focus session"
     assert result.undo.capability == "planner.restore_slot"
+
+
+@pytest.mark.asyncio
+async def test_show_day_reports_the_running_focus_session_apart_from_planned_blocks(
+    db, sample_user
+):
+    """#577: "is a focus session running?" answers from `running_focus`, not from an
+    old planned block. A planned focus slot is never reported as running."""
+    from app.domains.planner.service import start_focus_session
+
+    show = _registry().get("planner.show_day")
+    ctx = _context(db, sample_user)
+
+    idle = await show.run(ctx, ShowDayInput())
+    assert idle.output["running_focus"] is None
+
+    await _create_slot(db, sample_user, starts_at=datetime(2026, 9, 20, 22, 46))
+    await db.commit()
+    still_idle = await show.run(ctx, ShowDayInput(date="2026-09-20"))
+    assert still_idle.output["running_focus"] is None
+    assert {s["status"] for s in still_idle.output["slots"]} == {"planned"}
+
+    block, _ = await start_focus_session(db, sample_user.id)
+    await db.commit()
+    other_day = await show.run(ctx, ShowDayInput(date="2026-09-20"))
+    running = other_day.output["running_focus"]
+    assert running["block_id"] == block.id
+    assert running["elapsed_minutes"] == 0
+    assert running["started_at"]
