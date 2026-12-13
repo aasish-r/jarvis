@@ -329,7 +329,7 @@ describe("Health page", () => {
       },
     );
 
-    let send!: (message: string) => Promise<void>;
+    let send!: (message: string) => Promise<boolean>;
     function Harness() {
       send = useConversation().send;
       return <Health />;

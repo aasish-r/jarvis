@@ -1,14 +1,23 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { MenuItem, Popover } from "../ui";
+import {
+  HomeIcon,
+  MenuIcon,
+  MenuItem,
+  MenuSeparator,
+  SHELL_ICON_CLASS,
+  ShellIconButton,
+} from "../ui";
+import { AccountMenu, AccountMenuItems } from "./AccountMenu";
+import { RunningFocusChip } from "./RunningFocusChip";
 import { VerbDropdown } from "./VerbDropdown";
 
 interface Props {
   userName: string;
   onLogout: () => void;
   bellSlot: React.ReactNode;
-  railCollapsed?: boolean;
-  onToggleRail?: () => void;
+  /** Below `md` only: opens the Conversation Drawer from the hamburger menu. */
+  onOpenConversation?: () => void;
 }
 
 const VERBS = [
@@ -41,7 +50,7 @@ const VERBS = [
   {
     label: "Money",
     defaultPath: "/money",
-    items: [{ label: "Money", path: "/money" }],
+    items: [],
     matchPaths: ["/money"],
   },
 ];
@@ -50,26 +59,26 @@ export function TopNav({
   userName,
   onLogout,
   bellSlot,
-  railCollapsed,
-  onToggleRail,
+  onOpenConversation,
 }: Props) {
   const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [userMenuOpen, setUserMenuOpen] = useState(false);
-  const userMenuRef = useRef<HTMLButtonElement>(null);
 
   return (
-    <header className="h-14 bg-bg-card border-b border-border-subtle px-4 md:px-8 flex items-center justify-between shrink-0">
-      <div className="flex items-center gap-6">
+    <header className="relative flex h-14 shrink-0 items-center justify-between border-b border-border-subtle bg-bg-card px-4 md:px-8">
+      <div className="flex items-center gap-4">
         <Link
           to="/"
-          className="text-sm font-medium text-text-primary hover:text-accent-umber"
+          aria-label="Home"
+          title="Home"
+          aria-current={location.pathname === "/" ? "page" : undefined}
+          className={SHELL_ICON_CLASS}
         >
-          Today
+          <HomeIcon />
         </Link>
 
         {/* Desktop nav */}
-        <nav className="hidden md:flex items-center gap-4">
+        <nav className="hidden md:flex items-center gap-4" aria-label="Main">
           {VERBS.map((verb) => (
             <VerbDropdown
               key={verb.label}
@@ -84,97 +93,21 @@ export function TopNav({
         </nav>
 
         {/* Mobile hamburger */}
-        <button
+        <ShellIconButton
+          label="Menu"
+          aria-expanded={mobileMenuOpen}
           onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-          className="md:hidden text-text-muted"
-          aria-label="Menu"
+          className="md:hidden"
         >
-          <svg
-            className="w-5 h-5"
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-            strokeWidth={1.5}
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5"
-            />
-          </svg>
-        </button>
+          <MenuIcon />
+        </ShellIconButton>
       </div>
 
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-2">
+        <RunningFocusChip />
         {bellSlot}
-        <Link
-          to="/settings"
-          className="hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-body-sm text-text-muted hover:text-text-primary hover:bg-bg-chip transition-colors"
-          title="Settings"
-        >
-          <svg
-            className="w-3.5 h-3.5"
-            viewBox="0 0 16 16"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <path d="M6.5 1.5h3l.5 2 1.5.7 1.8-1 2.1 2.1-1 1.8.7 1.5 2 .5v3l-2 .5-0.7 1.5 1 1.8-2.1 2.1-1.8-1-1.5.7-.5 2h-3l-.5-2-1.5-.7-1.8 1-2.1-2.1 1-1.8-.7-1.5-2-.5v-3l2-.5.7-1.5-1-1.8 2.1-2.1 1.8 1 1.5-.7.5-2z" />
-            <circle cx="8" cy="8" r="2.5" />
-          </svg>
-        </Link>
-        {onToggleRail && (
-          <button
-            onClick={onToggleRail}
-            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-body-sm transition-colors ${
-              railCollapsed
-                ? "text-text-muted hover:text-accent-umber hover:bg-accent-gold-pale/40"
-                : "text-accent-umber bg-accent-gold-pale/30 hover:bg-accent-gold-pale/50"
-            }`}
-            title={railCollapsed ? "Show Jarvis panel" : "Hide Jarvis panel"}
-          >
-            <svg
-              className="w-3.5 h-3.5"
-              viewBox="0 0 16 16"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              strokeLinecap="round"
-            >
-              <rect x="1" y="2" width="14" height="12" rx="2" />
-              <line x1="10" y1="2" x2="10" y2="14" />
-            </svg>
-            Jarvis
-          </button>
-        )}
         <div className="hidden md:block">
-          <button
-            ref={userMenuRef}
-            onClick={() => setUserMenuOpen((open) => !open)}
-            className="text-body-sm text-text-muted hover:text-text-primary"
-            aria-haspopup="menu"
-            aria-expanded={userMenuOpen}
-          >
-            {userName} ▾
-          </button>
-          <Popover
-            open={userMenuOpen}
-            onClose={() => setUserMenuOpen(false)}
-            anchorRef={userMenuRef}
-            align="end"
-            width={140}
-          >
-            <MenuItem
-              onClick={() => {
-                setUserMenuOpen(false);
-                onLogout();
-              }}
-            >
-              Log out
-            </MenuItem>
-          </Popover>
+          <AccountMenu userName={userName} onLogout={onLogout} />
         </div>
       </div>
 
@@ -190,36 +123,37 @@ export function TopNav({
               >
                 {verb.label}
               </Link>
-              <div className="pl-3 space-y-1 border-l border-border-subtle">
-                {verb.items.map((item) => (
-                  <Link
-                    key={item.path}
-                    to={item.path}
-                    onClick={() => setMobileMenuOpen(false)}
-                    className="block text-xs text-text-secondary py-1"
-                  >
-                    {item.label}
-                  </Link>
-                ))}
-              </div>
+              {verb.items.length > 0 && (
+                <div className="pl-3 space-y-1 border-l border-border-subtle">
+                  {verb.items.map((item) => (
+                    <Link
+                      key={item.path}
+                      to={item.path}
+                      onClick={() => setMobileMenuOpen(false)}
+                      className="block text-xs text-text-secondary py-1"
+                    >
+                      {item.label}
+                    </Link>
+                  ))}
+                </div>
+              )}
             </div>
           ))}
-          <Link
-            to="/settings"
-            onClick={() => setMobileMenuOpen(false)}
-            className="block text-sm text-text-secondary py-1"
-          >
-            Settings
-          </Link>
-          <button
-            onClick={() => {
-              onLogout();
-              setMobileMenuOpen(false);
-            }}
-            className="block text-sm text-text-muted py-1"
-          >
-            Log out
-          </button>
+          {onOpenConversation && (
+            <MenuItem
+              onClick={() => {
+                setMobileMenuOpen(false);
+                onOpenConversation();
+              }}
+            >
+              Jarvis
+            </MenuItem>
+          )}
+          <MenuSeparator />
+          <AccountMenuItems
+            onLogout={onLogout}
+            onDone={() => setMobileMenuOpen(false)}
+          />
         </div>
       )}
     </header>

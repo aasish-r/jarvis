@@ -5,45 +5,63 @@ import { buildMemoryGroups } from "../lib/memoryGroups";
 import type { ConversationAction } from "../types/conversation";
 import {
   Button,
+  ChevronLeftIcon,
   EmptyState,
   Heading,
   LoadingText,
   Markdown,
+  ShellIconButton,
   Text,
   Textarea,
   useToast,
 } from "../ui";
 import { useRevealPane } from "./conversationReveal";
 import { HealthPrompts } from "./HealthPrompts";
-import { useConversationSpine } from "./useConversationSpine";
+import {
+  useConversationSpine,
+  useConversationStream,
+} from "./useConversationSpine";
 
 const HEALTH_PLACEHOLDER =
   "Tell Jarvis what you ate, how you slept, or drop in a report…";
 
-export function AssistantConversation() {
-  const {
-    conversation,
-    loading,
-    pendingUser,
-    streamingText,
-    thinking,
-    error,
-    isStreaming,
-    send,
-    clear,
-    undoAction,
-    openInPane,
-  } = useConversationSpine();
+interface Props {
+  /** Collapses the rail; omitted where the Conversation is a Drawer. */
+  onCollapse?: () => void;
+}
+
+/** Within this many pixels of the bottom counts as "reading the latest". */
+const NEAR_BOTTOM_PX = 80;
+
+export function AssistantConversation({ onCollapse }: Props) {
+  const { conversation, loading, send, clear, undoAction, openInPane } =
+    useConversationSpine();
+  const { pendingUser, streamingText, thinking, error, isStreaming } =
+    useConversationStream();
   const [draft, setDraft] = useState("");
   const bottomRef = useRef<HTMLDivElement>(null);
+  const transcriptRef = useRef<HTMLDivElement>(null);
+  const nearBottomRef = useRef(true);
   const navigate = useNavigate();
   const location = useLocation();
   const toast = useToast();
   const revealPane = useRevealPane();
 
+  // Follow the reply only while the reader is near the bottom, and without
+  // smooth animation per token (each token would restart the animation).
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [conversation, pendingUser, streamingText, thinking]);
+    if (!nearBottomRef.current) return;
+    bottomRef.current?.scrollIntoView({
+      behavior: isStreaming ? "auto" : "smooth",
+    });
+  }, [conversation, pendingUser, streamingText, thinking, isStreaming]);
+
+  function trackScroll() {
+    const el = transcriptRef.current;
+    if (!el) return;
+    nearBottomRef.current =
+      el.scrollHeight - el.scrollTop - el.clientHeight <= NEAR_BOTTOM_PX;
+  }
 
   /**
    * Clearing ends the current line of thought, so the Side Panel returns to
@@ -95,7 +113,16 @@ export function AssistantConversation() {
     const message = draft.trim();
     if (!message || isStreaming) return;
     setDraft("");
-    await send(message);
+    nearBottomRef.current = true;
+    let sent = false;
+    try {
+      sent = await send(message);
+    } catch {
+      toast({ message: "Couldn't send that. Try again.", tone: "danger" });
+    }
+    // A failed turn gives the message back, unless the owner already typed a
+    // new one meanwhile.
+    if (!sent) setDraft((current) => current || message);
   }
 
   const messages = conversation?.messages ?? [];
@@ -106,17 +133,30 @@ export function AssistantConversation() {
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="mb-4 flex items-center justify-between">
         <Heading variant="hero">Jarvis</Heading>
-        <Button
-          variant="text"
-          size="sm"
-          onClick={() => void handleClear()}
-          disabled={isStreaming}
-        >
-          Clear
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button
+            variant="text"
+            size="sm"
+            onClick={() => void handleClear()}
+            disabled={isStreaming}
+          >
+            Clear
+          </Button>
+          {onCollapse && (
+            <ShellIconButton
+              label="Collapse conversation"
+              title="Collapse conversation (Ctrl+.)"
+              onClick={onCollapse}
+            >
+              <ChevronLeftIcon />
+            </ShellIconButton>
+          )}
+        </div>
       </div>
 
       <div
+        ref={transcriptRef}
+        onScroll={trackScroll}
         className="min-h-0 flex-1 space-y-4 overflow-y-auto"
         data-testid="conversation-transcript"
       >
@@ -164,7 +204,13 @@ export function AssistantConversation() {
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey) {
+            // Enter that confirms an IME candidate is not a send.
+            if (
+              e.key === "Enter" &&
+              !e.shiftKey &&
+              !e.nativeEvent.isComposing &&
+              e.keyCode !== 229
+            ) {
               e.preventDefault();
               void handleSend();
             }

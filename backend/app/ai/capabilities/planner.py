@@ -18,7 +18,6 @@ from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, Field
-from sqlalchemy import select
 
 from app.ai.capabilities.contract import (
     Capability,
@@ -814,12 +813,10 @@ async def _run_finish_focus(
     if params.block_id is not None:
         block = await _load_slot(context, params.block_id)
     else:
-        block = await context.db.scalar(
-            select(TimeBlock).where(
-                TimeBlock.user_id == context.user_id, TimeBlock.status == "in_progress"
-            )
-        )
-        if block is None:
+        # The one running-session lookup; a running non-focus block is not a
+        # focus session, so it must never be ended from here.
+        block = await get_running_focus(context.db, context.user_id)
+        if block is None or block.block_type != "focus":
             raise ValueError("No focus session is running.")
     finished = await finish_focus_session(context.db, context.user_id, block)
     started_at = _as_utc(finished.starts_at)

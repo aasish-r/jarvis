@@ -1,7 +1,8 @@
-import { useCallback, useContext, useState } from "react";
+import { useCallback, useContext } from "react";
 import { ToastContext } from "../ui/useToast";
 import { getViewComponent } from "../viewComponents/registry";
 import { useViewActions } from "../viewComponents/ViewActionsContext";
+import { SlotFollowUpContext, useSlotFollowUpState } from "./useSlotFollowUp";
 import {
   completionMessage,
   useViewActionInvoker,
@@ -18,11 +19,6 @@ interface UseSlotCompletionArgs {
     id: string;
     data: SlotUpdateRequest;
   }) => Promise<unknown>;
-  finishFocus: (
-    id: string,
-    options: { onSuccess: (block: TimeBlockOut) => void },
-  ) => void;
-  refetch: () => void;
 }
 
 /**
@@ -33,14 +29,14 @@ interface UseSlotCompletionArgs {
  *
  * Ticking a planned focus block also opens the optional focus check-in form
  * (`SessionFeedbackForm`), which the user can skip — the block is already done.
- * Finishing a running focus session opens the finished-slot editor and then the
- * same check-in, so both paths live here.
+ * Finishing a running focus session (the top bar's running-focus chip) opens
+ * the finished-slot editor and then the same check-in; their state is shared
+ * through `SlotFollowUpContext`, so the Planner shows them whichever route the
+ * session was finished from.
  */
 export function useSlotCompletion({
   completeSlotAsync,
   updateSlotAsync,
-  finishFocus,
-  refetch,
 }: UseSlotCompletionArgs) {
   const viewActions = useViewActions();
   // The Planner is not a hosted View Component, so it has no injected action
@@ -50,16 +46,20 @@ export function useSlotCompletion({
   const plannerActions = getViewComponent("planner.dayCalendar")?.actions;
   const invoker = useViewActionInvoker("planner.dayCalendar", plannerActions);
   const showToast = useContext(ToastContext);
-  const [finishedBlockId, setFinishedBlockId] = useState<string | null>(null);
-  const [focusCheckinBlockId, setFocusCheckinBlockId] = useState<string | null>(
-    null,
-  );
+  const sharedFollowUp = useContext(SlotFollowUpContext);
+  const localFollowUp = useSlotFollowUpState();
+  const {
+    finishedBlockId,
+    setFinishedBlockId,
+    focusCheckinBlockId,
+    setFocusCheckinBlockId,
+  } = sharedFollowUp ?? localFollowUp;
 
   const showFocusCheckinIfFocus = useCallback(
     (slot: TimeBlockOut | null | undefined) => {
       if (slot?.block_type === "focus") setFocusCheckinBlockId(slot.id);
     },
-    [],
+    [setFocusCheckinBlockId],
   );
 
   const handleCompleteBlock = useCallback(
@@ -105,30 +105,17 @@ export function useSlotCompletion({
     ],
   );
 
-  const handleFinishFocus = useCallback(
-    (id: string) => {
-      finishFocus(id, {
-        onSuccess: (block) => {
-          setFinishedBlockId(block.id);
-          refetch();
-        },
-      });
-    },
-    [finishFocus, refetch],
-  );
-
   const handleFinishedSlotUpdate = useCallback(
     async (id: string, data: SlotUpdateRequest) => {
       await updateSlotAsync({ id, data });
       setFinishedBlockId(null);
       setFocusCheckinBlockId(id);
     },
-    [updateSlotAsync],
+    [updateSlotAsync, setFinishedBlockId, setFocusCheckinBlockId],
   );
 
   return {
     handleCompleteBlock,
-    handleFinishFocus,
     handleFinishedSlotUpdate,
     finishedBlockId,
     focusCheckinBlockId,

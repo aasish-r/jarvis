@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { finishFocusSession, startFocusSession } from "../api/planner";
+import { startFocusSession } from "../api/planner";
 import { queryKeys } from "../lib/queryKeys";
 import type { DayPlan, TimeBlockOut } from "../types/planner";
 
@@ -28,17 +28,10 @@ export function useFocusSession(date: string) {
     mutationFn: startFocusSession,
     onSuccess: refresh,
   });
-  const finish = useMutation({
-    mutationFn: finishFocusSession,
-    onSuccess: refresh,
-  });
 
   return {
     startFocus: start.mutate,
-    finishFocus: finish.mutate,
     isStarting: start.isPending,
-    isFinishing: finish.isPending,
     startError: start.isError,
-    finishError: finish.isError,
   };
 }
