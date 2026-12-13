@@ -289,7 +289,7 @@ def _pinned_clock():
     if not pinned:
         yield
         return
-    from freezegun import freeze_time
+    import time_machine
 
-    with freeze_time(pinned, tick=True):
+    with time_machine.travel(pinned, tick=True):
         yield

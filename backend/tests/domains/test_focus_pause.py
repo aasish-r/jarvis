@@ -17,9 +17,9 @@ from sqlalchemy import delete, select
 from app.ai.focus_pause import PauseReplyDraft, ThemeMerge, ThemeMerges
 from app.core import scheduler as scheduler_module
 from app.core.auth.service import create_token
+from app.core.time import local_day_window_utc, user_tz, week_span
 from app.core.time import now as user_now
 from app.core.time import today as user_today
-from app.core.time import week_span
 from app.domains.coaching.review_models import CoachBehaviourContract
 from app.domains.mental import pause as pause_module
 from app.domains.mental import pause_themes
@@ -601,7 +601,10 @@ async def test_theme_summary_survives_a_deleted_block(client, db, sample_user):
 
 
 async def _answers(db, user_id: str, device_id: str, rows: list[tuple]) -> None:
-    now = datetime.now(UTC).replace(tzinfo=None)
+    # Keep every row inside the owner's local day: just after their midnight the
+    # last few minutes would otherwise spill into yesterday.
+    day_start, _ = local_day_window_utc(await user_tz(db, user_id), await user_today(db, user_id))
+    now = max(datetime.now(UTC).replace(tzinfo=None), day_start + timedelta(minutes=30))
     for index, row in enumerate(rows):
         outcome, answer, theme, reason, target = (*row, None, None, None)[:5]
         db.add(

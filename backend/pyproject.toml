@@ -67,6 +67,6 @@ markers = ["live_api: opt-in tests that hit real LLM/API endpoints"]
 
 [dependency-groups]
 dev = [
-    "freezegun>=1.5.5",
+    "time-machine>=2.16.0",
     "pytest-xdist>=3.8.0",
 ]
