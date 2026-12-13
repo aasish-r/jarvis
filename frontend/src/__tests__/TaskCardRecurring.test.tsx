@@ -150,11 +150,8 @@ describe("TaskCard recurring surfaces", () => {
     // Muted, never red or struck through.
     expect(wrapper.className).toContain("opacity-60");
     expect(wrapper.className).not.toContain("line-through");
-    // Only the selection control remains: no way to "complete" a closed day.
-    expect(wrapper.querySelectorAll("button")).toHaveLength(1);
-    expect(
-      screen.getByRole("button", { name: "Select Monday workout" }),
-    ).toBeInTheDocument();
+    // No way to "complete" a closed day.
+    expect(wrapper.querySelectorAll("button")).toHaveLength(0);
   });
 
   it("keeps the completion checkbox for an ordinary open occurrence", () => {
@@ -163,6 +160,6 @@ describe("TaskCard recurring surfaces", () => {
     );
 
     const wrapper = findCardWrapper(container, "Today's workout");
-    expect(wrapper.querySelectorAll("button")).toHaveLength(2);
+    expect(wrapper.querySelectorAll("button")).toHaveLength(1);
   });
 });

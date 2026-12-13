@@ -37,25 +37,16 @@ _FIELD_NAMES = {"tag": "Tag", "head": "Head", "comment": "Comment"}
 
 
 class AnnotateInput(BaseModel):
-    date_from: date = Field(description="First day of the payments (the day itself for one day).")
-    date_to: date | None = Field(default=None, description="Last day; omit for one day.")
-    merchants: list[str] = Field(
-        default_factory=list,
-        description="Payee words that narrow the match (title, merchant or counterparty).",
-    )
-    heads: list[str] = Field(default_factory=list, description="Head names that narrow the match.")
-    exclude_ids: list[str] = Field(default_factory=list, description="Rows to leave out.")
+    date_from: date
+    date_to: date | None = Field(default=None, description="Omit for one day.")
+    merchants: list[str] = Field(default_factory=list, description="Payee words to narrow by.")
+    heads: list[str] = Field(default_factory=list, description="Head names to narrow by.")
+    exclude_ids: list[str] = Field(default_factory=list)
     field: Literal["tag", "head", "comment"] = Field(
-        description=(
-            "tag: an occasion ('party'). head: a kind of spending ('Dining'). "
-            "comment: anything else, who or why ('for dad')."
-        )
+        description="tag: an occasion. head: a kind of spending. comment: who or why."
     )
     value: str = Field(min_length=1, max_length=200)
-    time_of_day: str | None = Field(
-        default=None,
-        description="The owner's 'evening' or 'morning', echoed back: payments have no time.",
-    )
+    time_of_day: str | None = Field(default=None, description="The owner's 'evening', echoed.")
 
 
 class AnnotatedRow(BaseModel):
@@ -222,12 +213,10 @@ finance_annotate_transactions_capability = Capability(
     label="Tag payments",
     memory_domain="money",
     description=(
-        "Change several spending rows at once from a description: 'Saturday evening was a "
-        "party at home', 'the Swiggy ones yesterday were for dad', 'make those Dining'. Give "
-        "the date(s) and any payees/Heads, and ONE change: an occasion is a tag, a kind of "
-        "spending is a head, anything else a comment. Payments have no time of day, so "
-        "'evening' only means that date: say so. Reply with the statement, the rows and "
-        "amounts as text. One Undo restores them all."
+        "Change several spending rows at once from a description ('Saturday evening was a "
+        "party', 'the Swiggy ones yesterday were for dad', 'make those Dining'): the dates, "
+        "any payees/Heads, and ONE change. Payments have no time of day: say you matched "
+        "the date. Reply with the statement and the rows. Undoable."
     ),
     input_schema=AnnotateInput,
     output_schema=AnnotateOutput,

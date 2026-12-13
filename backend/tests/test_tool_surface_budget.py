@@ -72,10 +72,13 @@ CORE_BUDGET_CHARS = 20_400
 # #563 landed 2026-12-04: finance.rename_account (`account` + `name`, ~490 chars) renames a card
 # in words ("call ••6148 my Millennia card"); its undo is hidden. Finance measures 8,557 (8 tools).
 # Raised to 8,800 = 8,557 + ~250 headroom (ADR-0042 #12 note).
+# #574 landed 2026-12-14: finance.annotate_transactions (tag, head or comment on many rows from a
+# description; replaces the Money page's bulk selection; its undo is hidden) measures 1,255 chars.
+# Finance measures 9,812 (9 tools). Raised to 10,100 = 9,812 + ~250 headroom (ADR-0042 #12 note).
 DOMAIN_ALLOWANCE_CHARS: dict[str, int] = {
     "tasks": 16_100,  # 14 tools, 15,832 measured
     "planner": 5_200,  # 4 tools, 4,950 measured
-    "finance": 8_800,  # 8 tools, 8,557 measured (after #563); see the arithmetic above
+    "finance": 10_100,  # 9 tools, 9,812 measured (after #574); see the arithmetic above
     "suggestions": 4_300,  # 4 tools, 4,038 measured
     "notes": 4_300,  # 9 tools, 4,012 measured
     "goals": 3_400,  # 4 tools, 3,114 measured
