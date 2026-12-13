@@ -133,7 +133,9 @@ export function AssistantConversation({ onCollapse }: Props) {
   function openViews(views: ViewReference[]) {
     openInPane(views);
     revealPane();
-    if (location.pathname !== "/") navigate("/");
+    // The Pane's Add button adds to the page the owner came from (Health).
+    if (location.pathname !== "/")
+      navigate("/", { state: { paneFrom: location.pathname } });
   }
 
   async function handleSend() {

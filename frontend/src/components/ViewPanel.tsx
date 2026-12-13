@@ -5,10 +5,17 @@ import { isAddableView } from "../lib/surfaces";
 import { Text } from "../ui";
 import type { SurfaceName } from "../types/settings";
 
-/** The page a Pane's one "Add to …" button adds to: Health while the owner is
- * on Health (#576), Home everywhere else (#573). */
+/**
+ * The page a Pane's one "Add to …" button adds to: Health when the owner opened
+ * the Pane from Health (#576), Home everywhere else (#573). The Pane lives at
+ * `/`, so a reference chip opened on another page carries that page along as
+ * router state (`paneFrom`, set in AssistantConversation).
+ */
 function surfaceForPage(): SurfaceName {
-  return window.location.pathname.startsWith("/health") ? "health" : "home";
+  const from = (window.history.state as { usr?: { paneFrom?: unknown } } | null)
+    ?.usr?.paneFrom;
+  const page = typeof from === "string" ? from : window.location.pathname;
+  return page.startsWith("/health") ? "health" : "home";
 }
 
 /**

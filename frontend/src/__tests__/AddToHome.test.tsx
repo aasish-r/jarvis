@@ -95,6 +95,19 @@ describe("Add to Home on a Pane header", () => {
     expect(screen.queryByRole("button", { name: "Add to Home" })).toBeNull();
   });
 
+  it("adds to Health instead when the Pane was opened from Health (#576 AC9)", () => {
+    window.history.replaceState({ usr: { paneFrom: "/health" } }, "", "/");
+    try {
+      renderPanel(weight, []);
+      expect(
+        screen.getByRole("button", { name: "Add to Health" }),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Add to Home" })).toBeNull();
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
+  });
+
   it("puts the view on the next screen with room, toasts, and Undo removes it", async () => {
     renderPanel(weight, []);
 

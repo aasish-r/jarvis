@@ -75,7 +75,9 @@ export function formatValue(value: number, unit: string | null): string {
 export function formatTick(value: number, unit: string | null): string {
   if (unit === "h") return `${trim(value, 1)}h`;
   if (unit === "kcal") return Math.round(value).toLocaleString("en-US");
-  return trim(value, Math.abs(value) < 10 && !Number.isInteger(value) ? 1 : 0);
+  // A half step (81.5) keeps its decimal at any size; rounding it to "82"
+  // printed the same label twice on a narrow weight range.
+  return trim(value, Number.isInteger(value) ? 0 : 1);
 }
 
 /**
