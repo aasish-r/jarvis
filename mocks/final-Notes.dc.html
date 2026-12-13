@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Notes · Look A</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Fraunces:opsz,wght@9..144,400;9..144,500&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#8a5a1f}a:hover{color:#5e3c1b}
+button{font-family:inherit;cursor:pointer}
+button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid #8a5a1f;outline-offset:2px}
+.row:hover,.row:focus-within{background:#efe9dd}
+.row:hover .ctl,.row:focus-within .ctl{opacity:1}
+.nav:hover{color:#1f1c18}
+.mi:hover,.mi:focus-visible{background:#efe9dd}
+</style>
+</helmet>
+<div style="position:relative; max-width: 1440px; min-height: 900px; margin: 0 auto; box-sizing: border-box; display: flex; flex-direction: column; font-family: Inter, system-ui, sans-serif; font-size: 15px; line-height: 1.5; background: #f7f4ee; color: #1f1c18">
+
+  <header style="position:relative; display:flex; flex-wrap:wrap; align-items:center; gap:4px 20px; padding:0 20px; min-height:56px; border-bottom:1px solid #ddd5c6">
+    <nav aria-label="Main" style="display:flex; flex-wrap:wrap; align-items:center; gap:0 4px">
+      <a class="nav" href="#" aria-label="Home" title="Home" style="color:#4a443b; text-decoration:none; padding:15px 10px; display:inline-flex; align-items:center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11l8-7 8 7"/><path d="M6 10v10h12V10"/></svg></a>
+      <a class="nav" href="#" style="color:#4a443b; text-decoration:none; padding:15px 10px">Reflect ▾</a>
+      <a class="nav" href="#" style="color:#4a443b; text-decoration:none; padding:15px 10px">Health</a>
+      <a href="#" aria-current="page" style="color:#1f1c18; text-decoration:none; font-weight:600; padding:15px 10px 12px; border-bottom:3px solid #8a5a1f">Planner ▾</a>
+      <a class="nav" href="#" style="color:#4a443b; text-decoration:none; padding:15px 10px">Money</a>
+    </nav>
+    <span style="flex:1"></span>
+    <!-- Running chip: keep ONLY while a Focus session runs -->
+    <div style="display:flex; align-items:center; gap:4px 10px; padding:4px 4px 4px 14px; border-radius:26px; background:#ece3d2">
+      <span style="width:8px; height:8px; border-radius:50%; background:#c89b63"></span>
+      <span style="font-size:14px; font-weight:500">Focusing <span style="color:#8a5a1f; font-weight:600">42:00</span></span>
+      <button style="min-height:36px; padding:0 14px; border-radius:18px; border:1px solid #8a5a1f; background:transparent; color:#8a5a1f; font-size:14px; font-weight:500">Finish</button>
+    </div>
+    <button aria-label="Notifications" style="width:44px; height:44px; border:none; background:none; color:#4a443b"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 17V11a6 6 0 0112 0v6l1.5 2h-15z"/><path d="M10 21h4"/></svg></button>
+    <div style="position:relative">
+      <button onClick="{{toggleMenu}}" aria-haspopup="menu" aria-expanded="{{menuOpen}}" style="min-height:44px; padding:0 8px; border:none; background:none; color:#1f1c18; font-size:14px">Aasish ▾</button>
+      <sc-if value="{{menuShown}}" hint-placeholder-val="{{false}}">
+      <div role="menu" aria-label="Account" style="position:absolute; right:0; top:46px; z-index:10; min-width:180px; padding:6px; background:#fdfbf7; border:1px solid #cfc6b6; border-radius:8px; box-shadow:0 8px 24px rgba(31,28,24,.14)">
+        <button class="mi" role="menuitem" style="display:block; width:100%; min-height:44px; padding:0 12px; border:none; border-radius:6px; background:none; text-align:left; color:#1f1c18; font-size:14px">Settings</button>
+        <div role="separator" style="height:1px; margin:4px 6px; background:#ddd5c6"></div>
+        <button class="mi" role="menuitem" style="display:block; width:100%; min-height:44px; padding:0 12px; border:none; border-radius:6px; background:none; text-align:left; color:#1f1c18; font-size:14px">Log out</button>
+      </div>
+      </sc-if>
+    </div>
+  </header>
+
+  <div style="display:flex; flex-wrap:wrap; flex:1; min-height:0">
+
+    <sc-if value="{{railOpen}}" hint-placeholder-val="{{true}}">
+    <aside aria-label="Conversation with Jarvis" style="flex:1 1 300px; max-width:340px; box-sizing:border-box; display:flex; flex-direction:column; background:#f1ece2; border-right:1px solid #ddd5c6; padding:12px 20px 16px; min-height:520px">
+      <div style="display:flex; align-items:center; gap:4px; margin-bottom:16px">
+        <span style="font-weight:600; font-size:16px; flex:1">Jarvis</span>
+        <button style="min-height:44px; padding:0 8px; border:none; background:none; color:#8a5a1f; font-size:14px; font-weight:500">New chat</button>
+        <button onClick="{{toggleRail}}" aria-label="Collapse conversation" title="Collapse (Ctrl+.)" style="width:44px; height:44px; margin-right:-12px; border:none; background:none; color:#4a443b"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 6l-6 6 6 6M18 6l-6 6 6 6"/></svg></button>
+      </div>
+      <div style="flex:1">
+        <p style="margin:0 0 6px; font-size:13px; color:#62594d">You · 18:12</p>
+        <p style="margin:0 0 20px; max-width:34ch">Add a note to Kerala trip: houseboat booking link.</p>
+        <p style="margin:0 0 6px; font-size:13px; color:#62594d">Jarvis · 18:12</p>
+        <p style="margin:0; max-width:34ch">Added "Houseboat booking" to Kerala trip. Say undo to remove it.</p>
+      </div>
+      <form style="display:flex; align-items:center; gap:8px; border-top:1px solid #ddd5c6; padding-top:14px">
+        <label for="say" style="position:absolute; left:-9999px">Message Jarvis</label>
+        <input id="say" placeholder="Ask Jarvis…" style="flex:1; min-width:0; min-height:44px; box-sizing:border-box; border:none; border-bottom:1px solid #62594d; background:transparent; font:inherit; color:#1f1c18; padding:0 2px">
+        <button type="button" style="min-height:44px; padding:0 16px; border-radius:8px; border:none; background:#1f1c18; color:#f7f4ee; font-size:14px; font-weight:500">Send</button>
+      </form>
+    </aside>
+    </sc-if>
+    <sc-if value="{{railClosed}}" hint-placeholder-val="{{false}}">
+    <aside aria-label="Conversation with Jarvis, collapsed" style="flex:0 0 56px; width:56px; box-sizing:border-box; display:flex; flex-direction:column; align-items:center; gap:14px; padding-top:14px; background:#f1ece2; border-right:1px solid #ddd5c6; min-height:520px">
+      <span style="position:relative; width:32px; height:32px; border-radius:50%; background:#1f1c18; color:#f7f4ee; display:flex; align-items:center; justify-content:center; font-family:Fraunces,serif; font-size:18px" aria-hidden="true">J<span style="position:absolute; right:-2px; top:-2px; width:10px; height:10px; border-radius:50%; background:#8a5a1f; border:2px solid #f1ece2"></span></span>
+      <span style="position:absolute; left:-9999px">1 unread message from Jarvis</span>
+      <button onClick="{{toggleRail}}" aria-label="Expand conversation" title="Expand (Ctrl+.)" style="width:44px; height:44px; border:none; background:none; color:#4a443b"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l6 6-6 6M13 6l6 6-6 6"/></svg></button>
+    </aside>
+    </sc-if>
+
+    <main style="flex:999 1 560px; position:static; min-width:0; box-sizing:border-box; padding:28px 40px 24px">
+      <div style="display:flex; flex-wrap:wrap; align-items:flex-start; gap:8px 16px">
+  <div style="flex:1 1 300px; min-width:0">
+    <h1 style="margin:0; font-family:Fraunces,serif; font-weight:400; font-size:36px; line-height:1.15; letter-spacing:-0.01em">Notes</h1>
+    <sc-if value="{{notDeleted}}" hint-placeholder-val="{{true}}"><p style="margin:4px 0 0; font-size:13px; color:#62594d">6 notes · 2 favourites</p></sc-if>
+    <sc-if value="{{deleted}}" hint-placeholder-val="{{false}}"><p style="margin:4px 0 0; font-size:13px; color:#62594d">5 notes · 1 favourite</p></sc-if>
+    <sc-if value="{{ringOn}}" hint-placeholder-val="{{false}}"><p style="margin:4px 0 0; font-size:13px; color:#4a443b">Dialog closed: focus returns to the note card it opened from. Press Enter on it to reopen.</p></sc-if>
+  </div>
+  <div style="position:relative">
+    <button onClick="{{toggleNew}}" aria-haspopup="dialog" aria-expanded="{{newOpen}}" style="min-height:44px; padding:0 18px; border-radius:8px; border:none; background:#1f1c18; color:#f7f4ee; font-size:14px; font-weight:500">New note</button>
+    <sc-if value="{{newShown}}" hint-placeholder-val="{{false}}">
+    <form role="dialog" aria-label="New note" style="position:absolute; right:0; top:50px; z-index:5; box-sizing:border-box; width:min(360px, calc(100vw - 48px)); padding:16px; background:#fdfbf7; border:1px solid #cfc6b6; border-radius:8px; box-shadow:0 8px 24px rgba(31,28,24,.14)">
+      <div style="margin-bottom:12px"><label for="nt" style="display:block; font-size:13px; font-weight:600; color:#62594d">Title</label><input id="nt" style="width:100%; box-sizing:border-box; min-height:44px; border:none; border-bottom:1px solid #62594d; background:transparent; font:inherit; color:#1f1c18"></div>
+      <div style="margin-bottom:12px"><label for="nb" style="display:block; font-size:13px; font-weight:600; color:#62594d">Body</label><textarea id="nb" rows="3" style="width:100%; box-sizing:border-box; border:1px solid #62594d; border-radius:4px; background:transparent; font:inherit; color:#1f1c18; padding:8px; resize:vertical"></textarea></div>
+      <div style="margin-bottom:12px"><label for="nl" style="display:block; font-size:13px; font-weight:600; color:#62594d">Link (optional)</label><input id="nl" style="width:100%; box-sizing:border-box; min-height:44px; border:none; border-bottom:1px solid #62594d; background:transparent; font:inherit; color:#1f1c18"></div>
+      <div style="margin-bottom:12px"><label for="nlist" style="display:block; font-size:13px; font-weight:600; color:#62594d">List</label><select id="nlist" style="width:100%; box-sizing:border-box; min-height:44px; border:none; border-bottom:1px solid #62594d; background:transparent; font:inherit; color:#1f1c18"><option>Kerala trip</option><option>Home</option></select></div>
+      <div style="margin-bottom:12px"><label for="ntag" style="display:block; font-size:13px; font-weight:600; color:#62594d">Tags</label><input id="ntag" placeholder="Add a tag, comma or Enter" style="width:100%; box-sizing:border-box; min-height:44px; border:none; border-bottom:1px solid #62594d; background:transparent; font:inherit; color:#1f1c18"></div>
+      <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px"><button type="button" aria-pressed="false" style="min-height:44px; padding:0 12px 0 0; border:none; background:none; color:#8a5a1f; font-size:14px; font-weight:500">Add to favourites</button><span style="flex:1"></span><button type="button" onClick="{{toggleNew}}" style="min-height:44px; padding:0 18px; border-radius:8px; border:1px solid #62594d; background:transparent; color:#1f1c18; font-size:14px">Cancel</button><button type="button" style="min-height:44px; padding:0 18px; border-radius:8px; border:none; background:#1f1c18; color:#f7f4ee; font-size:14px; font-weight:500">Save</button></div>
+    </form>
+    </sc-if>
+  </div>
+</div>
+
+<div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px 24px; margin:20px 0 24px">
+  <button aria-haspopup="menu" aria-label="List: Kerala trip" style="min-height:44px; padding:0 12px; border-radius:8px; border:1px solid #62594d; background:transparent; color:#1f1c18; font-size:14px; font-weight:500">Kerala trip ▾</button>
+  <div style="flex:1 1 240px; max-width:420px"><label for="q" style="position:absolute; left:-9999px">Search notes</label><input id="q" type="search" placeholder="Search notes" style="width:100%; box-sizing:border-box; min-height:44px; border:none; border-bottom:1px solid #62594d; background:transparent; font:inherit; color:#1f1c18"></div>
+  <button aria-pressed="false" style="min-height:44px; padding:0 12px; border:none; background:none; color:#8a5a1f; font-size:14px; font-weight:500">Favourites only</button>
+  <button aria-label="More for Kerala trip" style="width:44px; height:44px; border:none; background:none; color:#4a443b"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>
+</div>
+
+<ul style="list-style:none; margin:0; padding:0; display:grid; grid-template-columns:repeat(auto-fill, minmax(260px, 1fr)); gap:16px 24px"><sc-if value="{{notDeleted}}" hint-placeholder-val="{{true}}"><li style="position:relative"><sc-if value="{{ringOn}}" hint-placeholder-val="{{false}}"><span aria-hidden="true" style="position:absolute; inset:0; z-index:1; border-radius:8px; outline:2px solid #8a5a1f; outline-offset:2px; pointer-events:none"></span></sc-if><button class="row" onClick="{{reopen}}" aria-label="Open note Houseboat booking" style="display:block; width:100%; box-sizing:border-box; padding:12px; border:none; border-radius:8px; background:none; text-align:left; color:#1f1c18; font-size:15px; line-height:1.5; overflow-wrap:anywhere">
+<span style="display:flex; gap:8px; align-items:flex-start; justify-content:space-between"><span style="font-size:16px; font-weight:600">Houseboat booking</span><svg width="16" height="16" viewBox="0 0 24 24" fill="#8a5a1f" stroke="#8a5a1f" stroke-width="1.5" stroke-linejoin="round" role="img" aria-label="Favourite" style="flex:none; margin-top:3px"><path d="M12 3l2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 16.8 6.6 19.7l1.1-6.1L3.2 9.4l6.1-.8z"/></svg></span>
+<span style="display:-webkit-box; -webkit-line-clamp:4; -webkit-box-orient:vertical; overflow:hidden; text-overflow:ellipsis; margin-top:4px; color:#4a443b; overflow-wrap:anywhere">Booked 2 nights on the Alleppey backwaters. Pickup is at noon from the Finishing Point jetty, so we need to leave Kumarakom by ten. Full details and the cancellation terms are at https://www.keralatourism.example/packages/backwaters-houseboat-alleppey-kumarakom-munnar-thekkady-itinerary-7-nights-8-days?utm_source=jarvis&ref=family-trip-december-2026 and the confirmation number is in the email.</span>
+<span style="display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-top:10px"><span style="padding:2px 10px; border-radius:14px; background:#ece3d2; font-size:13px">Kerala</span><span style="padding:2px 10px; border-radius:14px; background:#ece3d2; font-size:13px">Booking</span><span style="font-size:13px; color:#62594d">Today</span></span></button></li></sc-if><li><button class="row" aria-label="Open note Packing list" style="display:block; width:100%; box-sizing:border-box; padding:12px; border:none; border-radius:8px; background:none; text-align:left; color:#1f1c18; font-size:15px; line-height:1.5; overflow-wrap:anywhere">
+<span style="display:flex; gap:8px; align-items:flex-start; justify-content:space-between"><span style="font-size:16px; font-weight:600">Packing list</span></span>
+<span style="display:-webkit-box; -webkit-line-clamp:4; -webkit-box-orient:vertical; overflow:hidden; text-overflow:ellipsis; margin-top:4px; color:#4a443b; overflow-wrap:anywhere">Light cotton shirts, rain jacket, sandals, power bank, sunscreen, mosquito repellent, passport copies, a small first-aid kit, and snacks for the long drive up to Munnar.</span>
+<span style="display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-top:10px"><span style="padding:2px 10px; border-radius:14px; background:#ece3d2; font-size:13px">Kerala</span><span style="padding:2px 10px; border-radius:14px; background:#ece3d2; font-size:13px">Packing</span><span style="font-size:13px; color:#62594d">13 Dec</span></span></button></li><li><button class="row" aria-label="Open note Munnar stay options" style="display:block; width:100%; box-sizing:border-box; padding:12px; border:none; border-radius:8px; background:none; text-align:left; color:#1f1c18; font-size:15px; line-height:1.5; overflow-wrap:anywhere">
+<span style="display:flex; gap:8px; align-items:flex-start; justify-content:space-between"><span style="font-size:16px; font-weight:600">Munnar stay options</span><svg width="16" height="16" viewBox="0 0 24 24" fill="#8a5a1f" stroke="#8a5a1f" stroke-width="1.5" stroke-linejoin="round" role="img" aria-label="Favourite" style="flex:none; margin-top:3px"><path d="M12 3l2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 16.8 6.6 19.7l1.1-6.1L3.2 9.4l6.1-.8z"/></svg></span>
+<span style="display:-webkit-box; -webkit-line-clamp:4; -webkit-box-orient:vertical; overflow:hidden; text-overflow:ellipsis; margin-top:4px; color:#4a443b; overflow-wrap:anywhere">Three places near Top Station. The tea estate cottage is quieter but the road is steep after dark. The hotel in town is easier for the evening and has parking. Ask about breakfast included.</span>
+<span style="display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-top:10px"><span style="padding:2px 10px; border-radius:14px; background:#ece3d2; font-size:13px">Kerala</span><span style="padding:2px 10px; border-radius:14px; background:#ece3d2; font-size:13px">Stay</span><span style="font-size:13px; color:#62594d">11 Dec</span></span></button></li><li><button class="row" aria-label="Open note Who to tell" style="display:block; width:100%; box-sizing:border-box; padding:12px; border:none; border-radius:8px; background:none; text-align:left; color:#1f1c18; font-size:15px; line-height:1.5; overflow-wrap:anywhere">
+<span style="display:flex; gap:8px; align-items:flex-start; justify-content:space-between"><span style="font-size:16px; font-weight:600">Who to tell</span></span>
+<span style="display:-webkit-box; -webkit-line-clamp:4; -webkit-box-orient:vertical; overflow:hidden; text-overflow:ellipsis; margin-top:4px; color:#4a443b; overflow-wrap:anywhere">Tell the maid about the dates, ask the neighbour to water the plants, and let the office know the leave starts on 26 December.</span>
+<span style="display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-top:10px"><span style="padding:2px 10px; border-radius:14px; background:#ece3d2; font-size:13px">Home</span><span style="font-size:13px; color:#62594d">9 Dec</span></span></button></li><li><button class="row" aria-label="Open note Train tickets" style="display:block; width:100%; box-sizing:border-box; padding:12px; border:none; border-radius:8px; background:none; text-align:left; color:#1f1c18; font-size:15px; line-height:1.5; overflow-wrap:anywhere">
+<span style="display:flex; gap:8px; align-items:flex-start; justify-content:space-between"><span style="font-size:16px; font-weight:600">Train tickets</span></span>
+<span style="display:-webkit-box; -webkit-line-clamp:4; -webkit-box-orient:vertical; overflow:hidden; text-overflow:ellipsis; margin-top:4px; color:#4a443b; overflow-wrap:anywhere">Check Kochuveli to Alleppey timings. Tatkal opens at ten the day before, so set a reminder. Keep the PNR in this note once booked.</span>
+<span style="display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-top:10px"><span style="padding:2px 10px; border-radius:14px; background:#ece3d2; font-size:13px">Kerala</span><span style="padding:2px 10px; border-radius:14px; background:#ece3d2; font-size:13px">Travel</span><span style="font-size:13px; color:#62594d">8 Dec</span></span></button></li><li><button class="row" aria-label="Open note Budget idea" style="display:block; width:100%; box-sizing:border-box; padding:12px; border:none; border-radius:8px; background:none; text-align:left; color:#1f1c18; font-size:15px; line-height:1.5; overflow-wrap:anywhere">
+<span style="display:flex; gap:8px; align-items:flex-start; justify-content:space-between"><span style="font-size:16px; font-weight:600">Budget idea</span></span>
+<span style="display:-webkit-box; -webkit-line-clamp:4; -webkit-box-orient:vertical; overflow:hidden; text-overflow:ellipsis; margin-top:4px; color:#4a443b; overflow-wrap:anywhere">Roughly 60,000 for the whole trip with two nights on the houseboat. Compare with going in February when prices drop and the weather is milder.</span>
+<span style="display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-top:10px"><span style="padding:2px 10px; border-radius:14px; background:#ece3d2; font-size:13px">Money</span><span style="font-size:13px; color:#62594d">6 Dec</span></span></button></li></ul>
+
+<sc-if value="{{draftToast}}" hint-placeholder-val="{{false}}">
+<div role="status" style="position:absolute; left:24px; bottom:24px; z-index:30; display:inline-flex; align-items:center; gap:8px; padding:0 8px 0 16px; min-height:48px; background:#1f1c18; color:#f7f4ee; border-radius:8px; box-shadow:0 8px 24px rgba(31,28,24,.14); font-size:14px">Draft kept<button onClick="{{discard}}" style="min-height:44px; padding:0 12px; border:none; background:none; color:#e5d6bc; font-size:14px; font-weight:600">Discard</button></div>
+</sc-if>
+
+<sc-if value="{{deleted}}" hint-placeholder-val="{{false}}">
+<div role="status" style="position:absolute; left:24px; bottom:24px; z-index:30; display:inline-flex; align-items:center; gap:8px; padding:0 8px 0 16px; min-height:48px; background:#1f1c18; color:#f7f4ee; border-radius:8px; box-shadow:0 8px 24px rgba(31,28,24,.14); font-size:14px">Deleted Houseboat booking<button onClick="{{undoDelete}}" style="min-height:44px; padding:0 12px; border:none; background:none; color:#e5d6bc; font-size:14px; font-weight:600">Undo</button></div>
+</sc-if>
+
+<sc-if value="{{dlgShown}}" hint-placeholder-val="{{true}}">
+<div style="position:absolute; inset:0; z-index:20; background:rgba(31,28,24,.42); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px; padding:32px 16px; box-sizing:border-box">
+ <div role="group" aria-label="Board state: dialog mode" style="flex:none; display:inline-flex; align-items:center; gap:12px; padding:6px 6px 6px 16px; background:#fdfbf7; border:1px solid #cfc6b6; border-radius:8px; font-size:13px; color:#4a443b">Dialog state
+  <span style="display:inline-flex; border:1px solid #62594d; border-radius:8px; overflow:hidden">
+   <sc-if value="{{viewing}}" hint-placeholder-val="{{true}}"><button onClick="{{showView}}" aria-pressed="true" style="min-height:44px; padding:0 20px; border:none; background:#1f1c18; color:#f7f4ee; font-size:14px; font-weight:500">View</button><button onClick="{{startEdit}}" aria-pressed="false" style="min-height:44px; padding:0 20px; border:none; border-left:1px solid #62594d; background:transparent; color:#1f1c18; font-size:14px">Edit</button></sc-if>
+   <sc-if value="{{editing}}" hint-placeholder-val="{{false}}"><button onClick="{{showView}}" aria-pressed="false" style="min-height:44px; padding:0 20px; border:none; background:transparent; color:#1f1c18; font-size:14px">View</button><button onClick="{{startEdit}}" aria-pressed="true" style="min-height:44px; padding:0 20px; border:none; border-left:1px solid #62594d; background:#1f1c18; color:#f7f4ee; font-size:14px; font-weight:500">Edit</button></sc-if>
+  </span></div>
+ <div role="dialog" aria-modal="true" aria-labelledby="dt" onKeyDown="{{key}}" style="display:flex; flex-direction:column; flex:0 1 auto; min-height:0; width:100%; max-width:680px; font-family:Inter,system-ui,sans-serif; background:#fdfbf7; border:1px solid #cfc6b6; border-radius:8px; box-shadow:0 8px 24px rgba(31,28,24,.14)">
+  <div style="flex:none; display:flex; align-items:flex-start; gap:8px; padding:16px 8px 12px 24px; border-bottom:1px solid #ddd5c6">
+    <div style="flex:1; min-width:0"><h2 id="dt" style="margin:0; font-size:20px; font-weight:600; line-height:1.3; overflow-wrap:anywhere">Houseboat booking</h2><p style="margin:2px 0 0; font-size:13px; color:#62594d">Kerala trip · added 13 Dec 2026</p></div>
+    <button aria-label="Close note" onClick="{{closeDlg}}" style="flex:none; width:44px; height:44px; border:none; background:none; color:#4a443b"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>
+  <div tabindex="0" aria-label="Note body" style="flex:1 1 auto; min-height:0; overflow-y:auto; padding:16px 24px; overflow-wrap:anywhere">
+   <sc-if value="{{viewing}}" hint-placeholder-val="{{true}}">
+    <div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:12px"><span style="padding:4px 12px; border-radius:14px; background:#ece3d2; font-size:13px">Kerala</span><span style="padding:4px 12px; border-radius:14px; background:#ece3d2; font-size:13px">Booking</span></div>
+    <p style="margin:0 0 12px">Booked 2 nights on the Alleppey backwaters. Pickup is at noon from the Finishing Point jetty, so we need to leave Kumarakom by ten.</p>
+    <p style="margin:0 0 12px"><a href="#">https://www.keralatourism.example/packages/backwaters-houseboat-alleppey-kumarakom-munnar-thekkady-itinerary-7-nights-8-days?utm_source=jarvis&ref=family-trip-december-2026</a></p>
+    <p style="margin:0 0 12px">The confirmation number is in the email from the operator. Cancellation is free until 20 December; after that the first night is charged. Ask whether the cook can make a vegetarian dinner and whether the boat has a charging point on the deck.</p>
+    <p style="margin:0 0 12px">Plan for the two days. Day one: check in at noon, cruise through the narrow canals, lunch on board, stop at a village for a walk, dinner on the deck and an early night. Day two: breakfast at seven, cruise back by ten, check out, and drive to Munnar by evening.</p>
+    <p style="margin:0 0 12px">Things to carry: cash for the village stop, motion sickness tablets, a light blanket for the night, and a torch. Mobile signal is weak in the canals, so download the offline map first.</p>
+    <p style="margin:0">Questions for the operator: can we extend the pickup to one o'clock, is drinking water included, and what is the plan if it rains heavily on the second morning?</p>
+   </sc-if>
+   <sc-if value="{{editing}}" hint-placeholder-val="{{false}}">
+    <div style="margin-bottom:12px"><label for="et" style="display:block; font-size:13px; font-weight:600; color:#62594d">Title</label><input id="et" value="Houseboat booking" style="width:100%; box-sizing:border-box; min-height:44px; border:none; border-bottom:1px solid #62594d; background:transparent; font:inherit; color:#1f1c18"></div>
+    <div style="margin-bottom:12px"><label for="eb" style="display:block; font-size:13px; font-weight:600; color:#62594d">Body</label><textarea id="eb" rows="7" style="width:100%; box-sizing:border-box; border:1px solid #62594d; border-radius:4px; background:transparent; font:inherit; color:#1f1c18; padding:8px">Booked 2 nights on the Alleppey backwaters. Pickup is at noon from the Finishing Point jetty. Edited: also ask about the vegetarian dinner.</textarea></div>
+    <div><label for="etag" style="display:block; font-size:13px; font-weight:600; color:#62594d">Tags</label>
+     <div style="display:flex; flex-wrap:wrap; gap:6px; margin:4px 0"><span style="padding:4px 12px; border-radius:14px; background:#ece3d2; font-size:13px">Kerala</span><span style="padding:4px 12px; border-radius:14px; background:#ece3d2; font-size:13px">Booking</span></div>
+     <input id="etag" aria-invalid="true" aria-describedby="etag-err" value="this-tag-is-far-too-long-because-it-keeps-going-past-fifty-characters" style="width:100%; box-sizing:border-box; min-height:44px; border:none; border-bottom:2px solid #8a5a1f; background:transparent; font:inherit; color:#1f1c18">
+     <p id="etag-err" style="margin:4px 0 0; font-size:13px; font-weight:600; color:#8a5a1f">Tags can be up to 50 characters</p></div>
+    <p style="margin:12px 0 0; font-size:13px; color:#62594d">The editor fills the dialog width and has no buttons of its own: the one footer below holds Cancel and Save. Press Escape to close. Your changes are kept as a draft.</p>
+   </sc-if>
+  </div>
+  <div style="flex:none; display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; padding:8px 8px 8px 24px; border-top:1px solid #ddd5c6">
+   <sc-if value="{{viewing}}" hint-placeholder-val="{{true}}">
+    <button onClick="{{startEdit}}" style="min-height:44px; padding:0 18px; border-radius:8px; border:none; background:#1f1c18; color:#f7f4ee; font-size:14px; font-weight:500">Edit</button>
+    <button aria-pressed="true" style="min-height:44px; padding:0 12px; border:none; background:none; color:#8a5a1f; font-size:14px; font-weight:500">Remove from favourites</button>
+    <span style="flex:1"></span>
+    <button onClick="{{doDelete}}" style="min-height:44px; padding:0 12px; border:none; background:none; color:#a8452c; font-size:14px; font-weight:500">Delete</button>
+   </sc-if>
+   <sc-if value="{{editing}}" hint-placeholder-val="{{false}}">
+    <span style="flex:1"></span>
+    <button onClick="{{cancelEdit}}" style="min-height:44px; padding:0 18px; border-radius:8px; border:1px solid #62594d; background:transparent; color:#1f1c18; font-size:14px">Cancel</button>
+    <button onClick="{{cancelEdit}}" style="min-height:44px; padding:0 18px; border-radius:8px; border:none; background:#1f1c18; color:#f7f4ee; font-size:14px; font-weight:500">Save</button>
+   </sc-if>
+  </div>
+ </div>
+</div>
+</sc-if>
+    </main>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const menuOpen = !!this.state.menu;
+    const railOpen = this.state.rail !== 'closed';
+    return {
+      menuShown: menuOpen,
+      menuOpen: menuOpen ? 'true' : 'false',
+      railOpen: railOpen,
+      railClosed: !railOpen,
+      toggleMenu: () => this.setState({menu: !this.state.menu}),
+      newOpen: this.state.newOpen ? 'true' : 'false',
+      newShown: !!this.state.newOpen,
+      toggleNew: () => this.setState({newOpen: !this.state.newOpen}),
+      dlgShown: this.state.dlg !== 'closed',
+      viewing: this.state.mode !== 'edit',
+      editing: this.state.mode === 'edit',
+      draftToast: !!this.state.draft,
+      startEdit: () => this.setState({mode: 'edit', draft: false}),
+      cancelEdit: () => this.setState({mode: 'view'}),
+      closeDlg: () => this.setState({dlg: 'closed', mode: 'view'}),
+      showView: () => this.setState({mode: 'view'}),
+      reopen: () => this.setState({dlg: 'open', mode: 'view'}),
+      doDelete: () => this.setState({dlg: 'closed', mode: 'view', deleted: true, draft: false}),
+      undoDelete: () => this.setState({deleted: false, dlg: 'open'}),
+      deleted: !!this.state.deleted,
+      notDeleted: !this.state.deleted,
+      ringOn: this.state.dlg === 'closed' && !this.state.deleted,
+      discard: () => this.setState({draft: false}),
+      key: (e) => {
+        if (e.key !== 'Escape') return;
+        if (this.state.mode === 'edit') this.setState({mode: 'view', draft: true});
+        else this.setState({dlg: 'closed'});
+      },
+      toggleRail: () => this.setState({rail: railOpen ? 'closed' : 'open'})
+    };
+  }
+}
+</script>
+</body>
+</html>

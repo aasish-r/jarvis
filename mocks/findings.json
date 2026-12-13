@@ -1,0 +1,721 @@
+{
+ "code": [
+  [
+   "Web \u00b7 shell & conversation",
+   "Design",
+   "Every streamed token re-renders the whole shell: one unmemoized context value carries streamingText and the stable state together",
+   "frontend/src/hooks/useConversation.ts:253-270 (return object); frontend/src/components/ConversationSpine.tsx:49-63",
+   "Split the context into a stable slice (panelSet, idleViews, send, clear, the start* seeders, the actions) and a transcript slice (conversation, streamingText, thinking, error, pendingUser). Wrap both values in useMemo, and wrap the wrapped invokeAction in useCallback. Do this before the Android and mobile Conversation work reuses the hook.",
+   "confirmed",
+   true
+  ],
+  [
+   "Web \u00b7 shell & conversation",
+   "Bug",
+   "Failed send loses the user's message, and a throw in the finally block leaves the Conversation stuck streaming",
+   "frontend/src/components/AssistantConversation.tsx:100-105; frontend/src/hooks/useConversation.ts:158-170",
+   "Make send return success or failure so handleSend restores the draft on error. Reset the local streaming state first, or put the awaits in their own try/catch so the cleanup always runs.",
+   "confirmed",
+   true
+  ],
+  [
+   "Web \u00b7 shell & conversation",
+   "Bug",
+   "Enter sends while an IME composition is active, and the transcript smooth-scrolls on every token",
+   "frontend/src/components/AssistantConversation.tsx:50-52 and 156-162",
+   "Skip the send when isComposing is true. Scroll with behavior \"auto\" while streaming, and only auto-scroll when the user is already near the bottom.",
+   "confirmed",
+   true
+  ],
+  [
+   "Web \u00b7 shell & conversation",
+   "Duplicate",
+   "The rail collapse state machine is duplicated across three states, a `mobileConversationOpen` flag that the desktop branch also writes, and per-route sets",
+   "frontend/src/components/AppShell.tsx:36-120 and 150-185",
+   "Collapse it to one `railOpen` state keyed by `isMobileLayout` and route (or a single Map<routeKey, boolean>). Drop the mobile-only setter from the desktop PaneReveal, drop `boardVisible`, and give the new in-rail collapse button a single owner.",
+   "plausible",
+   true
+  ],
+  [
+   "Web \u00b7 shell & conversation",
+   "Duplicate",
+   "The settings link and the logout button are each built twice in TopNav, and the mobile menu has no user-menu parity",
+   "frontend/src/components/TopNav.tsx:96-186 and 188-226",
+   "Make one account menu (name, Settings, Log out), used by both layouts. Drive both the desktop and the mobile nav from the same VERBS. Give Money `items: []` like Health.",
+   "plausible",
+   true
+  ],
+  [
+   "Web \u00b7 shell & conversation",
+   "Unused",
+   "liveConfirmations is state that nothing reads",
+   "frontend/src/hooks/useConversation.ts:58-60, 105, 125-128, 253",
+   "Delete the state, its two setters and the returned field.",
+   "confirmed",
+   false
+  ],
+  [
+   "Web \u00b7 shell & conversation",
+   "Unused",
+   "startSessionResolution, seedSessionResolution and the pane-only `form` registry machinery have no production callers",
+   "frontend/src/hooks/useConversation.ts:195-206; frontend/src/api/conversation.ts:80; frontend/src/viewComponents/registry.ts:50-109; frontend/src/viewComponents/index.ts (21 `form:` fields)",
+   "Delete the unused registry exports. Drop `form` and `title` from ViewComponentDef, or make the Panel Set actually enforce `form` (that is only worth doing if the phone gets a mobile subset of View Components). Remove startSessionResolution and seedSessionResolution after confirming that no backend trigger needs them.",
+   "confirmed",
+   false
+  ],
+  [
+   "Web \u00b7 shell & conversation",
+   "Duplicate",
+   "Three identical seed-and-surface callbacks, and BoardCoachContext is a one-field wrapper around `send`",
+   "frontend/src/hooks/useConversation.ts:195-238; frontend/src/components/BoardCoachContext.tsx:1-60; frontend/src/components/ConversationSpine.tsx:43-61",
+   "Add one `seedAndSurface(seedFn)` helper. Delete BoardCoachContext and have the board call `useConversationSpine().send`.",
+   "plausible",
+   false
+  ],
+  [
+   "Web \u00b7 shell & conversation",
+   "Design",
+   "BellCard.tsx is a grab-bag: it holds the detail renderers that the suggestion-review View Component imports, and `components` and `viewComponents` import each other",
+   "frontend/src/components/BellCard.tsx:1-359; frontend/src/viewComponents/SuggestionReviewView.tsx:5; frontend/src/components/ConversationSpine.tsx:4",
+   "Move the details and provenance code to something like `viewComponents/suggestionDetails.tsx` (or `components/suggestion/`). Keep BellCard as just the list row. Also fold the private `formatTimeAgo` into lib/dates.ts if another caller needs it.",
+   "plausible",
+   true
+  ],
+  [
+   "Web \u00b7 shell & conversation",
+   "Bug",
+   "The bell dropdown steals focus every time the suggestion list refetches",
+   "frontend/src/components/BellDropdown.tsx:100-106",
+   "Focus the first item only on the open transition (`[open]`), not on data changes. Simplify the toggle to `setOpen(o => !o)`.",
+   "confirmed",
+   false
+  ],
+  [
+   "Web \u00b7 shell & conversation",
+   "Design",
+   "AssistantConversation owns data fetching and View Reference construction for the memory door, and duplicates the Undo button",
+   "frontend/src/components/AssistantConversation.tsx:60-90 and 190-245",
+   "Extract an `useOpenMemoryInPane` hook, or ideally let the server emit a `memory.list` view reference so the Conversation just calls `openInPane`. Fold the two Undo buttons into one. Take the Health placeholder and prompts as props from the shell. Hide the Heading when it is inside the Drawer.",
+   "plausible",
+   true
+  ],
+  [
+   "Web \u00b7 shell & conversation",
+   "Duplicate",
+   "Panel Set and ViewPanel both decide what \"fill\" means, and ViewPanel repeats the host call in both branches",
+   "frontend/src/components/PanelSet.tsx:19-47; frontend/src/components/ViewPanel.tsx:15-56",
+   "Let ViewPanel read `fill` from the registry itself and drop the prop. Move the section padding to a token or a responsive class, so the phone gets tighter gutters.",
+   "plausible",
+   true
+  ],
+  [
+   "Web \u00b7 shell & conversation",
+   "Unused",
+   "Dead lib module and a deprecated-looking shell prop surface",
+   "frontend/src/lib/jarvisNotices.ts; frontend/src/components/ConversationSpine.tsx; frontend/src/viewComponents/ViewComponentHost.tsx:12-50",
+   "Delete lib/jarvisNotices.ts and its test (confirm no backend or Android twin depends on it). Derive ViewComponentHostProps from ViewComponentAffordances, with `Item` generic via one Pick or Omit, or pass affordances as a single `affordances` object.",
+   "confirmed",
+   false
+  ],
+  [
+   "Web \u00b7 pages",
+   "Unused",
+   "Twelve components that no route or other component renders (about 1,450 lines)",
+   "frontend/src/components/BacklogPanel.tsx, DeficitChart.tsx, DietChart.tsx, DowChipPicker.tsx, InlineEdit.tsx, ReasonSheet.tsx, ShowingUpCard.tsx, TasksViewTabs.tsx, UrgencySection.tsx, ViewReferenceChip.tsx, WeightChart.tsx, WorkoutHeatmap.tsx",
+   "Delete the 12 components and the 6 tests that exist only for them. Re-run `tsc` and the tests to confirm nothing breaks.",
+   "confirmed",
+   false
+  ],
+  [
+   "Web \u00b7 pages",
+   "Bug",
+   "Dates built from toISOString() are UTC, so 'today' is yesterday for part of the owner's morning",
+   "frontend/src/components/VisitBriefBuilder.tsx:21; frontend/src/hooks/useSlotForm.ts:46",
+   "Replace both with todayLocalIso() from lib/dates. Consider a lint rule banning `toISOString().slice`.",
+   "confirmed",
+   false
+  ],
+  [
+   "Web \u00b7 pages",
+   "Duplicate",
+   "Local-date helpers are copy-pasted instead of using lib/dates.ts",
+   "frontend/src/ui/DateRangePicker.tsx:70-90 (parseIso, formatIso, addDaysIso, todayIso); frontend/src/lib/money.ts:80-90 (localIso, formatShortDate, MONTHS); frontend/src/components/focus/format.ts (dayMonth, MONTHS, weekdayIndex); lib/dates.ts",
+   "Add one `formatDay(iso, style)` to lib/dates.ts, with a short style 'D Mon' and a long style. Make the page-local helpers call it, and make DateRangePicker, money.ts and focus/format.ts import from lib/dates. Pick one locale convention.",
+   "confirmed",
+   true
+  ],
+  [
+   "Web \u00b7 pages",
+   "Duplicate",
+   "Two near-identical Note renderers (NotesView with NoteDetailModal, and NoteListView)",
+   "frontend/src/components/NotesView.tsx (225 lines); frontend/src/components/NoteDetailModal.tsx; frontend/src/viewComponents/NoteListView.tsx (82 lines); frontend/src/pages/Notes.tsx",
+   "Make NoteListView a thin wrapper over NotesView, or extract a shared NoteRow. Share the date helper.",
+   "plausible",
+   true
+  ],
+  [
+   "Web \u00b7 pages",
+   "Design",
+   "WhiteboardView.tsx is a 1,773-line god file, and WhiteboardCard.tsx is 503 lines",
+   "frontend/src/viewComponents/WhiteboardView.tsx; frontend/src/viewComponents/WhiteboardCard.tsx",
+   "Split into WhiteboardHeader, WhiteboardColumns, useBoardDnd (collision and drag handlers) and the Board card renderers. Move the date and time helpers to lib/dates. Do this as part of the Today revamp, not before it.",
+   "confirmed",
+   true
+  ],
+  [
+   "Web \u00b7 pages",
+   "Duplicate",
+   "Task cards are rendered in four separate ways",
+   "frontend/src/components/TaskCard.tsx; frontend/src/components/BoardCard.tsx; frontend/src/viewComponents/TaskSummaryList.tsx; frontend/src/viewComponents/WhiteboardCard.tsx",
+   "Define one TaskRow primitive in ui/ with density and drag-handle slots, and have all four compose it. Do it as part of the revamp.",
+   "plausible",
+   true
+  ],
+  [
+   "Web \u00b7 pages",
+   "Duplicate",
+   "Two modals for one Task detail",
+   "frontend/src/components/BoardTaskDetailModal.tsx (70 lines); frontend/src/components/TaskDetailModal.tsx (512 lines); frontend/src/hooks/useTaskDetailModal.ts",
+   "Make onUpdate optional in TaskDetailModal, and have it accept a taskId and fetch. Then delete BoardTaskDetailModal.",
+   "confirmed",
+   false
+  ],
+  [
+   "Web \u00b7 pages",
+   "Design",
+   "Native window.confirm, while the rest of the app uses the design-system confirm()",
+   "frontend/src/pages/HealthVisitBrief.tsx:76-77; compare components/TaskDetailModal.tsx:81",
+   "Replace it with the shared confirm(). Better still, keep the pre-regenerate text so it can be restored, and drop the prompt.",
+   "confirmed",
+   false
+  ],
+  [
+   "Web \u00b7 pages",
+   "Design",
+   "Raw <button> and <a> are scattered through feature components instead of ui/Button",
+   "frontend/src/components/JournalCalendar.tsx (3 raw buttons); NotesView.tsx (2); NoteEditor.tsx (2); GoalCard.tsx (2); GoalLinkPicker.tsx (2); TaskCard.tsx (2); viewComponents/ConfirmationCard.tsx (2); pages/Planner.tsx (5); pages/Tasks.tsx (3); pages/Notes.tsx (2); pages/HealthVisitBrief.tsx (2); GoalListView.tsx (2)",
+   "Migrate to ui/Button, ui/IconButton and ui/Input as each page is redrawn, and add an ESLint no-restricted-syntax rule for raw <button> outside ui/.",
+   "plausible",
+   true
+  ],
+  [
+   "Web \u00b7 pages",
+   "Design",
+   "The Today route is a stub that renders null",
+   "frontend/src/pages/Today.tsx:1-3; frontend/src/App.tsx:26,173",
+   "Render the route with a plain `element={null}` or `<Navigate>`, or have AppShell own '/' explicitly. Delete Today.tsx and its lazy import.",
+   "confirmed",
+   true
+  ],
+  [
+   "Web \u00b7 pages",
+   "Duplicate",
+   "Two near-identical Goal and Task page filter and list surfaces versus their Pane View Components",
+   "frontend/src/components/GoalCard.tsx; frontend/src/viewComponents/GoalListView.tsx:153 (formatMarkLabel); frontend/src/components/GoalWorkspaceList.tsx; frontend/src/pages/Goals.tsx (339 lines)",
+   "Extract one GoalRow shared by the page, the Workspace and the Pane, using the lib/dates helpers.",
+   "plausible",
+   true
+  ],
+  [
+   "Backend \u00b7 tasks, journal, planner, coaching",
+   "Unused",
+   "The whole backend Widgets package and its /api/widgets routes have no client",
+   "backend/app/widgets/ (11 modules, 499 lines); backend/app/main.py:51,101; backend/app/domains/settings/models.py:19; backend/app/domains/settings/schemas.py:53,65; backend/app/ai/capabilities/settings.py:29,92,106,143",
+   "Delete app/widgets/ and the router mount. Drop the enabled_widgets column, schema fields and capability field. Keep the aggregations that goals/aggregation.py already owns. If any widget is wanted as a View Component later, re-add it as one. Delete test_widgets.py.",
+   "confirmed",
+   true
+  ],
+  [
+   "Backend \u00b7 tasks, journal, planner, coaching",
+   "Unused",
+   "Dead chain: backlog, insights and plan-week hooks, API functions, endpoints and LLM planner",
+   "frontend/src/hooks/useBacklog.ts, useInsights.ts, usePlanWeek.ts; frontend/src/api/tasks.ts (listBacklog, getInsights, planWeek); backend/app/domains/tasks/router.py:164-173,217-223,304-345; backend/app/ai/insights.py; backend/app/ai/week_planner.py",
+   "Delete the three hooks, their api functions, the three routes, ai/insights.py, ai/week_planner.py and their tests. Keep service.list_backlog, which the tasks.list capability still uses at capabilities/tasks.py:134.",
+   "confirmed",
+   false
+  ],
+  [
+   "Backend \u00b7 tasks, journal, planner, coaching",
+   "Bug",
+   "Open tasks scheduled more than 7 days out are on no board zone, so they vanish from the whiteboard",
+   "backend/app/domains/tasks/whiteboard.py:210-220; backend/app/domains/tasks/board.py:49-65 (zone_of docstring)",
+   "Put far-future scheduled cards into THIS WEEK, or into a quiet 'Later' band. Cheapest: treat scheduled_date > today+7 as SOMEDAY with a date badge. Make zone_of and the read share one bucketing function so write and read cannot drift.",
+   "confirmed",
+   true
+  ],
+  [
+   "Backend \u00b7 tasks, journal, planner, coaching",
+   "Design",
+   "'Open' is defined four ways and they disagree; status=open includes skipped tasks",
+   "backend/app/domains/tasks/service.py:166-167; whiteboard.py:51 (CLOSED_STATUSES); coaching/task_stale.py:40 (_OPEN_EXCLUDED_STATUSES); service.py:78 (OCCURRENCE_RESOLVED_STATUSES); ai/capabilities/tasks.py:1086",
+   "Define one OPEN_STATUSES / is_open in tasks/service.py. Use it in _apply_task_filter, the whiteboard, board.py and task_stale. Change the filter to status NOT IN the resolved set.",
+   "confirmed",
+   false
+  ],
+  [
+   "Backend \u00b7 tasks, journal, planner, coaching",
+   "Unused",
+   "Journal receipts: history-only feature still wired in: model, 306-line module, endpoint, per-GET query and response field",
+   "backend/app/domains/journal/receipts.py; router.py:139-176 (POST /receipts/{id}/undo) and 220-227; models.py ExtractionReceipt; schemas ReceiptUndo*/AutoAddedReceipt; frontend/src/api/journal.ts:45 (undoReceipt); frontend/src/types/journal.ts:13,26",
+   "Remove the route, the auto_added field, receipts.py and the frontend fn and type. Keep the ExtractionReceipt table through one migration decision (drop it once old rows are not needed). Delete test_journal_receipts.py with it.",
+   "confirmed",
+   false
+  ],
+  [
+   "Backend \u00b7 tasks, journal, planner, coaching",
+   "Duplicate",
+   "Two undo-id/ref derivations for journal notes with different rules",
+   "backend/app/ai/journal_reader.py:372-389 (_ref_from_output, task_id or the first *_id key, _LINK_IDS); backend/app/domains/journal/notes.py:150-157 (_ref_from_output over a _REF_TYPES map, output['id'] or <type>_id)",
+   "Keep the reader's version, move it to one shared helper (for example journal/notes.py), and have both call it. Delete _REF_TYPES.",
+   "confirmed",
+   false
+  ],
+  [
+   "Backend \u00b7 tasks, journal, planner, coaching",
+   "Duplicate",
+   "Three overlapping ways to complete and give feedback on a focus slot (mark done vs complete; session vs slot vs device feedback)",
+   "backend/app/domains/planner/router.py:224-246 (POST /slots/{id}/complete) vs 559-573 (POST /sessions/{id}/done); 346-370 (/slots/{id}/feedback) vs 525-550 (/device/slots/{id}/feedback) vs 576-610 (/sessions/{id}/feedback); planner/service.py:1390-1398 (mark_session_done) vs 1414-1454 (complete_slot); frontend/src/api/sessionFeedback.ts",
+   "Delete /sessions/{id}/done and mark_session_done. Have SessionFeedbackForm call completeSlot. Return 409 everywhere. Fold the three feedback entry points into the slots/feedback pair, keeping the device route only as a thin alias for the Android client until it is rebuilt.",
+   "plausible",
+   true
+  ],
+  [
+   "Backend \u00b7 tasks, journal, planner, coaching",
+   "Unused",
+   "Unused or write-only endpoints and functions in the scoped domains",
+   "backend/app/domains/journal/router.py:179-206 (GET /recent, GET /dates) with frontend/src/api/journal.ts listRecent and hooks/useEntryDates.ts; backend/app/domains/tasks/router.py:226-250 (GET /completed) with frontend listCompletedTasks and listCompletedTasksByDate; domains/tasks/events_service.py:43 get_deferral_stats; domains/journal/service.py:543 rebuild_extraction",
+   "Delete the two journal routes, /tasks/completed with service.list_completed_tasks_in_range and list_completed_tasks_for_day if nothing else needs them, get_deferral_stats, rebuild_extraction and the matching frontend functions and hooks.",
+   "confirmed",
+   false
+  ],
+  [
+   "Backend \u00b7 tasks, journal, planner, coaching",
+   "Duplicate",
+   "Two reorder systems and four zone-moving capabilities for one 'move this card' gesture",
+   "backend/app/ai/capabilities/tasks.py:677-720 (tasks.reorder) and 534-567 (tasks.reschedule), 643-675 (tasks.defer); backend/app/ai/capabilities/task_board.py (tasks.board_update place); Task.sort_rank vs Task.board_rank; domains/tasks/service.py reorder_task and _rebalance_band; domains/tasks/board.py _rebalance_zone",
+   "Once the Tasks page is revamped onto the whiteboard, drop tasks.reorder and sort_rank (keep priority) and route all 'move' gestures through tasks.board_update. Extract one rank-midpoint helper in the meantime.",
+   "plausible",
+   true
+  ],
+  [
+   "Backend \u00b7 tasks, journal, planner, coaching",
+   "Design",
+   "coaching/board.py imports six underscore-private functions from coaching/service.py",
+   "backend/app/domains/coaching/board.py:34-44 (_collect_candidates, _is_eligible, _load_states, _resolve_now, _sort_key, _state_key); backend/app/domains/coaching/service.py",
+   "Make a public select_signal(ctx, reads, *, destination) in coaching/service.py (or a signals_select.py), and have the opener and the board call it. Rename the helpers without the underscore if they must stay shared.",
+   "confirmed",
+   false
+  ],
+  [
+   "Backend \u00b7 tasks, journal, planner, coaching",
+   "Bug",
+   "Board-rank model answer is parsed without stripping markdown fences, so a fenced reply silently falls back",
+   "backend/app/domains/coaching/board_rank.py:98-103,121-129,160-165; backend/app/ai/llm.py:113 (_strip_json_fences)",
+   "Use the structured-output path (or llm._strip_json_fences, made public) for the parse. Log the failure with logger.warning(..., exc_info=True). Also fold board_rank._parked_days into whiteboard.parked_days (duplicate), and drop the constant 'carried': False fact.",
+   "plausible",
+   false
+  ],
+  [
+   "Backend \u00b7 tasks, journal, planner, coaching",
+   "Bug",
+   "Free-text task filter treats % and _ as wildcards while journal search escapes them",
+   "backend/app/domains/tasks/service.py:200-202; backend/app/domains/journal/service.py:244 (autoescape=True)",
+   "Use Task.title.icontains(filters.query, autoescape=True) (and the same for description).",
+   "confirmed",
+   false
+  ],
+  [
+   "Backend \u00b7 tasks, journal, planner, coaching",
+   "Bug",
+   "Logging a quota completion bypasses the status-transition rule and the total-count cap",
+   "backend/app/domains/tasks/service.py:640-718 (log_quota_completion)",
+   "Route both existing-row branches through apply_status_transition(task, 'done'). Compute the cap from sum(coalesce(quota_count,1)) and enforce it before every increment. Clear auto_skipped_at in the revive branch.",
+   "confirmed",
+   false
+  ],
+  [
+   "Backend \u00b7 tasks, journal, planner, coaching",
+   "Bug",
+   "journal read filters target lines by rebuilding a set for every line",
+   "backend/app/ai/journal_reader.py:854-856 (read_entry); journal_reader.py:340-348 (_target_lines uses 'stripped not in lines' on a list)",
+   "Compute owner = owner_lines_set(entry.content) once before the comprehension. Use a dict.fromkeys or an order-preserving seen set in _target_lines.",
+   "confirmed",
+   false
+  ],
+  [
+   "Backend \u00b7 tasks, journal, planner, coaching",
+   "Design",
+   "planner.finish_focus re-implements get_running_focus with a query that ignores block_type",
+   "backend/app/ai/capabilities/planner.py:817-823; backend/app/domains/planner/service.py:841-845",
+   "Call get_running_focus(context.db, context.user_id) and let it filter block_type='focus'.",
+   "confirmed",
+   false
+  ],
+  [
+   "Backend \u00b7 finance, health, goals, notes, notifications",
+   "Bug",
+   "Deleting a note or list leaves its comments and attachments orphaned (FK cascade never fires)",
+   "backend/app/domains/notes/service.py:196-206 (delete_note_list), :330-334 (delete_note); backend/app/domains/comments/models.py:30-32; backend/app/core/db.py:21",
+   "Delete the note's comments and attachments explicitly in notes.service.delete_note and delete_note_list (one service helper, called by both). Add a one-off cleanup of existing orphans. Either drop the misleading ondelete=CASCADE or enable FKs once orphans are cleaned.",
+   "confirmed",
+   false
+  ],
+  [
+   "Backend \u00b7 finance, health, goals, notes, notifications",
+   "Bug",
+   "Editing a workout's name or duration silently overwrites a user-entered calorie value",
+   "backend/app/domains/fitness/service.py:46-62 (update_fitness_log, RECOMPUTE_TRIGGERS); backend/app/domains/suggestions/service.py:674-695",
+   "Skip the recompute when fitness_log.calorie_source in {'user','user_declared'} unless the patch also sends calories_burned. Add a regression test.",
+   "confirmed",
+   false
+  ],
+  [
+   "Backend \u00b7 finance, health, goals, notes, notifications",
+   "Bug",
+   "goals.update undo cannot restore a field that was empty, and the Assistant cannot clear a field",
+   "backend/app/ai/capabilities/goals.py:204-222 (_run_update undo_params and model_dump(exclude_none=True)); backend/app/domains/goals/service.py:92-108",
+   "Use exclude_unset only, and treat explicit null as 'clear' for the nullable fields (deadline, parent_goal_id, target_*, why, description). Keep None-filtering only for fields that are NOT NULL (name, status).",
+   "confirmed",
+   false
+  ],
+  [
+   "Backend \u00b7 finance, health, goals, notes, notifications",
+   "Bug",
+   "Two ways to change goal status: PATCH leaves finished_at stale and accepts any string",
+   "backend/app/domains/goals/router.py:93-141; backend/app/domains/goals/service.py:92-124; backend/app/domains/goals/schemas.py:40,102-103; backend/app/ai/capabilities/goals.py:182,211-214; backend/app/domains/goals/README.md:59",
+   "Delete GoalUpdate.status and UpdateGoalInput.status. Keep one status path, a Literal-typed status change that owns finished_at, and have goals.update call update_goal_status when status is given. Delete the other copy.",
+   "confirmed",
+   false
+  ],
+  [
+   "Backend \u00b7 finance, health, goals, notes, notifications",
+   "Duplicate",
+   "Calorie estimation is implemented twice with different behaviour, and the result is assigned in four places",
+   "backend/app/domains/fitness/calories.py:63-94 (estimate_calories) vs :97-160 (preview_calories_from_parsed); backend/app/domains/fitness/service.py:25-40,55-62; backend/app/domains/suggestions/service.py:674-695",
+   "Make preview call one shared function (build a transient PhysicalFitnessLog, or factor out compute(name, duration, value, unit, user_id)) and add one apply_estimate(log) helper used by create, update and materialize. Decide in one place whether the LLM fallback runs on preview.",
+   "plausible",
+   false
+  ],
+  [
+   "Backend \u00b7 finance, health, goals, notes, notifications",
+   "Unused",
+   "Backend Widget registry and /api/widgets routes have no consumer; Companion Rail settings still writable",
+   "backend/app/widgets/ (13 files, about 500 lines: registry.py, router.py, body_today.py, momentum.py and others); backend/app/main.py:51; backend/app/ai/capabilities/settings.py:92,106,143-147; backend/app/domains/settings/models.py:19-24; frontend/src/contexts/TasksWorkspaceContext.tsx:80",
+   "Remove the two settings fields from UpdateSettingsInput and the settings read output first (cheap, no migration). Then either delete app/widgets, or move the aggregations the phone Today and Pane want (body_today, wellbeing_today, open_loops, yesterday) into View Component providers and delete the registry, router and tests. GLOSSARY keeps 'Widget' only as a candidate for re-surfacing, so this is the owner's call.",
+   "confirmed",
+   true
+  ],
+  [
+   "Backend \u00b7 finance, health, goals, notes, notifications",
+   "Unused",
+   "Dead functions, classes and constants (rg shows no callers)",
+   "backend/app/domains/goals/progress_service.py:19 (list_progress_since); backend/app/domains/progress/service.py:~70 (resolve_selected_goal); backend/app/domains/nutrition/service.py:21 (list_nutrition_logs); backend/app/domains/finance/capture/pipeline.py:82 (flow_of); backend/app/domains/finance/capture/verify.py:296 (_normalized); backend/app/domains/notifications/schemas.py:24 (NotificationOut); backend/app/domains/notifications/models.py:11-12,25 (CHANNEL_KINDS, NOTIFICATION_STATUSES, NotificationChannel.last_used_at); backend/app/domains/health/schemas.py:247,330-385 (HealthIssueStatusUpdate, BleedDayUpsert, BleedDayResponse, MenstrualCycleCreate, MenstrualCycleUpdate, MenstrualCycleResponse, CycleRangeContext); backend/app/domains/goals/measures.py (WEEKLY_MEASURES); backend/app/widgets/registry.py (get_widget)",
+   "Delete them. Drop last_used_at in a migration or leave a note. Keep MenstrualCycleResponse only if a route will use it.",
+   "confirmed",
+   false
+  ],
+  [
+   "Backend \u00b7 finance, health, goals, notes, notifications",
+   "Unused",
+   "Production code that only tests call; CAS password dual-write to a legacy encrypted column that nothing reads",
+   "backend/app/domains/finance/capture/cas_import.py:92-95,184-221 (set_password, _PASSWORD_COLUMNS); backend/app/domains/finance/models.py:391-398; backend/app/domains/finance/unlock_answers.py:159; backend/app/domains/health/access.py:~125 (grant_active_health_access) and ~190 (set_period_role); backend/app/domains/notifications/service.py:88 (send_now); backend/app/domains/fitness/met_seed.py:46 (seed_met_values)",
+   "Delete set_password and the two legacy columns (migration), keeping _RETRY_ON_PASSWORD in unlock_answers only. Delete set_period_role. Move grant_active_health_access, seed_met_values and send_now into tests/conftest helpers.",
+   "confirmed",
+   false
+  ],
+  [
+   "Backend \u00b7 finance, health, goals, notes, notifications",
+   "Unused",
+   "HTTP routes and web API helpers the web app never calls; the log lists are unbounded",
+   "backend/app/domains/goals/router.py:62-76,143-168 (GET /{id}, GET and POST /{id}/progress); backend/app/domains/fitness/router.py:40-62 (GET/POST /logs, GET /logs/{id}); backend/app/domains/nutrition/router.py (generic GET/POST/GET-by-id on /api/nutrition/logs); frontend/src/api/goals.ts:9-21 (getGoal, logGoalProgress); frontend/src/api/fitness.ts:108 (postWeight)",
+   "Remove the unused routes and the unused client helpers. Or restrict owned_resource_router to the verbs actually used (update, delete). Cap or remove the unbounded list endpoints.",
+   "confirmed",
+   true
+  ],
+  [
+   "Backend \u00b7 finance, health, goals, notes, notifications",
+   "Bug",
+   "Meal PATCH changes the row without declaring the fitness Effect, so the client cache is not reconciled",
+   "backend/app/domains/nutrition/router.py:104-145 (patch_meal_route); backend/app/core/effects.py",
+   "Route the scalar edits through nutrition_logs.update (or call write_effect(EffectResource.fitness)). Raise a typed SkipConflictError instead of matching message text.",
+   "confirmed",
+   false
+  ],
+  [
+   "Backend \u00b7 finance, health, goals, notes, notifications",
+   "Bug",
+   "Notification dispatch fires every overdue reminder with no staleness bound, and the inbox kind list is copied three times",
+   "backend/app/domains/notifications/dispatch.py:53-67; backend/app/domains/notifications/service.py:52-62,176-182,185-197,201-215 (schedule, list_inbox, mark_read, dismiss, create_weekly_ready)",
+   "In dispatch_due, mark rows with send_at older than a grace window (for example 15 minutes) as 'cancelled' instead of sending. Reset dismissed_at in schedule(). Define INBOX_KINDS once and use it in all three queries. Make create_weekly_ready call schedule().",
+   "confirmed",
+   false
+  ],
+  [
+   "Backend \u00b7 finance, health, goals, notes, notifications",
+   "Design",
+   "Note list endpoint is N+1 and loads every note just to count; the search capability reads all notes twice",
+   "backend/app/domains/notes/router.py:41-45,57-64 (_list_response); backend/app/ai/capabilities/notes.py:76-120; backend/app/domains/notes/service.py:~190-215 (list_notes)",
+   "Add service.count_notes_by_list (one GROUP BY) and linked-tasks-by-list batch reads and use them in both the router and the capability. Drop the duplicate list-existence checks from the routers (the service already raises). Optionally push tag and query filtering into SQL.",
+   "confirmed",
+   true
+  ],
+  [
+   "Backend \u00b7 finance, health, goals, notes, notifications",
+   "Refactor",
+   "Oversized finance units: 2,400-line capability module, 280-line update_transaction, hand-copied helpers",
+   "backend/app/ai/capabilities/finance.py (2402 lines, 17 Capabilities, 97 top-level defs); backend/app/domains/finance/service.py:1916-2195 (update_transaction), file 3455 lines; backend/app/ai/capabilities/finance.py:65,175,1882",
+   "Split capabilities/finance.py by concern (summary and list, expense writes, review, bills and renewals, salary and accounts) and put the shared view builders in finance/views.py. Extract a generic snapshot-and-restore helper for the restore_* capabilities. Break update_transaction into validate, apply and side-effects steps. Delete _money and merge the two after-salary formatters.",
+   "plausible",
+   true
+  ],
+  [
+   "Backend \u00b7 finance, health, goals, notes, notifications",
+   "Design",
+   "Goals domain hand-copies fitness and Health Connect table schemas to avoid a domain import cycle",
+   "backend/app/domains/goals/measures.py:1-20,38-72 (WEIGHT_LOGS, FITNESS_LOGS, DAILY_ACTIVITY via sqlalchemy.table); backend/app/domains/fitness/service.py (imports goals); backend/app/domains/progress/service.py:~28-35 (_load_user_goals)",
+   "Invert the dependency. Have fitness (and nutrition) register measure readers with goals through a small protocol, or move the measure reads into a fitness-owned module goals calls lazily. Reuse list_goals (without measures) in progress. Expose the default-goal rule in one backend endpoint or field and consume it from web and Android.",
+   "plausible",
+   false
+  ],
+  [
+   "Android",
+   "Bug",
+   "Failed Today fetch is swallowed and then cached as an empty day",
+   "ui/today/TodayScreen.kt:386-397 (fetchDay); data/cache/CachingSources.kt:105-118 (CachingTodaySource.loadToday)",
+   "Let non-401 failures throw out of fetchDay, so the existing catch in CachingTodaySource falls back to cache or surfaces a retry line. Keep per-route degradation only for the task-board half, and never write a cache entry when the slot fetch failed.",
+   "confirmed",
+   true
+  ],
+  [
+   "Android",
+   "Bug",
+   "Warm notification tap does not switch tab",
+   "MainActivity.kt:135-165 (applyRoute sets initialTab); ui/JarvisApp.kt:67-69",
+   "Add LaunchedEffect(initialTab) { initialTab?.let { selectedIndex = it.ordinal } } in JarvisApp, or hoist selected-tab state into MainActivity. Test it.",
+   "confirmed",
+   true
+  ],
+  [
+   "Android",
+   "Bug",
+   "Bell clients are frozen at first composition, so pairing in More leaves the bell unauthenticated",
+   "ui/JarvisApp.kt:56-65 and 236-241 (conversationClientFrom); data/coaching/CoachingApi.kt:177-184 (fromPrefs)",
+   "Build one authenticated client holder reading prefs per call, or key the remember on the token and URL values. This is the same fix as the networking consolidation below.",
+   "confirmed",
+   true
+  ],
+  [
+   "Android",
+   "Bug",
+   "Chat's day source overwrites the cached Today board with lossy derived tasks",
+   "data/cache/CachingSources.kt:49-77 (CachingDaySource.load/deriveTasks); ui/chat/ChatScreenStateful.kt:75-81",
+   "Delete CachingDaySource and have Chat's opening witness read the same CachingTodaySource, so one fetch and one cache writer feed both. See the redundancy finding on the duplicate day sources.",
+   "confirmed",
+   true
+  ],
+  [
+   "Android",
+   "Duplicate",
+   "Five HTTP stacks and a dozen copies of prefs/URL/token plumbing",
+   "TodayApi.kt:96-125, WellbeingSync.kt:156-200 and 202-216 (two identical readBody copies), PairingApi.kt, FocusPauseApi.kt:46-90, ui/checkin/FocusCheckinApi.kt:40, data/coaching/CoachingApi.kt:79, ConversationClient.kt (8 near-identical newCall blocks); getString(\"server_url\", \"https://jarvis-assist.help\") appears in about 12 files (JarvisApp, ChatScreenStateful x2, FocusCheckinScreen, CoachingApi, TodayApi, WellbeingSyncJobService, HealthConnectApi, JarvisMessagingService...)",
+   "Introduce one DeviceSession (url and token read from prefs on each call) and one shared OkHttpClient with a small bearer request helper. Port TodayApi, WellbeingSync.postJson and PairingApi to it, then delete HttpURLConnection and readBody.",
+   "confirmed",
+   false
+  ],
+  [
+   "Android",
+   "Duplicate",
+   "ChatViewModel carries a second, dead bell implementation",
+   "data/conversation/ChatViewModel.kt:44, 100, 121, 207-262 (refreshPending, openBell, closeBell, approveSuggestion, dismissSuggestion, resolveSuggestion); data/conversation/ChatModels.kt:96-99, 160-162 (pendingSuggestions, bellOpen, pendingCount, badge)",
+   "Remove the pendingSource constructor param, the bell state and methods, the extra pending fetch in init and the reconnect path, and their tests. BellState stays the only owner.",
+   "confirmed",
+   false
+  ],
+  [
+   "Android",
+   "Duplicate",
+   "Two day sources for one cache: CachingDaySource and CachingTodaySource",
+   "data/cache/CachingSources.kt:49-77 vs 100-130; ui/chat/ChatScreenStateful.kt:75-81 and 298-301 (fetchSlots) vs ui/today/TodayScreen.kt:114-120, 386-397 (fetchDay)",
+   "Use only CachingTodaySource and project the Chat witness from its TodayLoad.day. Delete CachingDaySource and fetchSlots.",
+   "confirmed",
+   true
+  ],
+  [
+   "Android",
+   "Design",
+   "Today and Chat screens build their own clients and sources inside composables",
+   "ui/today/TodayScreen.kt:107-128 (about 20 remember blocks, 947 lines); ui/chat/ChatScreenStateful.kt:62-95; ui/bell/BellState.kt:209; ui/JarvisApp.kt:56-64",
+   "Move Today's load/act/coaching into a TodayViewModel behind one app-level dependency container (session, connectivity, cache, coaching), then slim the screen to a stateless composable. Do this together with the revamp, since Today is being redrawn.",
+   "plausible",
+   true
+  ],
+  [
+   "Android",
+   "Unused",
+   "Dead code and test-only symbols",
+   "ui/components/JarvisPlaceholderScreen.kt (whole file); ui/chat/AttachmentComposer.kt:298 (AttachmentFailureRow); data/conversation/Attachment.kt:106 (RetryPayload); HealthConnectSync.kt:32-34, 51, 64 (permissionRequest, shouldScheduleBackgroundSync, backgroundAccessSummary, afterUpload); data/coaching/CoachingSuggestion.kt:24 (isCoachingType); PendingSuggestion.metadataRow; ui/theme/Tokens.kt (bgRail, goldSoft, lifePersonalBorder, lifeWorkBorder) and Color.kt (BgButtonPrimaryActive/Hover, floatingShadowElevation)",
+   "Delete these symbols together with their tests. Keep RetryPayload only if the revamp wires it. Prune the unused tokens when the new design system lands.",
+   "confirmed",
+   true
+  ],
+  [
+   "Android",
+   "Unused",
+   "Legacy finance-capture purge runs on every launch",
+   "LegacyFinanceCapture.kt; MainActivity.kt:60",
+   "Delete it after one release cycle, or run it once behind a version pref.",
+   "confirmed",
+   false
+  ],
+  [
+   "Android",
+   "Design",
+   "Silent sync cursor and error handling in background sync",
+   "HealthConnectApi.kt:85-115 (sleepSessions advances PREF_SLEEP_CURSOR to now before the caller persists); WellbeingSync.kt:100-114; SleepEvidenceCapture.kt:68-77; WellbeingSyncJobService.kt:11-34",
+   "Advance the cursor only after the evidence is stored or uploaded, using the afterUpload logic that already exists. Return true from jobFinished(needsReschedule) on transient failure, and log the status instead of discarding it.",
+   "confirmed",
+   false
+  ],
+  [
+   "Android",
+   "Design",
+   "Raw Thread{} in services and an unbounded process-wide coroutine scope",
+   "WellbeingSyncJobService.kt:12-35; TodayActionReceiver.kt:10-28; FocusPause.kt/FocusPauseService.kt:73 (FocusPauseScheduler.scope = CoroutineScope(SupervisorJob()+Dispatchers.IO)); HealthConnectApi.kt:100, 217, 247, 292, 314 (runBlocking)",
+   "Make the sync helpers suspend and run them from a job-scoped CoroutineScope cancelled in onStopJob, or move to WorkManager. Give the scheduler scope a CoroutineExceptionHandler. Surface a snooze failure by leaving the notification up.",
+   "confirmed",
+   false
+  ],
+  [
+   "Android",
+   "Design",
+   "Permissions and surface area exceed the phone's job",
+   "AndroidManifest.xml:5-20; ui/more/MoreScreen.kt (771 lines: Health Connect, sleep evidence, focus pause, coaching prefs, pairing)",
+   "Under the 'not everything needs to work on phone' principle, decide which of focus pause, usage sync and the coaching preference mirror stay. Fold pairing and health connection into a single status row behind the profile or avatar menu, and drop the coaching preference rows that already link to the web.",
+   "plausible",
+   true
+  ],
+  [
+   "Android",
+   "Refactor",
+   "God files and stale comments",
+   "ui/chat/ChatScreen.kt (850), data/conversation/ChatViewModel.kt (963), ui/today/TodayScreen.kt (947), ui/FocusPauseOverlay.kt (780), FocusPauseService.kt (744), ConversationClient.kt (618); stale comment at ui/chat/ChatScreenStateful.kt:290 ('TodayApi.java reads' - the file is Kotlin); MainActivity.kt kdoc 'arrive in #126/#128/#129'",
+   "Extract a single request helper in ConversationClient and split ChatViewModel (turn streaming vs seed vs attachment) as part of the chat revamp. Refresh the outdated comments.",
+   "plausible",
+   true
+  ]
+ ],
+ "notes": [
+  {
+   "title": "New-note popover content overflows its right edge (and long tag chip clipped)",
+   "real": true,
+   "root_cause": "NoteEditor's root is a fixed `w-80` (320px content box). The hosting Popover is also width={320} with className `p-4` (border-box), leaving only 288px inside, so every field, the Select and the Save row overhang by the 32px padding (~18px visible). The Popover panel has no overflow handling. The tag Chip is `whitespace-nowrap` (ui/Chip.tsx), so a 56-char tag cannot wrap, and the flex-wrap row only wraps between chips, so it runs past the panel/viewport.",
+   "files": "frontend/src/components/NoteEditor.tsx:~100 (`w-80 space-y-3`); frontend/src/pages/Notes.tsx:~398-418 (Popover width=320 className=p-4); frontend/src/ui/Chip.tsx (`whitespace-nowrap`); chips at NoteEditor.tsx:~178",
+   "fix": "Change the NoteEditor root from `w-80` to `w-full min-w-0` (the host decides the width). For the editor tag chips add `max-w-full min-w-0` with the label in a `truncate` span (and `title={tag}`), or cap tag input with maxLength=50. Same one-line change fixes the g2-3 duplicate.",
+   "fold_into_revamp": false
+  },
+  {
+   "title": "Over-50-char tag save fails with generic 'That didn't save' and form does not enforce the limit",
+   "real": true,
+   "root_cause": "useNotesPage.run() catches every error and sets a fixed string, discarding the API's 400 detail ('tags must be at most 50 characters'). NoteEditor.addTagParts enforces the 20-tag cap client-side but has no 50-char check, and the tag Input has no maxLength. Backend limit is MAX_TAG_LENGTH=50 (notes/service.py:21,47).",
+   "files": "frontend/src/hooks/useNotesPage.ts:82-88; frontend/src/components/NoteEditor.tsx:~47-60 (addTagParts) and tag Input ~148; backend/app/domains/notes/service.py:21,47",
+   "fix": "In run(), surface the error detail (e.g. `err instanceof ApiError ? err.detail : fallback`). In NoteEditor add `maxLength={50}` on the tag input and reject/flag parts longer than 50 in addTagParts with an inline message (Input invalid + hint). Optionally mirror the 20-tag limit message.",
+   "fold_into_revamp": false
+  },
+  {
+   "title": "Escape discards unsaved edits silently (edit modal and new-note popover)",
+   "real": true,
+   "root_cause": "Escape is handled generically: useDialogFocus calls onClose on Escape for Modal, and Popover's keydown handler calls onClose (also outside mousedown). Nothing tracks dirty state. NoteDetailModal passes onClose=closeNoteDetail straight through even while `editing`, and the new-note Popover's onClose=closeEditor unmounts NoteEditor, whose state is local useState, so the draft is lost. NoteEditor exposes no dirty signal.",
+   "files": "frontend/src/ui/useDialogFocus.ts:~40-47; frontend/src/ui/Popover.tsx:~91-99; frontend/src/components/NoteDetailModal.tsx:~64-111 (onClose with editing); frontend/src/components/NoteEditor.tsx:~34-40; frontend/src/pages/Notes.tsx:~398",
+   "fix": "Add an `onDirtyChange`/dirty ref callback to NoteEditor (compare state to initial note values). In NoteDetailModal and the new-note Popover wrap onClose: if dirty, use the existing useConfirm/ConfirmDialog ('Discard changes?') before closing; also apply to Cancel and backdrop click. Alternative: persist a draft.",
+   "fold_into_revamp": false
+  },
+  {
+   "title": "Long note: modal header and footer scroll away; no visible close/edit",
+   "real": true,
+   "root_cause": "Modal puts `max-h-[calc(100vh-2rem)] overflow-y-auto` on the whole panel, and header, children and footer are plain block siblings inside it, so the entire panel (including the X header and the footer) scrolls together. Nothing is sticky and the panel is not a flex column with a scrolling body region.",
+   "files": "frontend/src/ui/Modal.tsx:~58-90 (panel className, header div, body `px-5 py-4`, footer div)",
+   "fix": "Make the panel `flex flex-col overflow-hidden`, header and footer `shrink-0`, and the body wrapper `min-h-0 flex-1 overflow-y-auto`. This keeps X and Delete/Close/Edit always visible and also fixes the 1024x768 case (the dialog fitting is by design; the overlap of the nav is just the scrim, not a bug). Alternatively `sticky top-0` / `sticky bottom-0 bg-bg-card` on header and footer.",
+   "fold_into_revamp": false
+  },
+  {
+   "title": "Note card preview not clamped, long body makes card huge",
+   "real": true,
+   "root_cause": "NotesView.NoteBody renders the full body in a `Text variant=muted` with `whitespace-pre-line` and no line-clamp, so every paragraph and blank line renders in full. The comment explicitly preserves line breaks, but there is no height cap.",
+   "files": "frontend/src/components/NotesView.tsx:~148-157",
+   "fix": "Add `line-clamp-3` (or 4) to the body Text and collapse blank lines for the preview (e.g. render `note.body.replace(/\\n{2,}/g, '\\n')`), keeping full text in the detail modal. Read-only Pane host shares the component, so clamp applies to both, which is desirable.",
+   "fold_into_revamp": true
+  },
+  {
+   "title": "Edit mode layout and footer labels inconsistent with view mode",
+   "real": true,
+   "root_cause": "NoteDetailModal wraps NoteEditor in `flex justify-center` and NoteEditor is a fixed `w-80`, so it is a 320px column centred in a 720px modal. In edit mode the modal footer is `undefined` and the editor renders its own Delete/Cancel/Save row (NoteEditor), so labels and height differ from view mode's Delete note/Close/Edit.",
+   "files": "frontend/src/components/NoteDetailModal.tsx:~97-111 (`flex justify-center` wrapper, `footer={editing ? undefined : ...}`); frontend/src/components/NoteEditor.tsx:~100,~196-221",
+   "fix": "Drop the justify-center wrapper and let NoteEditor be `w-full` (see the width fix). Optionally lift the editor's action row into the Modal footer (Delete note / Cancel / Save) via a form id so the chrome is stable. Pure layout polish.",
+   "fold_into_revamp": true
+  },
+  {
+   "title": "Note body in modal renders in serif fallback font",
+   "real": true,
+   "root_cause": "Text variant `prose` is `font-serif text-prose`, used for the modal body, and Heading `section` (modal title) is also `font-serif`. The serif stack is Fraunces then Georgia, but frontend/public/fonts/Fraunces.woff2 is only 1606 bytes (a stub, not a real font), so it fails to render and falls back to Georgia/Times. Cards use sans (`muted`/`body-strong`), hence the mismatch. Partly an intentional serif design choice plus a broken font asset.",
+   "files": "frontend/src/ui/Text.tsx:~32 (prose) and ~51 (section heading); frontend/src/index.css:4-9,67; frontend/public/fonts/Fraunces.woff2 (1.6KB)",
+   "fix": "Replace Fraunces.woff2 with the real variable font file (and verify it loads), or if consistency is wanted, change the NoteDetailModal body to `variant=\"body\"` instead of `prose`. Decide in the redesign's type system.",
+   "fold_into_revamp": true
+  },
+  {
+   "title": "Tags displayed in uppercase, casing lost",
+   "real": true,
+   "root_cause": "Chip with `micro` applies `uppercase tracking-label` via CSS, and tag chips in NotesView, NoteDetailModal, NoteEditor and the filter bar all pass `micro`. Stored value is unchanged; it is a presentation transform that hurts readability of multi-word tags and digits.",
+   "files": "frontend/src/ui/Chip.tsx:~44 (micro classes); frontend/src/components/NotesView.tsx:~100,~115; NoteDetailModal.tsx:~125; NoteEditor.tsx:~180; pages/Notes.tsx:~287",
+   "fix": "Stop using `micro` for tag chips (use the non-micro `text-tiny` style) or add `normal-case tracking-normal` via className on tag chips.",
+   "fold_into_revamp": true
+  },
+  {
+   "title": "Focus ring after closing modal is misaligned inside the card",
+   "real": true,
+   "root_cause": "On close useDialogFocus restores focus to the opener, which is the NoteBody `<button className=\"w-full text-left\">` wrapping only title and body. The global `*:focus-visible` outline (index.css:121) therefore wraps just that button, not the Card or the star column. Escape (keyboard close) makes it :focus-visible. Accessible behaviour, but visually looks wrong.",
+   "files": "frontend/src/components/NotesView.tsx:~137 (open button); frontend/src/index.css:121-124; frontend/src/ui/useDialogFocus.ts (focus restore)",
+   "fix": "Make the open button cover the card (stretched-link: card `relative`, button `after:absolute after:inset-0`) with `focus-visible:outline-none` and use `focus-within:ring-2` on the Card, or accept the ring but give the button `rounded-md`. Minor.",
+   "fold_into_revamp": true
+  },
+  {
+   "title": "Long unbroken URL overflows note card",
+   "real": true,
+   "root_cause": "The body text is `whitespace-pre-line` (wraps at spaces only) with no `break-words`/`overflow-wrap:anywhere`. Chain: Card flex -> `min-w-0 flex-1` div -> NoteBody button `w-full` -> Text block; a button's min-content width is the unbroken token, so it is not constrained and the card has no overflow clip. (The separate `note.url` anchor does have break-all; the body does not.)",
+   "files": "frontend/src/components/NotesView.tsx:~148-157 (body Text) and ~137 (button w-full)",
+   "fix": "Add `break-words [overflow-wrap:anywhere]` (and `min-w-0`) to the body Text and the title Text; optionally `overflow-hidden` on the button wrapper.",
+   "fold_into_revamp": false
+  },
+  {
+   "title": "Note detail modal: long URL in body overflows dialog",
+   "real": true,
+   "root_cause": "Same cause: the modal body `Text variant=prose` uses `whitespace-pre-line` with no overflow-wrap, and Modal's panel only has overflow-y-auto (overflow-x then computes to auto/clipped), so the token is cut instead of wrapping. The title Heading is also unprotected.",
+   "files": "frontend/src/components/NoteDetailModal.tsx:~137-145 (data-testid note-detail-body); frontend/src/ui/Modal.tsx:~58 and heading ~73",
+   "fix": "Add `break-words [overflow-wrap:anywhere]` to the body Text (and `break-words` to the modal title wrapper). Could also be done once in the `prose` variant in ui/Text.tsx.",
+   "fold_into_revamp": false
+  },
+  {
+   "title": "New note popover: Body, List, Tags, Save overflow right border",
+   "real": true,
+   "root_cause": "Duplicate of the first bug: fixed `w-80` NoteEditor inside a 320px Popover with `p-4` padding.",
+   "files": "frontend/src/components/NoteEditor.tsx:~100; frontend/src/pages/Notes.tsx:~398-418",
+   "fix": "NoteEditor root `w-full min-w-0` instead of `w-80`.",
+   "fold_into_revamp": false
+  },
+  {
+   "title": "Note detail dialog does not fit 1024x768 (footer/composer below fold, overlaps nav)",
+   "real": true,
+   "root_cause": "Same structural cause as the sticky header/footer bug: the single scrolling panel in Modal (max-h calc(100vh-2rem)) scrolls header, comments and footer together, with the comment thread inside the body making it tall. Overlapping the top nav is just the fixed scrim overlay (z-50, py-4) and is expected for a modal; not a bug.",
+   "files": "frontend/src/ui/Modal.tsx:~58-90; frontend/src/components/NoteDetailModal.tsx:~148-156 (CommentThread in body)",
+   "fix": "Same as the sticky-chrome fix (flex-col with scrolling body). Optionally cap the comment thread height or make the composer sticky within the body.",
+   "fold_into_revamp": false
+  },
+  {
+   "title": "Phone: long URL in note detail dialog overflows past screen edge",
+   "real": true,
+   "root_cause": "Same as the desktop modal-body URL overflow: no overflow-wrap on the whitespace-pre-line body text, and the Modal panel is w-full so the unbroken token exceeds it.",
+   "files": "frontend/src/components/NoteDetailModal.tsx:~137-145; frontend/src/ui/Text.tsx:~32 (prose variant)",
+   "fix": "Add `break-words [overflow-wrap:anywhere]` to the body Text (or to the prose variant).",
+   "fold_into_revamp": false
+  }
+ ]
+}

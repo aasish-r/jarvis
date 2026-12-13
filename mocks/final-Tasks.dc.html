@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tasks · Look A</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Fraunces:opsz,wght@9..144,400;9..144,500&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#8a5a1f}a:hover{color:#5e3c1b}
+button{font-family:inherit;cursor:pointer}
+button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid #8a5a1f;outline-offset:2px}
+.row:hover,.row:focus-within{border-color:#8c8270 !important}
+.tabs{display:none}
+@media(min-width:768px){.tabs{display:flex}}
+.ghost:hover{color:#5e3c1b}
+.nav:hover{color:#1f1c18}
+.mi:hover,.mi:focus-visible{background:#efe9dd}
+</style>
+</helmet>
+<div style="max-width: 1440px; min-height: 2000px; margin: 0 auto; box-sizing: border-box; display: flex; flex-direction: column; font-family: Inter, system-ui, sans-serif; font-size: 15px; line-height: 1.5; background: #f7f4ee; color: #1f1c18">
+
+  <header style="position:relative; display:flex; flex-wrap:wrap; align-items:center; gap:4px 20px; padding:0 20px; min-height:56px; border-bottom:1px solid #ddd5c6">
+    <nav aria-label="Main" style="display:flex; flex-wrap:wrap; align-items:center; gap:0 4px">
+      <a class="nav" href="#" aria-label="Home" title="Home" style="color:#4a443b; text-decoration:none; padding:0 10px; min-height:44px; min-width:24px; display:flex; align-items:center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11l8-7 8 7"/><path d="M6 9.5V20h12V9.5"/><path d="M10 20v-5h4v5"/></svg></a>
+      <a class="nav" href="#" style="color:#4a443b; text-decoration:none; padding:15px 10px">Reflect ▾</a>
+      <a class="nav" href="#" style="color:#4a443b; text-decoration:none; padding:15px 10px">Health</a>
+      <a href="#" aria-current="page" style="color:#1f1c18; text-decoration:none; font-weight:600; padding:15px 10px 12px; border-bottom:3px solid #8a5a1f">Planner ▾</a>
+      <a class="nav" href="#" style="color:#4a443b; text-decoration:none; padding:15px 10px">Money</a>
+    </nav>
+    <span style="flex:1"></span>
+    <!-- Running chip: keep ONLY while a Focus session runs -->
+    <div style="display:flex; align-items:center; gap:4px 10px; padding:4px 4px 4px 14px; border-radius:26px; background:#ece3d2">
+      <span style="width:8px; height:8px; border-radius:50%; background:#c89b63"></span>
+      <span style="font-size:14px; font-weight:500">Focusing <span style="color:#8a5a1f; font-weight:600">42:00</span> <span style="color:#62594d; font-weight:400">·</span></span>
+      <button style="min-height:36px; padding:0 14px; border-radius:18px; border:1px solid #8a5a1f; background:transparent; color:#8a5a1f; font-size:14px; font-weight:500">Finish</button>
+    </div>
+    <button aria-label="Notifications" style="width:44px; height:44px; border:none; background:none; color:#4a443b"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 17V11a6 6 0 0112 0v6l1.5 2h-15z"/><path d="M10 21h4"/></svg></button>
+    <div style="position:relative">
+      <button onClick="{{toggleMenu}}" aria-haspopup="menu" aria-expanded="{{menuOpen}}" style="min-height:44px; padding:0 8px; border:none; background:none; color:#1f1c18; font-size:14px">Aasish ▾</button>
+      <sc-if value="{{menuShown}}" hint-placeholder-val="{{false}}">
+      <div role="menu" aria-label="Account" style="position:absolute; right:0; top:46px; z-index:10; min-width:180px; padding:6px; background:#fdfbf7; border:1px solid #cfc6b6; border-radius:8px; box-shadow:0 8px 24px rgba(31,28,24,.14)">
+        <button class="mi" role="menuitem" style="display:block; width:100%; min-height:44px; padding:0 12px; border:none; border-radius:6px; background:none; text-align:left; color:#1f1c18; font-size:14px">Settings</button>
+        <div role="separator" style="height:1px; margin:4px 6px; background:#ddd5c6"></div>
+        <button class="mi" role="menuitem" style="display:block; width:100%; min-height:44px; padding:0 12px; border:none; border-radius:6px; background:none; text-align:left; color:#1f1c18; font-size:14px">Log out</button>
+      </div>
+      </sc-if>
+    </div>
+  </header>
+
+  <div style="display:flex; flex-wrap:wrap; flex:1; min-height:0">
+
+    <sc-if value="{{railOpen}}" hint-placeholder-val="{{true}}">
+    <aside aria-label="Conversation with Jarvis" style="flex:1 1 300px; max-width:340px; box-sizing:border-box; display:flex; flex-direction:column; background:#f1ece2; border-right:1px solid #ddd5c6; padding:12px 20px 16px; min-height:520px">
+      <div style="display:flex; align-items:center; gap:4px; margin-bottom:16px">
+        <span style="font-weight:600; font-size:16px; flex:1">Jarvis</span>
+        <button style="min-height:44px; padding:0 8px; border:none; background:none; color:#8a5a1f; font-size:14px; font-weight:500">New chat</button>
+        <button onClick="{{toggleRail}}" aria-label="Collapse conversation" title="Collapse (Ctrl+.)" style="width:44px; height:44px; margin-right:-12px; border:none; background:none; color:#4a443b"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 6l-6 6 6 6M18 6l-6 6 6 6"/></svg></button>
+      </div>
+      <div style="flex:1">
+        <p style="margin:0 0 6px; font-size:13px; color:#62594d">You · 18:04</p>
+        <p style="margin:0 0 20px; max-width:34ch">What is on my plate this week?</p>
+        <p style="margin:0 0 6px; font-size:13px; color:#62594d">Jarvis · 18:05</p>
+        <p style="margin:0 0 20px; max-width:34ch">Seven tasks today, one already struck. You carried Complete Jarvis UX revamp from yesterday. Give it a 45-minute focus block tomorrow morning?</p>
+        <p style="margin:0 0 6px; font-size:13px; color:#62594d">You · 18:06</p>
+        <p style="margin:0 0 20px; max-width:34ch">Move everything tagged work from Sunday to Monday</p>
+        <p style="margin:0 0 6px; font-size:13px; color:#62594d">Jarvis · 18:06</p>
+        <p style="margin:0; max-width:34ch">Moved 3 tasks to Mon 14 Dec · <button type="button" class="ghost" style="min-height:44px; padding:0 4px; border:none; background:none; color:#8a5a1f; font-size:15px; font-weight:600">Undo</button></p>
+      </div>
+      <form style="display:flex; align-items:center; gap:8px; border-top:1px solid #ddd5c6; padding-top:14px">
+        <label for="say" style="position:absolute; left:-9999px">Tell Jarvis what to change</label>
+        <input id="say" placeholder="Tell Jarvis what to change…" style="flex:1; min-width:0; min-height:44px; box-sizing:border-box; border:none; border-bottom:1px solid #62594d; background:transparent; font:inherit; color:#1f1c18; padding:0 2px">
+        <button type="button" style="min-height:44px; padding:0 16px; border-radius:8px; border:none; background:#1f1c18; color:#f7f4ee; font-size:14px; font-weight:500">Send</button>
+      </form>
+    </aside>
+    </sc-if>
+    <sc-if value="{{railClosed}}" hint-placeholder-val="{{false}}">
+    <aside aria-label="Conversation with Jarvis, collapsed" style="flex:0 0 56px; width:56px; box-sizing:border-box; display:flex; flex-direction:column; align-items:center; gap:14px; padding-top:14px; background:#f1ece2; border-right:1px solid #ddd5c6; min-height:520px">
+      <span style="position:relative; width:32px; height:32px; border-radius:50%; background:#1f1c18; color:#f7f4ee; display:flex; align-items:center; justify-content:center; font-family:Fraunces,Georgia,serif; font-size:18px" aria-hidden="true">J<span style="position:absolute; right:-2px; top:-2px; width:10px; height:10px; border-radius:50%; background:#8a5a1f; border:2px solid #f1ece2"></span></span>
+      <span style="position:absolute; left:-9999px">1 unread message from Jarvis</span>
+      <button onClick="{{toggleRail}}" aria-label="Expand conversation" title="Expand (Ctrl+.)" style="width:44px; height:44px; border:none; background:none; color:#4a443b"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l6 6-6 6M13 6l6 6-6 6"/></svg></button>
+    </aside>
+    </sc-if>
+
+    <main style="flex:999 1 560px; min-width:0; box-sizing:border-box; padding:28px 40px 24px; display:flex; flex-direction:column">
+
+      <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px 24px; margin-bottom:12px">
+        <div style="display:flex; align-items:baseline; gap:16px">
+          <div class="tabs" role="tablist" aria-label="Tasks view" style="align-items:baseline; gap:4px">
+            <button role="tab" aria-selected="{{weekSel}}" onClick="{{showWeek}}" style="{{weekTabStyle}}">Week</button>
+            <button role="tab" aria-selected="{{boardSel}}" onClick="{{showBoard}}" style="{{boardTabStyle}}">Board</button>
+          </div>
+          <sc-if value="{{isBoard}}" hint-placeholder-val="{{false}}"><span style="font-size:13px; color:#62594d">by status</span></sc-if>
+        </div>
+        <button style="min-height:44px; padding:0 18px; border-radius:8px; border:none; background:#1f1c18; color:#f7f4ee; font-size:14px; font-weight:500">+ Add</button>
+      </div>
+
+      <div style="position:sticky; top:0; z-index:5; background:#f7f4ee; padding:4px 0 8px; margin-bottom:16px; border-bottom:1px solid #ddd5c6">
+        <div style="display:flex; align-items:center; gap:8px; margin-top:8px; overflow-x:auto">
+          <div style="display:flex; align-items:center; gap:8px; flex:none">
+            <button aria-haspopup="menu" style="min-height:44px; padding:0 14px; border-radius:8px; border:1px solid #62594d; background:transparent; color:#1f1c18; font-size:14px">Priority</button>
+            <button aria-pressed="{{areaAllSel}}" onClick="{{areaAll}}" style="{{areaAllStyle}}">All</button>
+            <button aria-pressed="{{areaWorkSel}}" onClick="{{areaWork}}" style="{{areaWorkStyle}}">Work</button>
+            <button aria-pressed="{{areaPersonalSel}}" onClick="{{areaPersonal}}" style="{{areaPersonalStyle}}">Personal</button>
+            <button aria-haspopup="menu" style="min-height:44px; padding:0 14px; border-radius:8px; border:1px solid #62594d; background:transparent; color:#1f1c18; font-size:13px">All goals</button>
+            <button aria-haspopup="menu" style="min-height:44px; padding:0 14px; border-radius:8px; border:1px solid #62594d; background:transparent; color:#1f1c18; font-size:14px">Due</button>
+            <button aria-haspopup="menu" style="min-height:44px; padding:0 14px; border-radius:8px; border:1px solid #62594d; background:transparent; color:#1f1c18; font-size:14px">Scheduled</button>
+          </div>
+          <div style="display:flex; align-items:center; gap:8px; flex:none; margin-left:auto; padding-left:8px">
+            <span style="font-size:13px; color:#62594d; white-space:nowrap" aria-live="polite">{{showing}}</span>
+            <button class="ghost" onClick="{{clearAll}}" style="min-height:44px; padding:0 8px; border:none; background:none; color:#8a5a1f; font-size:14px; font-weight:500; white-space:nowrap">Clear all</button>
+          </div>
+        </div>
+        <sc-if value="{{hasChips}}" hint-placeholder-val="{{true}}">
+        <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:4px">
+          <sc-for list="{{chips}}" as="chip" hint-placeholder-count="1">
+          <span style="display:inline-flex; align-items:center; padding:0 0 0 12px; border-radius:18px; background:#ece3d2; font-size:13px; min-height:36px">{{chip.label}}<button aria-label="{{chip.removeLabel}}" onClick="{{chip.remove}}" style="width:36px; height:36px; border:none; background:none; color:#4a443b; display:flex; align-items:center; justify-content:center; padding:0"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></span>
+          </sc-for>
+        </div>
+        </sc-if>
+      </div>
+
+      <sc-if value="{{isWeek}}" hint-placeholder-val="{{true}}">
+      <div style="max-width:640px; width:100%; margin:0 auto">
+        <ul aria-label="Quotas this week" style="list-style:none; margin:0 0 8px; padding:0; font-size:13px; color:#62594d">
+          <li><span style="color:#1f1c18">Meditate</span> · 1 of 3 this week</li>
+        </ul>
+        <div style="margin-bottom:24px; font-size:15px; color:#62594d">Dec 7 – 14</div>
+        <sc-for list="{{days}}" as="day" hint-placeholder-count="3">
+        <section aria-labelledby="{{day.id}}" style="margin-bottom:28px">
+          <div style="display:flex; justify-content:space-between; align-items:baseline; margin-bottom:12px">
+            <h2 id="{{day.id}}" style="margin:0; font-size:13px; font-weight:600; color:#62594d; line-height:1.4">{{day.heading}}</h2>
+            <span style="font-size:13px; color:#62594d">{{day.count}}</span>
+          </div>
+          <div style="display:flex; flex-direction:column; gap:8px">
+            <sc-for list="{{day.rows}}" as="item" hint-placeholder-count="4">
+            <div class="row" style="{{item.cardStyle}}">
+              <sc-if value="{{item.hasCheck}}" hint-placeholder-val="{{true}}">
+              <button aria-label="{{item.checkLabel}}" onClick="{{item.toggle}}" style="width:44px; height:44px; flex:none; margin:-8px 0 -8px -10px; border:none; background:none; display:flex; align-items:center; justify-content:center; padding:0"><span style="{{item.circle}}"><sc-if value="{{item.isDone}}" hint-placeholder-val="{{false}}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#f7f4ee" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg></sc-if></span></button>
+              </sc-if>
+              <sc-if value="{{item.noCheck}}" hint-placeholder-val="{{false}}"><span style="width:24px; flex:none"></span></sc-if>
+              <div style="flex:1; min-width:0">
+                <div style="font-size:13px; color:#62594d">#{{item.ref}}</div>
+                <span style="position:relative; display:inline-block; max-width:100%"><span style="{{item.titleStyle}}">{{item.title}}</span><sc-if value="{{item.struck}}" hint-placeholder-val="{{false}}"><svg viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true" style="position:absolute; left:-3px; top:50%; width:calc(100% + 6px); height:10px; transform:translateY(-50%); overflow:visible"><path d="M0 6 C 14 2, 28 8, 46 4 S 82 3, 100 5" fill="none" stroke="#1f1c18" stroke-width="1.8" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg></sc-if></span>
+                <div style="display:flex; flex-wrap:wrap; align-items:center; gap:4px 6px; margin-top:6px">
+                  <sc-for list="{{item.badges}}" as="b" hint-placeholder-count="3"><span style="{{b.style}}">{{b.label}}</span></sc-for>
+                </div>
+                <sc-if value="{{item.reason}}" hint-placeholder-val="{{false}}"><div style="margin-top:6px; font-size:13px; font-style:italic; color:#4a443b">{{item.reason}}</div></sc-if>
+              </div>
+              <span style="font-size:13px; color:#62594d; flex:none">{{item.est}}</span>
+            </div>
+            </sc-for>
+          </div>
+        </section>
+        </sc-for>
+      </div>
+      </sc-if>
+
+      <sc-if value="{{isBoard}}" hint-placeholder-val="{{false}}">
+      <div style="display:flex; gap:12px; overflow-x:auto; padding-bottom:8px; align-items:stretch">
+        <sc-for list="{{columns}}" as="col" hint-placeholder-count="6">
+        <section aria-labelledby="{{col.id}}" style="display:flex; flex-direction:column; flex:1 0 auto; min-width:180px; box-sizing:border-box; background:#f1ece2; border:1px solid #ddd5c6; border-radius:8px; padding:10px">
+          <div style="display:flex; justify-content:space-between; align-items:baseline; margin-bottom:8px; padding:0 4px">
+            <h2 id="{{col.id}}" style="margin:0; font-size:13px; font-weight:600; color:#62594d; line-height:1.4">{{col.label}}</h2>
+            <span style="font-size:13px; color:#62594d">{{col.count}}</span>
+          </div>
+          <sc-if value="{{col.empty}}" hint-placeholder-val="{{false}}"><p style="margin:0; padding:8px 4px; font-size:13px; font-style:italic; color:#62594d">No tasks</p></sc-if>
+          <sc-for list="{{col.rows}}" as="item" hint-placeholder-count="3">
+          <div class="row" style="{{item.cardStyle}}">
+            <div style="flex:1; min-width:0; padding-right:0">
+              <div style="font-size:13px; color:#62594d">#{{item.ref}}</div>
+              <div style="font-size:15px; font-weight:500; line-height:1.35; color:#1f1c18">{{item.title}}</div>
+              <div style="display:flex; flex-wrap:wrap; align-items:center; gap:4px 6px; margin-top:6px">
+                <sc-for list="{{item.badges}}" as="b" hint-placeholder-count="3"><span style="{{b.style}}">{{b.label}}</span></sc-for>
+              </div>
+              <sc-if value="{{item.dateLine}}" hint-placeholder-val="{{false}}"><div style="margin-top:6px; font-size:13px; color:#62594d">{{item.dateLine}}</div></sc-if>
+              <sc-if value="{{item.reason}}" hint-placeholder-val="{{false}}"><div style="margin-top:6px; font-size:13px; font-style:italic; color:#4a443b">{{item.reason}}</div></sc-if>
+            </div>
+          </div>
+          </sc-for>
+        </section>
+        </sc-for>
+      </div>
+      </sc-if>
+
+      <span style="flex:1"></span>
+
+    </main>
+
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":2000}}'>
+const TASKS = [
+  {id:'t131',day:'fri',ref:131,title:'Review Kerala itinerary',area:'personal',st:'done'},
+  {id:'t109f',day:'fri',ref:109,title:'Evening run or badminton',area:'personal',st:'missed',rep:'Repeats daily'},
+  {id:'t135',day:'sat',ref:135,title:'Weekly groceries',area:'personal',st:'done'},
+  {id:'t109s',day:'sat',ref:109,title:'Evening run or badminton',area:'personal',st:'done',rep:'Repeats daily'},
+  {id:'t140',day:'sun',ref:140,title:'Plan Kerala trip',area:'personal',st:'done',col:'done'},
+  {id:'t141',day:'sun',ref:141,title:'Talk about maid',area:'personal',st:'open',col:'scheduled',sd:'Dec 13'},
+  {id:'t142',day:'sun',ref:142,title:'Janjyam change',area:'personal',st:'skipped',col:'skipped'},
+  {id:'t143',day:'sun',ref:143,title:'Fish tank clean',area:'personal',st:'started',col:'progress'},
+  {id:'t144',day:'mon',mv:1,ref:144,title:'Complete Jarvis UX revamp',area:'work',st:'open',pri:1,goal:'Release Jarvis to friends',carried:'Carried 1 day',est:'2h',col:'scheduled',sd:'Dec 14'},
+  {id:'t145',day:'mon',mv:1,ref:145,title:'Fix bugs',area:'work',st:'open',pri:2,cm:'2 comments',col:'scheduled',sd:'Dec 14'},
+  {id:'t149',day:'mon',mv:1,ref:149,title:'Reply to beta testers',area:'work',st:'open',col:'scheduled',sd:'Dec 14'},
+  {id:'t146',day:'sun',ref:146,title:'Evening run or badminton',area:'personal',st:'open',rep:'Repeats daily',col:'scheduled',sd:'Dec 13'},
+  {id:'t147',ref:147,title:'Book Kerala train tickets',area:'personal',st:'open',col:'scheduled',sd:'Dec 14'},
+  {id:'t148',ref:148,title:'Pay electricity bill',area:'personal',st:'open',col:'scheduled',sd:'Dec 15'},
+  {id:'t118',ref:118,title:'Renew passport',area:'personal',st:'open',col:'review',reason:'It has waited 55 days. Still want it?'},
+  {id:'t126',ref:126,title:'Replace desk lamp',area:'personal',st:'open',col:'review',reason:'You mentioned eye strain in Tuesday’s journal.'},
+  {id:'t101',ref:101,title:'Sort old photos',area:'personal',st:'open',col:'backlog'},
+  {id:'t104',ref:104,title:'Service the scooter',area:'personal',st:'open',col:'backlog',due:'Dec 20'},
+  {id:'t107',ref:107,title:'Write a welcome note for friends',area:'work',st:'open',col:'backlog',goal:'Release Jarvis to friends'},
+  {id:'t112',ref:112,title:'Declutter the study desk',area:'personal',st:'open',col:'backlog'}
+];
+const NEUTRAL = 'padding:2px 10px; border-radius:14px; background:#ece3d2; font-size:13px; color:#1f1c18;';
+const ACCENT = 'padding:1px 9px; border-radius:14px; border:1px solid #8a5a1f; color:#8a5a1f; font-size:13px; font-weight:500;';
+const PLAIN = 'font-size:13px; color:#62594d;';
+class Component extends DCLogic {
+  renderVals() {
+    const S = this.state;
+    const view = S.view || 'week';
+    const area = S.area || 'all';
+    const over = S.over || {};
+        const self = this;
+    const set = (k, v) => self.setState({[k]: v});
+    const eff = t => over[t.id] || t.st;
+    const vis = t => (area === 'all' || t.area === area);
+    const AREA = {work:'Work', personal:'Personal'};
+    const mkRow = (t, board) => {
+      const st = eff(t);
+      const done = st === 'done', skipped = st === 'skipped', missed = st === 'missed';
+      const b = [];
+      if (t.pri) b.push({label:'Priority ' + t.pri, style: board ? NEUTRAL : ACCENT});
+      if (board && t.est) b.push({label:t.est, style:NEUTRAL});
+      if (t.goal) b.push({label:'Goal: ' + t.goal, style:ACCENT});
+      if (t.rep) b.push({label:t.rep, style:NEUTRAL});
+      if (!board && t.mv) b.push({label:'Moved from Sun', style:PLAIN});
+      if (!board && t.carried) b.push({label:t.carried, style:PLAIN});
+      if (!board && missed) b.push({label:'Missed', style:NEUTRAL});
+      b.push({label:AREA[t.area], style:NEUTRAL});
+      if (!board && t.cm) b.push({label:t.cm, style:PLAIN});
+      const circle = 'width:24px; height:24px; border-radius:50%; box-sizing:border-box; display:flex; align-items:center; justify-content:center; ' +
+        (done ? 'background:#1f1c18;' : 'border:1.5px solid #1f1c18;');
+      const cardStyle = (board ? 'position:relative; margin-bottom:8px; padding:10px;' : 'display:flex; align-items:flex-start; gap:12px; padding:12px 4px 12px 12px;') +
+        ' box-sizing:border-box; border-radius:8px; background:transparent; border:1px solid ' + '#ddd5c6;' + (board ? ' display:block;' : '');
+      return {
+        ref: t.ref, title: t.title, est: board ? '' : (t.est || ''), badges: b,
+        reason: t.reason ? '“' + t.reason + '”' : '',
+        dateLine: board ? (t.col === 'scheduled' ? t.sd : (t.due ? 'due ' + t.due : '')) : '',
+        hasCheck: !missed, noCheck: missed, isDone: done, struck: done, circle, cardStyle,
+        titleStyle: 'font-size:16px; font-weight:500; line-height:1.35; color:' + (done || missed ? '#4a443b' : '#1f1c18') + ';',
+        checkLabel: (done ? 'Mark ' + t.title + ' not done' : 'Complete ' + t.title),
+        toggle: () => set('over', Object.assign({}, over, {[t.id]: done ? 'open' : 'done'}))
+      };
+    };
+    const week = TASKS.filter(t => t.day && vis(t));
+    const dayDefs = [['fri','Friday, December 11'],['sat','Saturday, December 12'],['sun','Sunday, December 13 — Today'],['mon','Monday, December 14']];
+    const days = dayDefs.map(d => {
+      // done tasks sink to the bottom of their day, as today
+      const ts = week.filter(t => t.day === d[0]);
+      const rank = t => eff(t) === 'done' ? 1 : 0;
+      const ordered = ts.map((t, i) => [t, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(x => x[0]);
+      return {id:'day-' + d[0], heading:d[1], isToday: d[0] === 'sun', count: ts.length + (ts.length === 1 ? ' task' : ' tasks'), rows: ordered.map(t => mkRow(t, false)), n: ts.length};
+    }).filter(d => d.n > 0 || d.isToday);
+    const colDefs = [['review','Pending review'],['backlog','Backlog'],['scheduled','Scheduled'],['progress','In progress'],['done','Done'],['skipped','Skipped']];
+    const board = TASKS.filter(t => t.col && vis(t));
+    const columns = colDefs.map(c => {
+      const ts = board.filter(t => t.col === c[0]);
+      return {id:'col-' + c[0], label:c[1], count: ts.length, empty: ts.length === 0, rows: ts.map(t => mkRow(t, true))};
+    });
+    const shown = view === 'week' ? week.length : board.length;
+    const pool = view === 'week' ? TASKS.filter(t => t.day).length : TASKS.filter(t => t.col).length;
+    const tab = on => 'padding:0 4px; border:none; background:none; font-family:Fraunces,Georgia,serif; font-weight:400; font-size:36px; line-height:1.15; letter-spacing:-0.01em; color:' + (on ? '#1f1c18' : '#8c8270') + ';';
+    const pill = on => 'min-height:44px; padding:0 14px; border-radius:22px; font-size:14px; color:#1f1c18; background:#ece3d2; border:1px solid ' + (on ? '#8a5a1f; font-weight:500;' : 'transparent;');
+    const chips = [];
+    if (area !== 'all') chips.push({label:'Life area: ' + AREA[area], removeLabel:'Remove Life area: ' + AREA[area], remove: () => set('area', 'all')});
+    if (!S.noSched) chips.push({label:'Scheduled: this week', removeLabel:'Remove Scheduled: this week', remove: () => set('noSched', true)});
+    return {
+      ...this.shellVals(),
+      isWeek: view === 'week', isBoard: view === 'board',
+      weekSel: view === 'week' ? 'true' : 'false', boardSel: view === 'board' ? 'true' : 'false',
+      weekTabStyle: tab(view === 'week'), boardTabStyle: tab(view === 'board'),
+      showWeek: () => set('view', 'week'), showBoard: () => set('view', 'board'),
+      areaAllSel: area === 'all' ? 'true' : 'false', areaWorkSel: area === 'work' ? 'true' : 'false', areaPersonalSel: area === 'personal' ? 'true' : 'false',
+      areaAllStyle: pill(area === 'all'), areaWorkStyle: pill(area === 'work'), areaPersonalStyle: pill(area === 'personal'),
+      areaAll: () => set('area', 'all'), areaWork: () => set('area', 'work'), areaPersonal: () => set('area', 'personal'),
+      clearAll: () => self.setState({area: 'all', noSched: true}),
+      chips, hasChips: chips.length > 0,
+      noop: e => { if (e && e.preventDefault) e.preventDefault(); },
+      showing: 'Showing ' + shown + ' of ' + pool,
+      days, columns
+    };
+  }
+  shellVals() {
+    const menuOpen = !!this.state.menu;
+    const railOpen = this.state.rail !== 'closed';
+    return {
+      menuShown: menuOpen, menuOpen: menuOpen ? 'true' : 'false',
+      railOpen: railOpen, railClosed: !railOpen,
+      toggleMenu: () => this.setState({menu: !this.state.menu}),
+      toggleRail: () => this.setState({rail: railOpen ? 'closed' : 'open'})
+    };
+  }
+}
+</script>
+</body>
+</html>

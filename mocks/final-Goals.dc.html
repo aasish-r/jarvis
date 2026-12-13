@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Goals · Look A</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Fraunces:opsz,wght@9..144,400;9..144,500&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#8a5a1f}a:hover{color:#5e3c1b}
+button{font-family:inherit;cursor:pointer}
+button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid #8a5a1f;outline-offset:2px}
+.row:hover,.row:focus-within{background:#efe9dd}
+.row:hover .ctl,.row:focus-within .ctl{opacity:1}
+.nav:hover{color:#1f1c18}
+.mi:hover,.mi:focus-visible{background:#efe9dd}
+</style>
+</helmet>
+<div style="max-width: 1440px; min-height: 1500px; margin: 0 auto; box-sizing: border-box; position: relative; display: flex; flex-direction: column; font-family: Inter, system-ui, sans-serif; font-size: 15px; line-height: 1.5; background: #f7f4ee; color: #1f1c18">
+
+  <header style="position:relative; display:flex; flex-wrap:wrap; align-items:center; gap:4px 20px; padding:0 20px; min-height:56px; border-bottom:1px solid #ddd5c6">
+    <nav aria-label="Main" style="display:flex; flex-wrap:wrap; align-items:center; gap:0 4px">
+      <a class="nav" href="#" aria-label="Home" title="Home" style="color:#4a443b; text-decoration:none; padding:15px 10px; display:inline-flex; align-items:center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11l8-7 8 7"/><path d="M6 10v10h12V10"/></svg></a>
+      <a class="nav" href="#" style="color:#4a443b; text-decoration:none; padding:15px 10px">Reflect ▾</a>
+      <a class="nav" href="#" style="color:#4a443b; text-decoration:none; padding:15px 10px">Health</a>
+      <a href="#" aria-current="page" style="color:#1f1c18; text-decoration:none; font-weight:600; padding:15px 10px 12px; border-bottom:3px solid #8a5a1f">Planner ▾</a>
+      <a class="nav" href="#" style="color:#4a443b; text-decoration:none; padding:15px 10px">Money</a>
+    </nav>
+    <span style="flex:1"></span>
+    <!-- Running chip: keep ONLY while a Focus session runs -->
+    <div style="display:flex; align-items:center; gap:4px 10px; padding:4px 4px 4px 14px; border-radius:26px; background:#ece3d2">
+      <span style="width:8px; height:8px; border-radius:50%; background:#c89b63"></span>
+      <span style="font-size:14px; font-weight:500">Focusing <span style="color:#8a5a1f; font-weight:600">42:00</span></span>
+      <button style="min-height:36px; padding:0 14px; border-radius:18px; border:1px solid #8a5a1f; background:transparent; color:#8a5a1f; font-size:14px; font-weight:500">Finish</button>
+    </div>
+    <button aria-label="Notifications" style="width:44px; height:44px; border:none; background:none; color:#4a443b"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 17V11a6 6 0 0112 0v6l1.5 2h-15z"/><path d="M10 21h4"/></svg></button>
+    <div style="position:relative">
+      <button onClick="{{toggleMenu}}" aria-haspopup="menu" aria-expanded="{{menuOpen}}" style="min-height:44px; padding:0 8px; border:none; background:none; color:#1f1c18; font-size:14px">Aasish ▾</button>
+      <sc-if value="{{menuShown}}" hint-placeholder-val="{{false}}">
+      <div role="menu" aria-label="Account" style="position:absolute; right:0; top:46px; z-index:10; min-width:180px; padding:6px; background:#fdfbf7; border:1px solid #cfc6b6; border-radius:8px; box-shadow:0 8px 24px rgba(31,28,24,.14)">
+        <button class="mi" role="menuitem" style="display:block; width:100%; min-height:44px; padding:0 12px; border:none; border-radius:6px; background:none; text-align:left; color:#1f1c18; font-size:14px">Settings</button>
+        <div role="separator" style="height:1px; margin:4px 6px; background:#ddd5c6"></div>
+        <button class="mi" role="menuitem" style="display:block; width:100%; min-height:44px; padding:0 12px; border:none; border-radius:6px; background:none; text-align:left; color:#1f1c18; font-size:14px">Log out</button>
+      </div>
+      </sc-if>
+    </div>
+  </header>
+
+  <div style="display:flex; flex-wrap:wrap; flex:1; min-height:0">
+
+    <sc-if value="{{railOpen}}" hint-placeholder-val="{{true}}">
+    <aside aria-label="Conversation with Jarvis" style="flex:1 1 300px; max-width:340px; box-sizing:border-box; display:flex; flex-direction:column; background:#f1ece2; border-right:1px solid #ddd5c6; padding:12px 20px 16px; min-height:520px">
+      <div style="display:flex; align-items:center; gap:4px; margin-bottom:16px">
+        <span style="font-weight:600; font-size:16px; flex:1">Jarvis</span>
+        <button style="min-height:44px; padding:0 8px; border:none; background:none; color:#8a5a1f; font-size:14px; font-weight:500">New chat</button>
+        <button onClick="{{toggleRail}}" aria-label="Collapse conversation" title="Collapse (Ctrl+.)" style="width:44px; height:44px; margin-right:-12px; border:none; background:none; color:#4a443b"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 6l-6 6 6 6M18 6l-6 6 6 6"/></svg></button>
+      </div>
+      <div style="flex:1">
+        <p style="margin:0 0 6px; font-size:13px; color:#62594d">You · 18:04</p>
+        <p style="margin:0 0 20px; max-width:34ch">Log a note on Release Jarvis to friends: two friends set it up alone.</p>
+        <p style="margin:0 0 6px; font-size:13px; color:#62594d">Jarvis · 18:05</p>
+        <p style="margin:0; max-width:34ch">Added to Progress notes as 12 Dec. Say undo if you want it removed.</p>
+      </div>
+      <form style="display:flex; align-items:center; gap:8px; border-top:1px solid #ddd5c6; padding-top:14px">
+        <label for="say" style="position:absolute; left:-9999px">Message Jarvis</label>
+        <input id="say" placeholder="Ask Jarvis…" style="flex:1; min-width:0; min-height:44px; box-sizing:border-box; border:none; border-bottom:1px solid #62594d; background:transparent; font:inherit; color:#1f1c18; padding:0 2px">
+        <button type="button" style="min-height:44px; padding:0 16px; border-radius:8px; border:none; background:#1f1c18; color:#f7f4ee; font-size:14px; font-weight:500">Send</button>
+      </form>
+    </aside>
+    </sc-if>
+    <sc-if value="{{railClosed}}" hint-placeholder-val="{{false}}">
+    <aside aria-label="Conversation with Jarvis, collapsed" style="flex:0 0 56px; width:56px; box-sizing:border-box; display:flex; flex-direction:column; align-items:center; gap:14px; padding-top:14px; background:#f1ece2; border-right:1px solid #ddd5c6; min-height:520px">
+      <span style="position:relative; width:32px; height:32px; border-radius:50%; background:#1f1c18; color:#f7f4ee; display:flex; align-items:center; justify-content:center; font-family:Fraunces,Georgia,serif; font-size:18px" aria-hidden="true">J<span style="position:absolute; right:-2px; top:-2px; width:10px; height:10px; border-radius:50%; background:#8a5a1f; border:2px solid #f1ece2"></span></span>
+      <span style="position:absolute; left:-9999px">1 unread message from Jarvis</span>
+      <button onClick="{{toggleRail}}" aria-label="Expand conversation" title="Expand (Ctrl+.)" style="width:44px; height:44px; border:none; background:none; color:#4a443b"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l6 6-6 6M13 6l6 6-6 6"/></svg></button>
+    </aside>
+    </sc-if>
+
+    <main style="flex:999 1 560px; min-width:0; box-sizing:border-box; padding:28px 40px 24px">
+
+      <h1 style="margin:0 0 24px; font-family:Fraunces,Georgia,serif; font-weight:400; font-size:36px; line-height:1.15; letter-spacing:-0.01em">Goals</h1>
+      <div style="display:flex; flex-wrap:wrap; gap:32px; align-items:flex-start">
+
+        <nav aria-label="Goals" style="flex:0 1 260px; min-width:220px">
+          <ul style="list-style:none; margin:0; padding:0">
+            <li><a href="#" aria-current="page" style="display:flex; align-items:center; min-height:56px; box-sizing:border-box; padding:0 12px; border-radius:8px; background:#efe9dd; color:#1f1c18; text-decoration:none; font-size:16px; font-weight:600">Release Jarvis to friends</a></li>
+            <li><a class="nav" href="#" style="display:flex; align-items:center; min-height:56px; box-sizing:border-box; padding:0 12px; color:#4a443b; text-decoration:none; font-size:16px">Become indispensable at work</a></li>
+            <li><a class="nav" href="#" style="display:flex; align-items:center; min-height:56px; box-sizing:border-box; padding:0 12px; color:#4a443b; text-decoration:none; font-size:16px">Run a half marathon</a></li>
+          </ul>
+          <button style="min-height:44px; padding:0 12px; margin-top:8px; border:none; background:none; color:#8a5a1f; font-size:14px; font-weight:500">New goal</button>
+        </nav>
+
+        <section aria-labelledby="gt" style="flex:999 1 420px; min-width:0; max-width:760px">
+          <div style="display:flex; flex-wrap:wrap; align-items:flex-start; justify-content:space-between; gap:8px 16px">
+            <div>
+              <h2 id="gt" style="margin:0 0 8px; font-size:24px; font-weight:600; line-height:1.3">Release Jarvis to friends</h2>
+              <div style="display:flex; gap:8px; align-items:center"><span style="padding:4px 12px; border-radius:14px; background:#ece3d2; font-size:13px">Personal</span><span style="font-size:13px; color:#62594d">Active · worked on 4 days this week</span></div>
+            </div>
+            <div style="display:flex; align-items:center; position:relative">
+              <button style="min-height:44px; padding:0 12px; border:none; background:none; color:#8a5a1f; font-size:14px; font-weight:500">Edit</button>
+              <button onClick="{{toggleMore}}" aria-haspopup="menu" aria-expanded="{{moreOpen}}" aria-label="More for Release Jarvis to friends" style="width:44px; height:44px; border:none; background:none; color:#4a443b"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>
+              <sc-if value="{{moreShown}}" hint-placeholder-val="{{false}}">
+              <div role="menu" aria-label="More for Release Jarvis to friends" style="position:absolute; right:0; top:46px; z-index:10; min-width:200px; padding:6px; background:#fdfbf7; border:1px solid #cfc6b6; border-radius:8px; box-shadow:0 8px 24px rgba(31,28,24,.14)">
+                <button class="mi" role="menuitem" style="display:block; width:100%; min-height:44px; padding:0 12px; border:none; border-radius:6px; background:none; text-align:left; color:#1f1c18; font-size:14px">Deactivate</button>
+                <div role="separator" style="height:1px; margin:4px 6px; background:#ddd5c6"></div>
+                <button class="mi" role="menuitem" onClick="{{delGoal}}" style="display:block; width:100%; min-height:44px; padding:0 12px; border:none; border-radius:6px; background:none; text-align:left; color:#a8452c; font-size:14px">Delete</button>
+              </div>
+              </sc-if>
+            </div>
+          </div>
+
+          <div style="margin-top:28px">
+            <div style="display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:4px 16px">
+              <span style="font-size:16px; font-weight:500">Friends using it</span>
+              <span style="font-size:13px; color:#62594d">by 31 Jan</span>
+            </div>
+            <div style="display:flex; align-items:center; gap:16px; margin-top:6px">
+              <span style="font-size:32px; font-weight:500; line-height:1.2">5 <span style="font-size:16px; font-weight:400; color:#4a443b">of 8</span></span>
+              <div role="img" aria-label="5 of 8 friends" style="flex:1; max-width:360px; height:8px; border-radius:4px; background:#ddd5c6"><div style="width:62.5%; height:8px; border-radius:4px; background:#c89b63"></div></div>
+            </div>
+          </div>
+
+          <h3 style="margin:32px 0 4px; font-size:20px; font-weight:600; line-height:1.3">Habits</h3>
+          <ul style="list-style:none; margin:0; padding:0">
+            <li class="row" style="display:flex; flex-wrap:wrap; align-items:center; gap:0 16px; min-height:56px; padding:0 12px; border-radius:8px">
+              <span style="flex:1 1 200px; font-size:16px; font-weight:500">Invite two friends</span>
+              <span style="font-size:13px; color:#4a443b">1 done · 1 left this week</span>
+            </li>
+            <li class="row" style="display:flex; flex-wrap:wrap; align-items:center; gap:0 16px; min-height:56px; padding:0 12px; border-radius:8px">
+              <span style="flex:1 1 200px; font-size:16px; font-weight:500">Ask one friend for feedback</span>
+              <span style="font-size:13px; color:#4a443b">1 done · 0 left this week</span>
+            </li>
+          </ul>
+
+          <section aria-labelledby="pn" style="margin-top:32px; border-top:1px solid #ddd5c6; padding-top:20px">
+            <div style="display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:4px 16px; margin-bottom:8px">
+              <h3 id="pn" style="margin:0; font-size:20px; font-weight:600; line-height:1.3">Progress notes</h3>
+            </div>
+            <ul style="list-style:none; margin:0; padding:0">
+              <sc-for list="{{notes}}" as="n" hint-placeholder-count="3">
+                <li style="display:flex; gap:16px; padding:12px 0">
+                  <span style="flex:none; width:52px; font-size:14px; font-weight:500; color:#4a443b; padding-top:1px">{{n.date}}</span>
+                  <span role="img" aria-label="{{n.moodLabel}}" title="{{n.mood}}" style="flex:none; width:20px; height:20px; margin-top:2px"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8.5" fill="none" stroke="#8c8270" stroke-width="1.5"/><circle cx="10" cy="10" r="{{n.r}}" fill="#4a443b"/></svg></span>
+                  <div style="flex:1; min-width:0">
+                    <p style="margin:0; font-size:15px; line-height:1.5">{{n.body}}</p>
+                    <sc-if value="{{n.hasSub}}" hint-placeholder-val="{{false}}"><p style="margin:2px 0 0; font-size:13px; color:#62594d">{{n.sub}}</p></sc-if>
+                  </div>
+                  <button onClick="{{n.del}}" aria-label="Delete note {{n.date}}" style="flex:none; min-height:44px; padding:0 8px; border:none; background:none; color:#a8452c; font-size:14px; font-weight:500">Delete</button>
+                </li>
+              </sc-for>
+            </ul>
+            <sc-if value="{{closed}}" hint-placeholder-val="{{true}}">
+              <button onClick="{{toggle}}" aria-expanded="false" style="min-height:44px; padding:0 12px 0 68px; border:none; background:none; color:#8a5a1f; font-size:14px; font-weight:500">11 earlier notes</button>
+            </sc-if>
+            <sc-if value="{{opened}}" hint-placeholder-val="{{false}}">
+              <button onClick="{{toggle}}" aria-expanded="true" style="min-height:44px; padding:0 12px 0 68px; border:none; background:none; color:#8a5a1f; font-size:14px; font-weight:500">Show fewer</button>
+            </sc-if>
+          </section>
+        </section>
+      </div>
+
+    </main>
+  </div>
+  <sc-if value="{{toastShown}}" hint-placeholder-val="{{true}}">
+  <div role="status" style="position:absolute; left:50%; bottom:24px; transform:translateX(-50%); z-index:20; display:flex; align-items:center; gap:8px 12px; max-width:calc(100% - 32px); box-sizing:border-box; padding:4px 4px 4px 18px; border-radius:10px; background:#1f1c18; color:#f7f4ee; font-size:14px; box-shadow:0 8px 24px rgba(31,28,24,.25)">
+    <span>{{toastText}} · </span>
+    <button onClick="{{undo}}" style="min-height:44px; padding:0 14px; border:none; border-radius:8px; background:none; color:#f0cf9d; font-size:14px; font-weight:600">Undo</button>
+  </div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1500}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const menuOpen = !!this.state.menu;
+    const railOpen = this.state.rail !== 'closed';
+    const words = {1:'rough', 2:'low', 3:'okay', 4:'good', 5:'great'};
+    const raw = [
+      ['12 Dec',5,'','Two friends installed it on their own phones and finished setup without asking me anything.'],
+      ['10 Dec',4,'Fix onboarding','Fixed the sign-in loop on Android. Sent invites to four more people.'],
+      ['9 Dec',3,'','One invite email landed in spam. Moved the sender to a verified domain.'],
+      ['7 Dec',4,'','Asked the first two friends for feedback. Both said the Today page was clear.'],
+      ['6 Dec',4,'','Wrote the one-page guide: what Jarvis is, what it is not, how to reset.'],
+      ['5 Dec',3,'Backups','Restore works again and a nightly check now runs.'],
+      ['3 Dec',1,'Backups','Backup restore failed on the staging copy. Lost an evening to it.'],
+      ['1 Dec',4,'','Picked five friends for the first wave.'],
+      ['30 Nov',3,'','Pricing came up twice. Decided it stays free for friends.'],
+      ['29 Nov',2,'','Slow week for code. Most of it went on privacy questions.'],
+      ['28 Nov',4,'','Privacy page drafted and read through with one friend.'],
+      ['27 Nov',3,'','Trimmed the setup steps in the prototype. Still too long.'],
+      ['25 Nov',3,'Fix onboarding','First-launch crash for new accounts traced to one cause.'],
+      ['23 Nov',4,'','Set the bar: a friend can set up alone in ten minutes.']
+    ];
+    const gone = this.state.gone || [];
+    const all = raw.filter(r => gone.indexOf(r[0]) < 0).map(r => ({date: r[0], mood: words[r[1]], moodLabel: 'Mood: ' + words[r[1]], r: (r[1] * 1.5 + 0.5).toFixed(1), body: r[3], del: () => this.setState({gone: gone.concat([r[0]]), toast: 'Deleted note ' + r[0], kind: 'note', more: false}), hasSub: !!r[2], sub: r[2]}));
+    return {
+      delGoal: () => this.setState({more: false, toast: 'Deleted goal Release Jarvis to friends', kind: 'goal'}),
+      toastShown: !!this.state.toast,
+      toastText: this.state.toast || '',
+      undo: () => this.setState({toast: '', gone: this.state.kind === 'note' ? gone.slice(0, -1) : gone}),
+      toggleMore: () => this.setState({more: !this.state.more}),
+      moreShown: !!this.state.more,
+      moreOpen: this.state.more ? 'true' : 'false',
+      closed: !this.state.notesOpen,
+      opened: !!this.state.notesOpen,
+      toggle: () => this.setState({notesOpen: !this.state.notesOpen}),
+      notes: (this.state.notesOpen ? all : all.slice(0, 3)),
+      menuShown: menuOpen,
+      menuOpen: menuOpen ? 'true' : 'false',
+      railOpen: railOpen,
+      railClosed: !railOpen,
+      toggleMenu: () => this.setState({menu: !this.state.menu}),
+      toggleRail: () => this.setState({rail: railOpen ? 'closed' : 'open'})
+    };
+  }
+}
+</script>
+</body>
+</html>

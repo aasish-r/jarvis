@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Journal · Look A</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Fraunces:opsz,wght@9..144,400;9..144,500&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#8a5a1f}a:hover{color:#5e3c1b}
+button{font-family:inherit;cursor:pointer}
+button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid #8a5a1f;outline-offset:2px}
+.row:hover,.row:focus-within{background:#efe9dd}
+.row:hover .ctl,.row:focus-within .ctl{opacity:1}
+.nav:hover{color:#1f1c18}
+.mi:hover,.mi:focus-visible{background:#efe9dd}
+</style>
+</helmet>
+<div style="max-width: 1440px; min-height: 1200px; margin: 0 auto; box-sizing: border-box; display: flex; flex-direction: column; font-family: Inter, system-ui, sans-serif; font-size: 15px; line-height: 1.5; background: #f7f4ee; color: #1f1c18">
+
+  <header style="position:relative; display:flex; flex-wrap:wrap; align-items:center; gap:4px 20px; padding:0 20px; min-height:56px; border-bottom:1px solid #ddd5c6">
+    <nav aria-label="Main" style="display:flex; flex-wrap:wrap; align-items:center; gap:0 4px">
+      <a class="nav" href="#" aria-label="Home" title="Home" style="color:#4a443b; text-decoration:none; padding:15px 10px; display:inline-flex; align-items:center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11l8-7 8 7"/><path d="M6 10v10h12V10"/></svg></a>
+      <a href="#" aria-current="page" style="color:#1f1c18; text-decoration:none; font-weight:600; padding:15px 10px 12px; border-bottom:3px solid #8a5a1f">Reflect ▾</a>
+      <a class="nav" href="#" style="color:#4a443b; text-decoration:none; padding:15px 10px">Health</a>
+      <a class="nav" href="#" style="color:#4a443b; text-decoration:none; padding:15px 10px">Planner ▾</a>
+      <a class="nav" href="#" style="color:#4a443b; text-decoration:none; padding:15px 10px">Money</a>
+    </nav>
+    <span style="flex:1"></span>
+    <!-- Running chip: keep ONLY while a Focus session runs -->
+    <div style="display:flex; align-items:center; gap:4px 10px; padding:4px 4px 4px 14px; border-radius:26px; background:#ece3d2">
+      <span style="width:8px; height:8px; border-radius:50%; background:#c89b63"></span>
+      <span style="font-size:14px; font-weight:500">Focusing <span style="color:#8a5a1f; font-weight:600">42:00</span></span>
+      <button style="min-height:36px; padding:0 14px; border-radius:18px; border:1px solid #8a5a1f; background:transparent; color:#8a5a1f; font-size:14px; font-weight:500">Finish</button>
+    </div>
+    <button aria-label="Notifications" style="width:44px; height:44px; border:none; background:none; color:#4a443b"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 17V11a6 6 0 0112 0v6l1.5 2h-15z"/><path d="M10 21h4"/></svg></button>
+    <div style="position:relative">
+      <button onClick="{{toggleMenu}}" aria-haspopup="menu" aria-expanded="{{menuOpen}}" style="min-height:44px; padding:0 8px; border:none; background:none; color:#1f1c18; font-size:14px">Aasish ▾</button>
+      <sc-if value="{{menuShown}}" hint-placeholder-val="{{false}}">
+      <div role="menu" aria-label="Account" style="position:absolute; right:0; top:46px; z-index:10; min-width:180px; padding:6px; background:#fdfbf7; border:1px solid #cfc6b6; border-radius:8px; box-shadow:0 8px 24px rgba(31,28,24,.14)">
+        <button class="mi" role="menuitem" style="display:block; width:100%; min-height:44px; padding:0 12px; border:none; border-radius:6px; background:none; text-align:left; color:#1f1c18; font-size:14px">Settings</button>
+        <div role="separator" style="height:1px; margin:4px 6px; background:#ddd5c6"></div>
+        <button class="mi" role="menuitem" style="display:block; width:100%; min-height:44px; padding:0 12px; border:none; border-radius:6px; background:none; text-align:left; color:#1f1c18; font-size:14px">Log out</button>
+      </div>
+      </sc-if>
+    </div>
+  </header>
+
+  <div style="display:flex; flex-wrap:wrap; flex:1; min-height:0">
+
+    <sc-if value="{{railOpen}}" hint-placeholder-val="{{true}}">
+    <aside aria-label="Conversation with Jarvis" style="flex:1 1 300px; max-width:340px; box-sizing:border-box; display:flex; flex-direction:column; background:#f1ece2; border-right:1px solid #ddd5c6; padding:12px 20px 16px; min-height:520px">
+      <div style="display:flex; align-items:center; gap:4px; margin-bottom:16px">
+        <span style="font-weight:600; font-size:16px; flex:1">Jarvis</span>
+        <button style="min-height:44px; padding:0 8px; border:none; background:none; color:#8a5a1f; font-size:14px; font-weight:500">New chat</button>
+        <button onClick="{{toggleRail}}" aria-label="Collapse conversation" title="Collapse (Ctrl+.)" style="width:44px; height:44px; margin-right:-12px; border:none; background:none; color:#4a443b"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 6l-6 6 6 6M18 6l-6 6 6 6"/></svg></button>
+      </div>
+      <div style="flex:1">
+        <p style="margin:0 0 6px; font-size:13px; color:#62594d">You · 18:21</p>
+        <p style="margin:0 0 4px; max-width:34ch">Let's talk about note 2: Add 'Plan Kerala trip' for today?</p>
+        <p style="margin:0 0 20px; font-size:13px; color:#62594d">From "- Plan kerala trip"</p>
+        <p style="margin:0 0 6px; font-size:13px; color:#62594d">Jarvis · 18:21</p>
+        <p style="margin:0 0 20px; max-width:34ch">I can add it to today's list, schedule it for a time, or leave it as a note. Which one?</p>
+        <p style="margin:0 0 6px; font-size:13px; color:#62594d">You · 18:22</p>
+        <p style="margin:0 0 20px; max-width:34ch">Add it for tomorrow morning instead.</p>
+        <p style="margin:0 0 6px; font-size:13px; color:#62594d">Jarvis · 18:22</p>
+        <p style="margin:0; max-width:34ch">Added Plan Kerala trip for Mon 14 Dec, 9:00 · <button style="min-height:44px; padding:0 4px; border:none; background:none; color:#8a5a1f; font-size:15px; font-weight:500">Undo</button></p>
+      </div>
+      <form style="display:flex; align-items:center; gap:8px; border-top:1px solid #ddd5c6; padding-top:14px">
+        <label for="say" style="position:absolute; left:-9999px">Message Jarvis</label>
+        <input id="say" placeholder="Ask Jarvis…" style="flex:1; min-width:0; min-height:44px; box-sizing:border-box; border:none; border-bottom:1px solid #62594d; background:transparent; font:inherit; color:#1f1c18; padding:0 2px">
+        <button type="button" style="min-height:44px; padding:0 16px; border-radius:8px; border:none; background:#1f1c18; color:#f7f4ee; font-size:14px; font-weight:500">Send</button>
+      </form>
+    </aside>
+    </sc-if>
+    <sc-if value="{{railClosed}}" hint-placeholder-val="{{false}}">
+    <aside aria-label="Conversation with Jarvis, collapsed" style="flex:0 0 56px; width:56px; box-sizing:border-box; display:flex; flex-direction:column; align-items:center; gap:14px; padding-top:14px; background:#f1ece2; border-right:1px solid #ddd5c6; min-height:520px">
+      <span style="position:relative; width:32px; height:32px; border-radius:50%; background:#1f1c18; color:#f7f4ee; display:flex; align-items:center; justify-content:center; font-family:Fraunces,Georgia,serif; font-size:18px" aria-hidden="true">J<span style="position:absolute; right:-2px; top:-2px; width:10px; height:10px; border-radius:50%; background:#8a5a1f; border:2px solid #f1ece2"></span></span>
+      <span style="position:absolute; left:-9999px">1 unread message from Jarvis</span>
+      <button onClick="{{toggleRail}}" aria-label="Expand conversation" title="Expand (Ctrl+.)" style="width:44px; height:44px; border:none; background:none; color:#4a443b"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l6 6-6 6M13 6l6 6-6 6"/></svg></button>
+    </aside>
+    </sc-if>
+
+    <main style="flex:999 1 560px; min-width:0; box-sizing:border-box; padding:28px 40px 24px">
+      <h1 style="margin:0 0 20px; font-family:Fraunces,Georgia,serif; font-weight:400; font-size:36px; line-height:1.15; letter-spacing:-0.01em">Journal</h1>
+
+      <div style="position:relative; display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; margin-bottom:32px">
+        <button onClick="{{toggleMonth}}" aria-haspopup="dialog" aria-expanded="{{monthAria}}" style="min-height:44px; padding:0 8px 0 0; border:none; background:none; color:#1f1c18; font-size:16px; font-weight:600">December 2026 ▾</button>
+        <button aria-label="Previous week" style="width:44px; height:44px; border:none; background:none; color:#4a443b"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
+        <div role="group" aria-label="Week of Monday 7 to Sunday 13 December" style="display:flex; align-items:flex-start; gap:2px">
+          <sc-for list="{{week}}" as="d" hint-placeholder-count="7">
+          <button aria-label="{{d.label}}" aria-current="{{d.cur}}" style="width:52px; min-height:64px; border:none; background:none; padding:4px 0 0; display:flex; flex-direction:column; align-items:center; gap:2px; color:#4a443b">
+            <span style="font-size:12px; color:#62594d">{{d.name}}</span>
+            <span style="{{d.num}}">{{d.n}}</span>
+            <span style="{{d.dot}}"></span>
+          </button>
+          </sc-for>
+        </div>
+        <button aria-label="Next week" style="width:44px; height:44px; border:none; background:none; color:#4a443b"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+        <button style="min-height:44px; padding:0 8px; border:none; background:none; color:#8a5a1f; font-size:14px; font-weight:500">Today</button>
+        <span style="flex:1"></span>
+        <span style="font-size:13px; color:#62594d" role="status">Saved</span>
+        <sc-if value="{{monthShown}}" hint-placeholder-val="{{false}}">
+        <div role="dialog" aria-label="Choose a month" style="position:absolute; left:0; top:48px; z-index:10; width:280px; box-sizing:border-box; padding:12px; background:#fdfbf7; border:1px solid #cfc6b6; border-radius:8px; box-shadow:0 8px 24px rgba(31,28,24,.14)">
+          <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:6px">
+            <button aria-label="Previous month" style="width:44px; height:44px; border:none; background:none; color:#4a443b"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
+            <span style="font-weight:600">December 2026</span>
+            <button aria-label="Next month" style="width:44px; height:44px; border:none; background:none; color:#4a443b"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+          </div>
+          <div style="display:grid; grid-template-columns:repeat(7,1fr); text-align:center; font-size:12px; color:#62594d"><span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span><span>Su</span></div>
+          <div style="display:grid; grid-template-columns:repeat(7,1fr); text-align:center">
+            <span></span>
+            <sc-for list="{{month}}" as="m" hint-placeholder-count="13">
+            <button aria-label="{{m.label}}" style="{{m.style}}">{{m.n}}<span style="{{m.dot}}"></span></button>
+            </sc-for>
+          </div>
+        </div>
+        </sc-if>
+      </div>
+
+      <div style="display:flex; flex-wrap:wrap; gap:32px 48px; align-items:flex-start">
+
+        <section aria-label="Entry for Sunday 13 December" style="flex:999 1 440px; min-width:0; max-width:660px">
+          <h2 style="margin:0; font-family:Fraunces,Georgia,serif; font-weight:400; font-size:36px; line-height:1.15; letter-spacing:-0.01em">How was today?</h2>
+          <p style="margin:6px 0 0; font-size:13px; color:#62594d">Sunday, 13 December</p>
+          <div style="margin:24px 0 0">
+            <sc-for list="{{lines}}" as="ln" hint-placeholder-count="12">
+            <div onMouseEnter="{{ln.hot}}" onMouseLeave="{{ln.cool}}" style="{{ln.style}}">
+              <span style="{{ln.gutter}}"><sc-if value="{{ln.hasN}}" hint-placeholder-val="{{false}}"><span aria-label="Note {{ln.n}}" style="{{ln.mark}}">{{ln.n}}</span></sc-if></span>
+              <span style="flex:1; min-width:0">{{ln.text}}</span>
+            </div>
+            </sc-for>
+          </div>
+        </section>
+
+        <section aria-label="Notes from this entry" style="flex:1 1 300px; max-width:360px; min-width:0">
+          <h2 style="margin:0 0 8px; font-size:13px; font-weight:600; color:#62594d">5 things from this entry · {{openCount}} need your OK</h2>
+          <ol style="list-style:none; margin:0; padding:0">
+            <sc-for list="{{notes}}" as="nt" hint-placeholder-count="5">
+            <li onMouseEnter="{{nt.hot}}" onMouseLeave="{{nt.cool}}" style="{{nt.style}}">
+              <span style="{{nt.ring}}">{{nt.n}}</span>
+              <div style="flex:1; min-width:0">
+                <p style="margin:0; font-weight:500">{{nt.label}}</p>
+                <sc-if value="{{nt.needs}}" hint-placeholder-val="{{true}}">
+                <p style="margin:2px 0 0; font-size:13px; color:#8a5a1f; font-weight:600">Needs your OK</p>
+                <div style="display:flex; flex-wrap:wrap; align-items:center; gap:4px 6px; margin-top:6px">
+                  <button onClick="{{nt.accept}}" style="min-height:44px; padding:0 14px; border-radius:8px; border:none; background:#1f1c18; color:#f7f4ee; font-size:14px; font-weight:500">Add task: {{nt.title}}</button>
+                  <button onClick="{{nt.leave}}" style="min-height:44px; padding:0 14px; border-radius:8px; border:1px solid #62594d; background:transparent; color:#1f1c18; font-size:14px">Leave it</button>
+                  <button style="min-height:44px; padding:0 8px; border:none; background:none; color:#8a5a1f; font-size:14px; font-weight:500">Discuss</button>
+                </div>
+                </sc-if>
+                <sc-if value="{{nt.done}}" hint-placeholder-val="{{false}}">
+                <div style="display:flex; align-items:center; gap:2px">
+                  <button onClick="{{nt.undo}}" style="min-height:44px; padding:0 12px 0 0; border:none; background:none; color:#4a443b; font-size:14px">Undo</button>
+                  <button style="min-height:44px; padding:0 8px; border:none; background:none; color:#8a5a1f; font-size:14px; font-weight:500">Discuss</button>
+                </div>
+                </sc-if>
+                <sc-if value="{{nt.left}}" hint-placeholder-val="{{false}}">
+                <div style="display:flex; align-items:center; gap:2px">
+                  <span style="font-size:13px; color:#62594d">Left alone</span>
+                  <button onClick="{{nt.undo}}" style="min-height:44px; padding:0 8px 0 12px; border:none; background:none; color:#4a443b; font-size:14px">Undo</button>
+                  <button style="min-height:44px; padding:0 8px; border:none; background:none; color:#8a5a1f; font-size:14px; font-weight:500">Discuss</button>
+                </div>
+                </sc-if>
+              </div>
+            </li>
+            </sc-for>
+          </ol>
+        </section>
+      </div>
+
+      <section aria-labelledby="refl" style="margin-top:48px; border-top:1px solid #ddd5c6; padding-top:20px">
+        <h2 id="refl" style="margin:0 0 16px; font-size:20px; font-weight:600; line-height:1.3">Reflections</h2>
+        <div style="display:flex; flex-wrap:wrap; gap:24px 64px">
+          <div style="flex:1 1 320px; max-width:520px">
+            <h3 style="margin:0 0 6px; font-size:13px; font-weight:600; color:#62594d">Your day</h3>
+            <p style="margin:0">1 done, 1 skipped, and Fish tank clean started. You ate 1,450 of 1,800 kcal.</p>
+            <p style="margin:6px 0 0; color:#4a443b">You carried Complete Jarvis UX revamp from yesterday.</p>
+          </div>
+          <div style="flex:1 1 320px; max-width:520px">
+            <h3 style="margin:0 0 6px; font-size:13px; font-weight:600; color:#62594d">Your week</h3>
+            <p style="margin:0">You worked on Release Jarvis to friends on 4 days.</p>
+            <p style="margin:6px 0 0; color:#4a443b">Meditate 1 of 3. Weight is 72.4 kg, down 0.6 kg in 4 weeks.</p>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1200}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const menuOpen = !!this.state.menu;
+    const railOpen = this.state.rail !== 'closed';
+    const hot = this.state.hot || 0;
+    const st = this.state.st || {};
+    const monthOpen = !!this.state.month;
+    const days = [['Mon',7,0],['Tue',8,1],['Wed',9,1],['Thu',10,1],['Fri',11,0],['Sat',12,1],['Sun',13,1]];
+    const week = days.map(d => {
+      const sel = d[1] === 13;
+      return {
+        name: d[0], n: d[1], cur: sel ? 'date' : 'false',
+        label: d[0] + 'day ' + d[1] + ' December' + (d[2] ? ', has an entry' : ', no entry') + (sel ? ', today' : ''),
+        num: 'width:34px; height:34px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:15px; font-weight:' + (sel ? 600 : 400) + ';' + (sel ? 'background:#1f1c18; color:#f7f4ee;' : 'color:#1f1c18;'),
+        dot: 'display:block; width:5px; height:5px; border-radius:50%;' + (d[2] ? 'background:#8a5a1f;' : '')
+      };
+    });
+    const has = [1,2,3,5,6,8,9,10,12,13];
+    const month = [];
+    for (let i = 1; i <= 13; i++) {
+      const e = has.indexOf(i) >= 0, sel = i === 13;
+      month.push({n: i, label: i + ' December' + (e ? ', has an entry' : ''),
+        style: 'min-height:40px; border:none; border-radius:8px; display:flex; flex-direction:column; align-items:center; justify-content:center; font-size:14px;' + (sel ? 'background:#1f1c18; color:#f7f4ee;' : 'background:none; color:#1f1c18;'),
+        dot: 'display:block; width:4px; height:4px; margin-top:2px; border-radius:50%;' + (e ? (sel ? 'background:#f7f4ee;' : 'background:#8a5a1f;') : '')});
+    }
+    const src = [
+      {t:'I want to release jarvis as soon as possible to friends. First thing needed to do is a complete UX revamp to make it simple and usable.', n:1},
+      {t:'Make the mobile a decently good interface to use'},
+      {t:'Fix bugs a bit'},
+      {t:'Release after this. Then you can discuss on privacy.'},
+      {t:"This UX revamp is at the very least a multi day process so don't ignore your wife for doing this and do your ghar ka kaam also"},
+      {t:'Plan for today:'},
+      {t:'1st half house works and personal works'},
+      {t:'- Plan kerala trip', n:2},
+      {t:'- Talk about maid', n:3},
+      {t:'- Janjyam change', n:4},
+      {t:'- Fish tank clean', n:5},
+      {t:'2nd half jaggu lab and jarvis work for me'},
+      {t:'Night watch a movie or go play badminton or go on a run. Something fun! No need to stress so hard'}
+    ];
+    const lines = src.map(l => ({
+      text: l.t, hasN: !!l.n, n: l.n,
+      hot: l.n ? () => this.setState({hot: l.n}) : () => {}, cool: () => this.setState({hot: 0}),
+      style: 'display:flex; gap:10px; font-family:Fraunces,Georgia,serif; font-size:18px; line-height:1.65; padding:1px 8px; margin:0 -8px; border-radius:4px;' + (l.n && hot === l.n ? 'background:#e5d6bc;' : ''),
+      gutter: 'flex:none; width:24px; padding-top:4px',
+      mark: 'width:22px; height:22px; box-sizing:border-box; border-radius:50%; border:1px solid #8a5a1f; color:#8a5a1f; font:600 12px/1 Inter,sans-serif; display:flex; align-items:center; justify-content:center;'
+    }));
+    const base = [
+      {n:1, title:'Complete Jarvis UX revamp', init:'done'},
+      {n:2, title:'Plan Kerala trip', init:'moved'},
+      {n:3, title:'Talk about maid', init:'needs'},
+      {n:4, title:'Janjyam change', init:'needs'},
+      {n:5, title:'Fish tank clean', init:'needs'}
+    ];
+    const set = (n, v) => this.setState({st: Object.assign({}, st, {[n]: v})});
+    const notes = base.map(b => {
+      const s = st[b.n] || b.init;
+      const needs = s === 'needs';
+      let label = 'Add ' + b.title + ' for today?';
+      if (b.n === 1) label = 'Task: ' + b.title;
+      else if (s === 'moved') label = 'Task: ' + b.title + ' · tomorrow 9:00';
+      else if (s === 'accepted') label = 'Task: ' + b.title + ' · today';
+      else if (s === 'left') label = b.title;
+      const ring = needs ? '#8a5a1f' : '#8c8270';
+      return {
+        n: b.n, label, title: b.title, needs,
+        done: s === 'done' || s === 'moved' || s === 'accepted', left: s === 'left',
+        ring: 'flex:none; width:22px; height:22px; margin-top:1px; border-radius:50%; box-sizing:border-box; border:1px solid ' + ring + '; color:' + (needs ? '#8a5a1f' : '#4a443b') + '; font-size:12px; font-weight:600; display:flex; align-items:center; justify-content:center',
+        style: 'display:flex; gap:12px; padding:10px 8px 4px; margin:0 -8px; border-radius:4px;' + (hot === b.n ? 'background:#e5d6bc;' : ''),
+        hot: () => this.setState({hot: b.n}), cool: () => this.setState({hot: 0}),
+        accept: () => set(b.n, 'accepted'), leave: () => set(b.n, 'left'), undo: () => set(b.n, 'needs')
+      };
+    });
+    return {
+      menuShown: menuOpen, menuOpen: menuOpen ? 'true' : 'false',
+      railOpen: railOpen, railClosed: !railOpen,
+      toggleMenu: () => this.setState({menu: !this.state.menu}),
+      toggleRail: () => this.setState({rail: railOpen ? 'closed' : 'open'}),
+      monthShown: monthOpen, monthAria: monthOpen ? 'true' : 'false',
+      toggleMonth: () => this.setState({month: !monthOpen}),
+      week, month, lines, notes, openCount: notes.filter(x => x.needs).length
+    };
+  }
+}
+</script>
+</body>
+</html>

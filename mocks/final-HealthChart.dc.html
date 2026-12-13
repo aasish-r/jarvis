@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Health · Weight · Look A</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Fraunces:opsz,wght@9..144,400;9..144,500&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#8a5a1f}a:hover{color:#5e3c1b}
+button{font-family:inherit;cursor:pointer}
+button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid #8a5a1f;outline-offset:2px}
+.row:hover,.row:focus-within{background:#efe9dd}
+.row:hover .ctl,.row:focus-within .ctl{opacity:1}
+.nav:hover{color:#1f1c18}
+.mi:hover,.mi:focus-visible{background:#efe9dd}
+
+</style>
+</helmet>
+<div style="position:relative; max-width: 1440px; min-height: 1100px; margin: 0 auto; box-sizing: border-box; display: flex; flex-direction: column; font-family: Inter, system-ui, sans-serif; font-size: 15px; line-height: 1.5; background: #f7f4ee; color: #1f1c18">
+
+  <header style="position:relative; display:flex; flex-wrap:wrap; align-items:center; gap:4px 20px; padding:0 20px; min-height:56px; border-bottom:1px solid #ddd5c6">
+    <nav aria-label="Main" style="display:flex; flex-wrap:wrap; align-items:center; gap:0 4px">
+      <a class="nav" href="#" aria-label="Home" title="Home" style="display:inline-flex; align-items:center; justify-content:center; min-width:44px; min-height:44px; color:#4a443b; text-decoration:none"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11l8-7 8 7"/><path d="M6 10v10h12V10"/><path d="M10 20v-6h4v6"/></svg></a>
+      <a class="nav" href="#" style="color:#4a443b; text-decoration:none; padding:15px 10px">Reflect ▾</a>
+      <a href="#" aria-current="page" style="color:#1f1c18; text-decoration:none; font-weight:600; padding:15px 10px 12px; border-bottom:3px solid #8a5a1f">Health</a>
+      <a class="nav" href="#" style="color:#4a443b; text-decoration:none; padding:15px 10px">Planner ▾</a>
+      <a class="nav" href="#" style="color:#4a443b; text-decoration:none; padding:15px 10px">Money</a>
+    </nav>
+    <span style="flex:1"></span>
+    <!-- Running chip: keep ONLY while a Focus session runs -->
+    <div style="display:flex; align-items:center; gap:4px 10px; padding:4px 4px 4px 14px; border-radius:26px; background:#ece3d2">
+      <span style="width:8px; height:8px; border-radius:50%; background:#c89b63"></span>
+      <span style="font-size:14px; font-weight:500">Focusing <span style="color:#8a5a1f; font-weight:600">42:00</span></span>
+      <button style="min-height:36px; padding:0 14px; border-radius:18px; border:1px solid #8a5a1f; background:transparent; color:#8a5a1f; font-size:14px; font-weight:500">Finish</button>
+    </div>
+    <button aria-label="Notifications" style="width:44px; height:44px; border:none; background:none; color:#4a443b"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 17V11a6 6 0 0112 0v6l1.5 2h-15z"/><path d="M10 21h4"/></svg></button>
+    <div style="position:relative">
+      <button onClick="{{toggleMenu}}" aria-haspopup="menu" aria-expanded="{{menuOpen}}" style="min-height:44px; padding:0 8px; border:none; background:none; color:#1f1c18; font-size:14px">Aasish ▾</button>
+      <sc-if value="{{menuShown}}" hint-placeholder-val="{{false}}">
+      <div role="menu" aria-label="Account" style="position:absolute; right:0; top:46px; z-index:10; min-width:180px; padding:6px; background:#fdfbf7; border:1px solid #cfc6b6; border-radius:8px; box-shadow:0 8px 24px rgba(31,28,24,.14)">
+        <button class="mi" role="menuitem" style="display:block; width:100%; min-height:44px; padding:0 12px; border:none; border-radius:6px; background:none; text-align:left; color:#1f1c18; font-size:14px">Settings</button>
+        <div role="separator" style="height:1px; margin:4px 6px; background:#ddd5c6"></div>
+        <button class="mi" role="menuitem" style="display:block; width:100%; min-height:44px; padding:0 12px; border:none; border-radius:6px; background:none; text-align:left; color:#1f1c18; font-size:14px">Log out</button>
+      </div>
+      </sc-if>
+    </div>
+  </header>
+
+  <div style="display:flex; flex-wrap:wrap; flex:1; min-height:0">
+
+    <sc-if value="{{railOpen}}" hint-placeholder-val="{{true}}">
+    <aside aria-label="Conversation with Jarvis" style="flex:1 1 300px; max-width:340px; box-sizing:border-box; display:flex; flex-direction:column; background:#f1ece2; border-right:1px solid #ddd5c6; padding:12px 20px 16px; min-height:520px">
+      <div style="display:flex; align-items:center; gap:4px; margin-bottom:16px">
+        <span style="font-weight:600; font-size:16px; flex:1">Jarvis</span>
+        <button style="min-height:44px; padding:0 8px; border:none; background:none; color:#8a5a1f; font-size:14px; font-weight:500">New chat</button>
+        <button onClick="{{toggleRail}}" aria-label="Collapse conversation" title="Collapse (Ctrl+.)" style="width:44px; height:44px; margin-right:-12px; border:none; background:none; color:#4a443b"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 6l-6 6 6 6M18 6l-6 6 6 6"/></svg></button>
+      </div>
+      <div style="flex:1">
+        <p style="margin:0 0 6px; font-size:13px; color:#62594d">You · 18:04</p>
+        <p style="margin:0 0 20px; max-width:34ch">Show my weight trend.</p>
+        <p style="margin:0 0 6px; font-size:13px; color:#62594d">Jarvis · 18:05</p>
+        <p style="margin:0; max-width:34ch">Your 7-day average is 72.4 kg, 2.4 kg above your 70 kg target. The Weight chart is enlarged over Health; close it to go back.</p>
+      </div>
+      <form style="display:flex; align-items:center; gap:8px; border-top:1px solid #ddd5c6; padding-top:14px">
+        <label for="say" style="position:absolute; left:-9999px">Message Jarvis</label>
+        <input id="say" placeholder="Ask Jarvis…" style="flex:1; min-width:0; min-height:44px; box-sizing:border-box; border:none; border-bottom:1px solid #62594d; background:transparent; font:inherit; color:#1f1c18; padding:0 2px">
+        <button type="button" style="min-height:44px; padding:0 16px; border-radius:8px; border:none; background:#1f1c18; color:#f7f4ee; font-size:14px; font-weight:500">Send</button>
+      </form>
+    </aside>
+    </sc-if>
+    <sc-if value="{{railClosed}}" hint-placeholder-val="{{false}}">
+    <aside aria-label="Conversation with Jarvis, collapsed" style="flex:0 0 56px; width:56px; box-sizing:border-box; display:flex; flex-direction:column; align-items:center; gap:14px; padding-top:14px; background:#f1ece2; border-right:1px solid #ddd5c6; min-height:520px">
+      <span style="position:relative; width:32px; height:32px; border-radius:50%; background:#1f1c18; color:#f7f4ee; display:flex; align-items:center; justify-content:center; font-family:Fraunces,Georgia,serif; font-size:18px" aria-hidden="true">J<span style="position:absolute; right:-2px; top:-2px; width:10px; height:10px; border-radius:50%; background:#8a5a1f; border:2px solid #f1ece2"></span></span>
+      <span style="position:absolute; left:-9999px">1 unread message from Jarvis</span>
+      <button onClick="{{toggleRail}}" aria-label="Expand conversation" title="Expand (Ctrl+.)" style="width:44px; height:44px; border:none; background:none; color:#4a443b"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l6 6-6 6M13 6l6 6-6 6"/></svg></button>
+    </aside>
+    </sc-if>
+
+    <main aria-hidden="true" style="flex:999 1 560px; min-width:0; box-sizing:border-box; padding:28px 40px 24px">
+      <h1 style="margin:0 0 24px; font-family:Fraunces,Georgia,serif; font-weight:400; font-size:36px; line-height:1.15; letter-spacing:-0.01em">Health</h1>
+      <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr)); gap:32px 40px; align-items:start">
+        <section style="border-top:1px solid #ddd5c6; padding-top:12px"><h2 style="margin:0; font-size:20px; font-weight:600; line-height:1.3">Weight</h2><div style="margin:2px 0 10px"><span style="font-size:32px; font-weight:500; line-height:1.2">72.4 kg</span> <span style="color:#4a443b">down 0.6 kg in 4 weeks, target 70 kg</span></div><div style="height:150px; border-radius:4px; background:#ece3d2"></div></section>
+        <section style="border-top:1px solid #ddd5c6; padding-top:12px"><h2 style="margin:0; font-size:20px; font-weight:600; line-height:1.3">Food</h2><div style="margin:2px 0 10px"><span style="font-size:32px; font-weight:500; line-height:1.2">1,450 kcal</span> <span style="color:#4a443b">today, target 1,800</span></div><div style="height:150px; border-radius:4px; background:#ece3d2"></div></section>
+        <section style="border-top:1px solid #ddd5c6; padding-top:12px"><h2 style="margin:0; font-size:20px; font-weight:600; line-height:1.3">Sleep</h2><div style="margin:2px 0 10px"><span style="font-size:32px; font-weight:500; line-height:1.2">6h 40m</span> <span style="color:#4a443b">last night, target 7h 30m</span></div><div style="height:150px; border-radius:4px; background:#ece3d2"></div></section>
+        <section style="border-top:1px solid #ddd5c6; padding-top:12px"><h2 style="margin:0; font-size:20px; font-weight:600; line-height:1.3">Steps &amp; workouts</h2><div style="margin:2px 0 10px"><span style="font-size:32px; font-weight:500; line-height:1.2">38 of 84 days</span> <span style="color:#4a443b">active in the last 12 weeks</span></div><div style="height:150px; border-radius:4px; background:#ece3d2"></div></section>
+      </div>
+    </main>
+  </div>
+  <a href="final-Health.dc.html" tabindex="-1" aria-hidden="true" style="position:absolute; left:0; top:0; right:0; bottom:0; background:rgba(31,28,24,.55)"></a>
+  <div role="dialog" aria-modal="true" aria-labelledby="dlg" style="position:absolute; left:0; right:0; top:80px; margin:0 auto; width:calc(100% - 32px); max-width:1000px; box-sizing:border-box; padding:20px 32px 24px; background:#fdfbf7; border:1px solid #cfc6b6; border-radius:8px; box-shadow:0 8px 24px rgba(31,28,24,.14)">
+      <div style="display:flex; align-items:flex-start; gap:8px">
+      <div style="flex:1; min-width:0; display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 16px">
+        <h2 id="dlg" style="margin:0; font-family:Fraunces,Georgia,serif; font-weight:400; font-size:36px; line-height:1.15; letter-spacing:-0.01em">Weight</h2>
+        <span style="font-size:32px; font-weight:500; line-height:1.2">{{w.latest}}</span>
+        <span style="color:#4a443b">{{sentence}}</span>
+      </div>
+      <a href="final-Health.dc.html" aria-label="Close Weight chart, back to Health" title="Close" style="flex:none; display:inline-flex; align-items:center; justify-content:center; width:44px; height:44px; margin-right:-10px; color:#4a443b"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></a>
+      </div>
+      <div style="display:flex; flex-wrap:wrap; align-items:center; gap:12px 24px; margin:20px 0 12px">
+        <div role="group" aria-label="Period" style="display:inline-flex; border:1px solid #62594d; border-radius:8px; overflow:hidden"><button onClick="{{r30.on}}" aria-pressed="{{r30.p}}" style="{{r30.st}}">{{r30.t}}</button><button onClick="{{r90.on}}" aria-pressed="{{r90.p}}" style="{{r90.st}}">{{r90.t}}</button><button onClick="{{r365.on}}" aria-pressed="{{r365.p}}" style="{{r365.st}}">{{r365.t}}</button></div>
+        <ul style="list-style:none; margin:0; padding:0; display:flex; flex-wrap:wrap; gap:4px 20px; font-size:13px; color:#4a443b">
+          <li style="display:flex; align-items:center; gap:6px"><svg width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="3" fill="#8c8270" fill-opacity=".6"/></svg>Daily weigh-in</li>
+          <li style="display:flex; align-items:center; gap:6px"><svg width="22" height="14" aria-hidden="true"><path d="M1 7H21" stroke="#8a5a1f" stroke-width="2.5" stroke-linecap="round"/></svg>7-day average</li>
+          <li style="display:flex; align-items:center; gap:6px"><svg width="22" height="14" aria-hidden="true"><path d="M1 7H21" stroke="#62594d" stroke-width="1.5" stroke-dasharray="5 4"/></svg>Target 70 kg</li>
+          <li style="display:flex; align-items:center; gap:6px"><svg width="22" height="14" aria-hidden="true"><path d="M1 7H21" stroke="#4a443b" stroke-width="1.5" stroke-dasharray="1 4" stroke-linecap="round"/></svg>Goal pace, 0.2 kg a week</li>
+        </ul>
+      </div>
+      <p aria-live="polite" style="margin:0 0 8px; min-height:24px; font-size:16px; font-weight:500">{{w.readout}} <span style="color:#4a443b; font-weight:400">· {{w.paceNote}}</span></p>
+      <div role="group" tabindex="0" aria-label="Weight chart, enlarged. Use the left and right arrow keys to read each day." onKeyDown="{{keyDay}}" style="border-radius:4px">
+      <svg viewBox="0 0 {{w.W}} {{w.H}}" width="100%" role="img" aria-label="Weight, daily values as faint dots with the 7-day average line, falling toward the 70 kg target. Hover or use the arrow keys to read a day." style="display:block; max-width:900px; height:auto; touch-action:none">
+        <path d="{{w.grid}}" stroke="#ddd5c6" stroke-width="1" fill="none"/>
+        <path d="M{{w.L}} {{w.Bt}}H{{w.Rx}}" stroke="#8c8270" stroke-width="1" fill="none"/>
+        <path d="M{{w.L}} {{w.ty}}H{{w.Rx}}" stroke="#62594d" stroke-width="1.5" stroke-dasharray="5 4" fill="none"/>
+        <path d="{{w.pace}}" fill="none" stroke="#4a443b" stroke-width="1.5" stroke-dasharray="1 4" stroke-linecap="round"/>
+        <sc-for list="{{w.dots}}" as="p" hint-placeholder-count="3"><circle cx="{{p.cx}}" cy="{{p.cy}}" r="{{p.r}}" fill="#8c8270" fill-opacity=".6"/></sc-for>
+        <path d="{{w.path}}" fill="none" stroke="#8a5a1f" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M{{w.cx}} {{w.T}}V{{w.Bt}}" stroke="#8c8270" stroke-width="1"/>
+        <sc-if value="{{w.hasDay}}" hint-placeholder-val="{{true}}"><circle cx="{{w.cx}}" cy="{{w.dy}}" r="4.5" fill="#f7f4ee" stroke="#1f1c18" stroke-width="1.5"/></sc-if>
+        <circle cx="{{w.cx}}" cy="{{w.cy}}" r="5" fill="#8a5a1f" stroke="#f7f4ee" stroke-width="2"/>
+        <g font-family="Inter,sans-serif" font-size="12" fill="#62594d">
+          <sc-for list="{{w.yticks}}" as="t" hint-placeholder-count="3"><text x="{{t.x}}" y="{{t.y}}" text-anchor="end">{{t.t}}</text></sc-for>
+          <sc-for list="{{w.xticks}}" as="t" hint-placeholder-count="3"><text x="{{t.x}}" y="{{w.yb}}" text-anchor="{{t.anchor}}">{{t.t}}</text></sc-for>
+          <text x="{{w.tx}}" y="{{w.ty1}}">Target</text><text x="{{w.tx}}" y="{{w.ty2}}">70 kg</text>
+          <text x="{{w.ex}}" y="{{w.ey}}" fill="#1f1c18" font-weight="600" font-size="12">{{w.latest}}</text>
+        </g>
+        <sc-for list="{{w.hits}}" as="h" hint-placeholder-count="3"><rect x="{{h.x}}" y="{{w.T}}" width="{{h.w}}" height="360" fill="transparent" onMouseEnter="{{h.on}}" onClick="{{h.on}}"/></sc-for>
+      </svg>
+      </div>
+      <p style="margin:4px 0 0; font-size:12px; color:#62594d">The scale starts near your lowest weight, not at zero, so change is easy to see. Hover or tap a day to read it; gaps are days without a weigh-in.</p>
+      <div style="display:flex; flex-wrap:wrap; gap:16px 48px; margin-top:24px; padding-top:16px; border-top:1px solid #ddd5c6">
+        <div><div style="font-size:13px; font-weight:600; color:#62594d">Lowest</div><div style="font-size:20px; font-weight:600">{{w.low}}</div><div style="font-size:13px; color:#62594d">{{w.lowWhen}}</div></div>
+        <div><div style="font-size:13px; font-weight:600; color:#62594d">Highest</div><div style="font-size:20px; font-weight:600">{{w.high}}</div><div style="font-size:13px; color:#62594d">{{w.highWhen}}</div></div>
+        <div><div style="font-size:13px; font-weight:600; color:#62594d">Latest</div><div style="font-size:20px; font-weight:600">{{w.latest}}</div><div style="font-size:13px; color:#62594d">today</div></div>
+        <div><div style="font-size:13px; font-weight:600; color:#62594d">To your goal</div><div style="font-size:20px; font-weight:600">{{w.toGoal}} kg</div><div style="font-size:13px; color:#62594d">7-day average to 70 kg</div></div>
+      </div>
+      <button onClick="{{toggleTable}}" aria-expanded="{{tableOpen}}" style="min-height:44px; margin-top:12px; padding:0; border:none; background:none; color:#8a5a1f; font-size:14px; font-weight:500">Show the last 7 days as a table</button>
+      <sc-if value="{{tableShown}}" hint-placeholder-val="{{false}}"><table style="border-collapse:collapse; font-size:14px; min-width:360px"><caption style="position:absolute; left:-9999px">Last 7 days of weight</caption>
+        <thead><tr><th scope="col" style="text-align:left; padding:6px 24px 6px 0; font-size:13px; color:#62594d">Day</th><th scope="col" style="text-align:left; padding:6px 24px 6px 0; font-size:13px; color:#62594d">Weigh-in</th><th scope="col" style="text-align:left; padding:6px 0; font-size:13px; color:#62594d">7-day average</th></tr></thead>
+        <tbody><sc-for list="{{w.rows}}" as="r" hint-placeholder-count="3"><tr><td style="padding:6px 24px 6px 0; border-top:1px solid #ddd5c6">{{r.d}}</td><td style="padding:6px 24px 6px 0; border-top:1px solid #ddd5c6">{{r.v}}</td><td style="padding:6px 0; border-top:1px solid #ddd5c6">{{r.a}}</td></tr></sc-for></tbody></table></sc-if>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1100}}'>
+class Component extends DCLogic {
+  weight(n, d, big, setSel) {
+    const N = 365, TODAY = Date.UTC(2026, 11, 13);
+    const raw = [];
+    for (let i = 0; i < N; i++) {
+      const k = N - 1 - i;
+      const tr = k <= 28 ? 72.4 + 0.6 * k / 28 : (k <= 83 ? 73.0 + 1.1 * (k - 28) / 55 : 74.1 + 2.4 * (k - 83) / 281);
+      const nz = k === 0 ? 0 : 0.35 * Math.sin(i * 2.1 + 1) * Math.cos(i * 0.7);
+      raw.push(k > 0 && i % 9 === 4 ? null : tr + nz);
+    }
+    const avg = raw.map((v, i) => {
+      const w = raw.slice(Math.max(0, i - 6), i + 1).filter((x) => x !== null);
+      return w.reduce((a, b) => a + b, 0) / w.length;
+    });
+    const s = N - n;
+    const W = big ? 900 : 480, H = big ? 380 : 210, L = big ? 46 : 40, R = big ? 80 : 64, T = 16, B = 28;
+    const vals = raw.slice(s).filter((v) => v !== null);
+    const lo = Math.min.apply(null, vals.concat([70])), hi = Math.max.apply(null, vals);
+    const step = (hi - lo) > 6 ? 2 : ((hi - lo) > 3 ? 1 : 0.5);
+    const ylo = Math.floor((lo - 0.2) / step) * step, yhi = Math.ceil((hi + 0.2) / step) * step;
+    const yp = (v) => T + (yhi - v) / (yhi - ylo) * (H - T - B);
+    const xp = (j) => L + j / (n - 1) * (W - L - R);
+    const f1 = (v) => v.toFixed(1);
+    const dt = (k, o) => new Date(TODAY - k * 864e5).toLocaleDateString('en-GB', Object.assign({ timeZone: 'UTC' }, o)).replace(',', '');
+    let grid = '', yticks = [];
+    for (let v = ylo; v <= yhi + 1e-6; v += step) { grid += 'M' + L + ' ' + yp(v).toFixed(1) + 'H' + (W - R); yticks.push({ y: (yp(v) + 4).toFixed(1), x: L - 6, t: f1(v) }); }
+    const tstep = n === 30 ? 7 : (n === 90 ? 30 : 73);
+    const xticks = [];
+    for (let k = 0; k < n; k += tstep) {
+      const j = n - 1 - k;
+      xticks.push({ x: xp(j).toFixed(1), anchor: k === 0 ? 'end' : 'middle', t: n === 365 ? dt(k, { month: 'short', year: '2-digit' }) : dt(k, { day: 'numeric', month: 'short' }) });
+    }
+    let path = '', dots = [], hits = [];
+    const bw = (W - L - R) / (n - 1);
+    for (let j = 0; j < n; j++) {
+      path += (j ? 'L' : 'M') + xp(j).toFixed(1) + ' ' + yp(avg[s + j]).toFixed(1);
+      const v = raw[s + j];
+      if (v !== null) dots.push({ cx: xp(j).toFixed(1), cy: yp(v).toFixed(1), r: n === 365 ? 1.6 : (n === 90 ? 2 : 2.6) });
+      const kk = n - 1 - j;
+      hits.push({ x: (xp(j) - bw / 2).toFixed(1), w: bw.toFixed(1), on: () => setSel(kk) });
+    }
+    if (d >= n) d = 0;
+    const j = n - 1 - d, v = raw[s + j], a = avg[s + j];
+    const mn = vals.reduce((m, x) => Math.min(m, x), 99), mx = vals.reduce((m, x) => Math.max(m, x), 0);
+    const when = (val) => { for (let k = 0; k < n; k++) if (raw[N - 1 - k] === val) return dt(k, { day: 'numeric', month: 'short' }); return ''; };
+    const a0 = avg[s], slope = 0.2 / 7;
+    const jend = Math.min(n - 1, Math.floor((a0 - 70) / slope));
+    const pace = Math.max(70, a0 - slope * j);
+    const gap = a - pace;
+    return {
+      W: W, H: H, L: L, Rx: W - R, T: T, Bt: H - B, yb: H - 8, tx: W - R + 6,
+      grid: grid, yticks: yticks, xticks: xticks, path: path, dots: dots, hits: hits,
+      ty: yp(70).toFixed(1), ty1: (yp(70) - 2).toFixed(1), ty2: (yp(70) + 12).toFixed(1),
+      pace: 'M' + xp(0).toFixed(1) + ' ' + yp(a0).toFixed(1) + 'L' + xp(jend).toFixed(1) + ' ' + yp(a0 - slope * jend).toFixed(1),
+      cx: xp(j).toFixed(1), cy: yp(a).toFixed(1), hasDay: v !== null, dy: v === null ? 0 : yp(v).toFixed(1),
+      ex: (xp(n - 1) + 8).toFixed(1), ey: (yp(avg[N - 1]) + 4).toFixed(1),
+      readout: dt(d, { weekday: 'short', day: 'numeric', month: 'short' }) + ' · ' + (v === null ? 'not logged' : f1(v) + ' kg') + ' · 7-day average ' + f1(a) + ' kg',
+      paceNote: big ? (Math.abs(gap) < 0.05 ? 'On goal pace' : f1(Math.abs(gap)) + ' kg ' + (gap > 0 ? 'above' : 'below') + ' goal pace') : '',
+      low: f1(mn) + ' kg', lowWhen: when(mn), high: f1(mx) + ' kg', highWhen: when(mx), latest: f1(raw[N - 1]) + ' kg', avgNow: f1(avg[N - 1]),
+      toGoal: f1(avg[N - 1] - 70),
+      rows: [0, 1, 2, 3, 4, 5, 6].map((k) => ({ d: dt(k, { weekday: 'short', day: 'numeric', month: 'short' }), v: raw[N - 1 - k] === null ? 'not logged' : f1(raw[N - 1 - k]) + ' kg', a: f1(avg[N - 1 - k]) + ' kg' }))
+    };
+  }
+
+  renderVals() {
+    const st = this.state;
+    const menuOpen = !!st.menu;
+    const railOpen = st.rail !== 'closed';
+    const n = st.range || 30;
+    const sel = st.sel || 0;
+    const on = 'min-height:44px; padding:0 20px; border:none; background:#1f1c18; color:#f7f4ee; font-size:14px; font-weight:500';
+    const off = 'min-height:44px; padding:0 20px; border:none; border-left:1px solid #62594d; background:transparent; color:#1f1c18; font-size:14px';
+    const seg = (k, t) => ({ t: t, p: n === k ? 'true' : 'false', st: n === k ? on : off, on: () => this.setState({ range: k, sel: 0 }) });
+    const w = this.weight(n, sel, true, (k) => this.setState({ sel: k }));
+    return {
+      menuShown: menuOpen, menuOpen: menuOpen ? 'true' : 'false', railOpen: railOpen, railClosed: !railOpen,
+      toggleMenu: () => this.setState({ menu: !st.menu }),
+      toggleRail: () => this.setState({ rail: railOpen ? 'closed' : 'open' }),
+      w: w, r30: seg(30, '30 days'), r90: seg(90, '90 days'), r365: seg(365, '1 year'),
+      sentence: n === 30 ? 'down 0.6 kg in 4 weeks' : (n === 90 ? 'down 1.8 kg in 90 days' : 'down 4.1 kg in a year'),
+      keyDay: (e) => { if (e && e.key === 'ArrowLeft') { e.preventDefault(); this.setState({ sel: Math.min(n - 1, sel + 1) }); } if (e && e.key === 'ArrowRight') { e.preventDefault(); this.setState({ sel: Math.max(0, sel - 1) }); } },
+      toggleTable: () => this.setState({ table: !st.table }), tableOpen: st.table ? 'true' : 'false', tableShown: !!st.table
+    };
+  }
+}
+</script>
+</body>
+</html>
