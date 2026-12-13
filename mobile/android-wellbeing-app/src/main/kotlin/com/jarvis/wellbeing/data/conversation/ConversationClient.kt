@@ -64,8 +64,8 @@ interface PendingSuggestionsSource {
 
 /**
  * The write surface behind the native View Components (ADR-0030, #127): a
- * task-list row completes, a planner block is accepted, and a staged
- * confirmation is approved or rejected. All three go over the device-token
+ * task-list row completes, and a staged
+ * confirmation is approved or rejected. Both go over the device-token
  * Conversation API, so the same trust spine the web uses decides how a write
  * applies.
  */

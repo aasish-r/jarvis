@@ -111,12 +111,6 @@ data class ChatUiState(
      */
     val taskRows: Map<String, TaskRowState> = emptyMap(),
     /**
-     * Per-block state for the native Planner card, keyed by the owning message
-     * id plus block index (`"$messageId:$index"`) so two plans in one thread do
-     * not collide.
-     */
-    val planBlocks: Map<String, PlanBlockState> = emptyMap(),
-    /**
      * Per-confirmation state, keyed by pending-action id: whether approve/
      * reject is in flight and, once resolved, that it was handled.
      */
@@ -163,25 +157,12 @@ data class ChatUiState(
 
     fun taskRow(id: String): TaskRowState = taskRows[id] ?: TaskRowState.Idle
 
-    fun planBlock(key: String): PlanBlockState = planBlocks[key] ?: PlanBlockState.Pending
-
     fun confirmation(id: String): ConfirmationState =
         confirmations[id] ?: ConfirmationState.Idle
 }
 
 /** The render state of one TaskList row (ADR-0030). */
 enum class TaskRowState { Idle, Completing, Completed, Failed }
-
-/**
- * The render state of one Planner block (ADR-0030).
- *
- * [Applied] belongs to the legacy `planner.dayPlan` chat card only: the server
- * no longer emits it, so a card restored from the persisted thread cannot prove
- * whether its blocks were already accepted. It renders read-only ("Already
- * applied") instead of offering a second Accept that would create a duplicate
- * slot. The live Planner screen is separate and unaffected.
- */
-enum class PlanBlockState { Pending, Accepting, Accepted, Rejected, Applied }
 
 /** The render state of one inline confirmation (ADR-0030). */
 enum class ConfirmationState { Idle, Resolving, Handled, Failed }

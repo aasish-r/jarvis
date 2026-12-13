@@ -82,8 +82,8 @@ fun ChatScreen(
     val serverUrl = remember(prefs) {
         prefs.getString("server_url", "https://jarvis-assist.help").orEmpty()
     }
-    val openWebApp = remember(context, serverUrl) {
-        { openInBrowser(context, serverUrl) }
+    val openWeb = remember(context, serverUrl) {
+        { path: String -> openInBrowser(context, serverUrl.trimEnd('/') + "/" + path.trimStart('/')) }
     }
     val viewModel: ChatViewModel = viewModel(
         factory = ChatViewModel.factory(
@@ -155,13 +155,11 @@ fun ChatScreen(
         onSendPrompt = viewModel::sendPrompt,
         onCompleteTask = viewModel::completeTask,
         onOpenToday = onOpenToday,
-        onAcceptPlanBlock = viewModel::acceptPlanBlock,
-        onRejectPlanBlock = viewModel::rejectPlanBlock,
         onApproveConfirmation = viewModel::approveConfirmation,
         onCancelConfirmation = viewModel::rejectConfirmation,
         onAcceptJournalFallback = viewModel::acceptJournalFallback,
         onDismissJournalFallback = viewModel::dismissJournalFallback,
-        onOpenWebApp = openWebApp,
+        onOpenWeb = openWeb,
         onAttachmentSource = { source ->
             when (source) {
                 AttachmentSource.Camera -> cameraLauncher.launch(null)

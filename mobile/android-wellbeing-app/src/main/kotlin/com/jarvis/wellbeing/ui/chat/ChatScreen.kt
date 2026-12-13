@@ -35,6 +35,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -75,7 +77,6 @@ import com.jarvis.wellbeing.ui.theme.TextOncardDark
 import com.jarvis.wellbeing.ui.viewcomponent.ViewComponentActions
 import com.jarvis.wellbeing.ui.viewcomponent.ViewComponentHost
 import java.time.OffsetDateTime
-import org.json.JSONObject
 
 /**
  * Chat is home (mockup A1/B1/B2): a transcript that streams the assistant reply
@@ -96,14 +97,11 @@ fun ChatScreen(
     onSendPrompt: (String) -> Unit = {},
     onCompleteTask: (componentId: String, taskId: String) -> Unit = { _, _ -> },
     onOpenToday: () -> Unit = {},
-    onAcceptPlanBlock: (componentId: String, messageId: String, index: Int, params: JSONObject) -> Unit =
-        { _, _, _, _ -> },
-    onRejectPlanBlock: (messageId: String, index: Int) -> Unit = { _, _ -> },
     onApproveConfirmation: (String) -> Unit = {},
     onCancelConfirmation: (String) -> Unit = {},
     onAcceptJournalFallback: () -> Unit = {},
     onDismissJournalFallback: () -> Unit = {},
-    onOpenWebApp: () -> Unit = {},
+    onOpenWeb: (path: String) -> Unit = {},
     onAttachmentSource: (AttachmentSource) -> Unit = {},
     onAttachmentCleared: () -> Unit = {},
     onSeedConsumed: () -> Unit = {},
@@ -117,14 +115,18 @@ fun ChatScreen(
     val listState = rememberLazyListState()
     val streaming = uiState.streamingText
     var attachmentSheetOpen by remember { mutableStateOf(false) }
+    val composerFocus = remember { FocusRequester() }
     val viewActions = ViewComponentActions(
         onCompleteTask = onCompleteTask,
         onOpenToday = onOpenToday,
-        onAcceptPlanBlock = onAcceptPlanBlock,
-        onRejectPlanBlock = onRejectPlanBlock,
         onApproveConfirmation = onApproveConfirmation,
         onCancelConfirmation = onCancelConfirmation,
-        onOpenWebApp = onOpenWebApp,
+        onSummaryMessage = { text ->
+            // Fill the composer, never send: the user reads it and decides.
+            onDraftChange(text)
+            composerFocus.requestFocus()
+        },
+        onOpenWeb = onOpenWeb,
     )
 
     // Follow the tail as the reply grows; keyed on the visible text length so a
@@ -250,6 +252,7 @@ fun ChatScreen(
         Composer(
             uiState = uiState,
             onDraftChange = onDraftChange,
+            focusRequester = composerFocus,
             onSend = onSend,
             onStop = onStop,
             onOpenAttachments = { attachmentSheetOpen = true },
@@ -454,7 +457,7 @@ private fun MessageBubble(
                 .padding(horizontal = 14.dp, vertical = 9.dp),
         )
         // View Components sit under the assistant bubble (mockup A1/B4/B5):
-        // the core three natively, everything else as a quiet fallback card.
+        // the task list and confirmation natively, everything else as a summary card.
         if (!user && message.viewComponents.isNotEmpty()) {
             Column(
                 modifier = Modifier.padding(top = 8.dp),
@@ -725,6 +728,7 @@ private fun ErrorRow(message: String, canRetry: Boolean, onRetry: () -> Unit) {
 private fun Composer(
     uiState: ChatUiState,
     onDraftChange: (String) -> Unit,
+    focusRequester: FocusRequester,
     onSend: () -> Unit,
     onStop: () -> Unit,
     onOpenAttachments: () -> Unit,
@@ -748,6 +752,7 @@ private fun Composer(
             onValueChange = onDraftChange,
             modifier = Modifier
                 .weight(1f)
+                .focusRequester(focusRequester)
                 .testTag("chat_composer"),
             placeholder = {
                 Text(
