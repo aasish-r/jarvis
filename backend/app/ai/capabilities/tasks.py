@@ -48,6 +48,7 @@ from app.domains.tasks.models import Task, TaskSeries
 from app.domains.tasks.quota import is_quota_series, quota_statuses
 from app.domains.tasks.recurrence import repeat_label
 from app.domains.tasks.schemas import LifeArea, RepeatRuleInput, TaskFilter
+from app.domains.tasks.whiteboard import read_whiteboard
 
 TaskView = Literal["list", "board", "backlog", "today"]
 
@@ -94,6 +95,8 @@ class ListTasksOutput(BaseModel):
     view: str
     tasks: list[TaskSummary]
     board: dict[str, list[TaskSummary]] | None = None
+    #: Today view only: ids of tasks carried over from an earlier day (overdue).
+    carried_ids: list[str] | None = None
 
 
 @typed_runner(ListTasksInput)
@@ -139,11 +142,35 @@ async def _run_list(context: CapabilityContext, params: ListTasksInput) -> Capab
         )
     elif params.view == "today":
         today_d = await today_helper(context.db, context.user_id)
-        week = await tasks_service.list_tasks_for_week(
-            context.db, context.user_id, today_d, filters=narrowing
+        # "Today" is the board's TODAY zone, the same read the web and phone Home
+        # use: open tasks scheduled today or earlier (carried ones included).
+        board = await read_whiteboard(context.db, context.user_id, day=today_d)
+        ids = [c.task_id for c in board.zones.today if c.status != "skipped"]
+        if narrowing.model_dump(exclude_none=True):
+            allowed = {
+                t.id
+                for t in await tasks_service.list_tasks(
+                    context.db, context.user_id, filters=narrowing
+                )
+            }
+            ids = [i for i in ids if i in allowed]
+        rows = {
+            t.id: t
+            for t in (
+                await context.db.execute(
+                    select(Task).where(Task.user_id == context.user_id, Task.id.in_(ids))
+                )
+            )
+            .scalars()
+            .all()
+        }
+        tasks = [rows[i] for i in ids if i in rows]
+        carried = [
+            t.id for t in tasks if t.scheduled_date is not None and t.scheduled_date < today_d
+        ]
+        output = ListTasksOutput(
+            view="today", tasks=[summarize_task(t) for t in tasks], carried_ids=carried
         )
-        tasks = [task for task in week if task.scheduled_date == today_d]
-        output = ListTasksOutput(view="today", tasks=[summarize_task(t) for t in tasks])
         view = render(
             component_id="tasks.today",
             params={"date": today_d.isoformat(), "tasks": _task_payloads(tasks)},

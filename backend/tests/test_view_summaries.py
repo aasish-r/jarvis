@@ -196,3 +196,37 @@ def test_no_summary_shows_a_raw_iso_value():
         summary = summarize_view(_view(component_id, params, "T"))
         for value in (summary["figure"], summary["line"]):
             assert not _ISO.search(value or ""), (component_id, value)
+
+
+@pytest.mark.parametrize(
+    ("component_id", "params", "figure"),
+    [
+        ("fitness.weight_trend", {"window": "30d", "points": []}, "No weight logged"),
+        ("nutrition.log", {"meals": []}, "No meals logged"),
+        ("sleep.summary", {"logs": []}, "No sleep logged"),
+        ("goals.list", {"goals": []}, "No goals yet"),
+        ("memory.list", {"total": 0}, "Nothing remembered yet"),
+        ("notes.list", {"notes": []}, "No notes yet"),
+        (
+            "finance.trends",
+            {"current_month_total_minor": 0, "total": [], "by_head": []},
+            "No spending yet",
+        ),
+    ],
+)
+def test_empty_states_read_as_people_text(component_id, params, figure):
+    summary = summarize_view(_view(component_id, params))
+    assert summary["figure"] == figure
+    assert summary["line"]
+    assert not summary["figure"][0].isdigit()  # never a bare zero
+
+
+def test_sleep_empty_state_keeps_its_actions():
+    summary = summarize_view(_view("sleep.summary", {"logs": []}))
+    assert summary["line"] == "Nothing logged in the last 7 nights"
+    assert [a["label"] for a in summary["actions"]] == ["Log sleep", "Open on web"]
+
+
+def test_session_resolution_empty_tasks():
+    summary = summarize_view(_view("planner.sessionResolution", {"block": {"title": "Focus"}}))
+    assert summary["line"] == "No tasks in this session"

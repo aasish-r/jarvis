@@ -87,7 +87,12 @@ def _weight_trend(title: str, params: dict) -> Summary:
     points = [p for p in params.get("points") or [] if isinstance(p.get("weight_kg"), int | float)]
     actions = [_message("Log weight", "Log my weight: "), _open("fitness.weight_trend")]
     if not points:
-        return _card(title, actions=actions)
+        return _card(
+            title,
+            figure="No weight logged",
+            line="Log your weight to start a trend",
+            actions=actions,
+        )
     latest = points[-1]
     line = None
     if len(points) > 1:
@@ -123,6 +128,13 @@ def _deficit(title: str, params: dict) -> Summary:
 def _nutrition_log(title: str, params: dict) -> Summary:
     meals = [m for m in params.get("meals") or [] if not m.get("is_skipped")]
     total = sum(m.get("total_kcal") or 0 for m in meals)
+    if not meals:
+        return _card(
+            title,
+            figure="No meals logged",
+            line="Nothing logged yet",
+            actions=[_message("Log meal", "Log a meal: "), _open("nutrition.log")],
+        )
     return _card(
         title,
         figure=f"{total:,.0f} kcal",
@@ -135,6 +147,13 @@ def _sleep(title: str, params: dict) -> Summary:
     logs = params.get("logs") or []
     scores = [lg["quality_score"] for lg in logs if lg.get("quality_score")]
     line = f"Quality {_num(sum(scores) / len(scores))} out of 5" if scores else None
+    if not logs:
+        return _card(
+            title,
+            figure="No sleep logged",
+            line="Nothing logged in the last 7 nights",
+            actions=[_message("Log sleep", "Log my sleep: "), _open("sleep.summary")],
+        )
     return _card(
         title,
         figure=_plural(len(logs), "night"),
@@ -146,6 +165,10 @@ def _sleep(title: str, params: dict) -> Summary:
 def _goals(title: str, params: dict) -> Summary:
     goals = params["goals"]
     active = [g for g in goals if g.get("status") == "active"]
+    if not goals:
+        return _card(
+            title, figure="No goals yet", line="Set one to start", actions=[_open("goals.list")]
+        )
     return _card(
         title,
         figure=_plural(len(goals), "goal"),
@@ -155,6 +178,13 @@ def _goals(title: str, params: dict) -> Summary:
 
 
 def _memory(title: str, params: dict) -> Summary:
+    if not int(params["total"]):
+        return _card(
+            title,
+            figure="Nothing remembered yet",
+            line="Facts you tell me will show up here",
+            actions=[_open("memory.list")],
+        )
     return _card(
         title, figure=_plural(int(params["total"]), "fact"), actions=[_open("memory.list")]
     )
@@ -162,6 +192,13 @@ def _memory(title: str, params: dict) -> Summary:
 
 def _notes(title: str, params: dict) -> Summary:
     notes = params["notes"]
+    if not notes:
+        return _card(
+            title,
+            figure="No notes yet",
+            line="Nothing saved so far",
+            actions=[_message("Add a note", "Add a note: "), _open("notes.list")],
+        )
     return _card(
         title,
         figure=_plural(len(notes), "note"),
@@ -172,6 +209,13 @@ def _notes(title: str, params: dict) -> Summary:
 
 def _trends(title: str, params: dict) -> Summary:
     total = int(params["current_month_total_minor"])
+    if total <= 0:
+        return _card(
+            title,
+            figure="No spending yet",
+            line="Nothing spent this month",
+            actions=[_open("finance.trends")],
+        )
     months = [m["total_minor"] / 100 for m in params.get("total") or []]
     heads = params.get("by_head") or []
     top = max(heads, key=lambda h: h["total_minor"], default=None)
@@ -201,9 +245,10 @@ def _renewal(title: str, params: dict) -> Summary:
 
 def _session_resolution(title: str, params: dict) -> Summary:
     block = params["block"]
+    count = len(block.get("tasks") or [])
     return _card(
         block["title"] if block.get("title") else title,
-        line=f"{_plural(len(block.get('tasks') or []), 'task')} in this session",
+        line=f"{_plural(count, 'task')} in this session" if count else "No tasks in this session",
         actions=[_open("planner.sessionResolution")],
     )
 

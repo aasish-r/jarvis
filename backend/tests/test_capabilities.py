@@ -1174,3 +1174,36 @@ def test_a_day_param_names_an_optional_date_field_on_a_write():
         "sleep.log": "date",
         "tasks.log_quota": "day",
     }
+
+
+async def test_tasks_list_today_matches_home_today_zone(db, sample_user):
+    """ "What's on my plate today" is Home's TODAY zone: carried (earlier-dated) open tasks too."""
+    from app.core.time import today as today_helper
+
+    today = await today_helper(db, sample_user.id)
+    for title, delta, status in [
+        ("Due today", 0, "scheduled"),
+        ("Carried over", -2, "scheduled"),
+        ("Tomorrow", 1, "scheduled"),
+        ("Already done", 0, "done"),
+    ]:
+        db.add(
+            Task(
+                user_id=sample_user.id,
+                title=title,
+                status=status,
+                scheduled_date=today + timedelta(days=delta),
+            )
+        )
+    await db.flush()
+
+    result = (
+        await build_default_registry()
+        .get("tasks.list")
+        .run(_context(db, sample_user), ListTasksInput(view="today"))
+    )
+
+    titles = {t["title"] for t in result.output["tasks"]}
+    assert titles == {"Due today", "Carried over"}
+    carried = [t for t in result.output["tasks"] if t["id"] in result.output["carried_ids"]]
+    assert [t["title"] for t in carried] == ["Carried over"]
