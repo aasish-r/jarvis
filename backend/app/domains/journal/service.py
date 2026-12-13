@@ -171,20 +171,6 @@ async def get_entry(db: AsyncSession, user_id: str, entry_date: date) -> InputSo
     return await _select_entry(db, user_id, entry_date)
 
 
-async def list_recent(db: AsyncSession, user_id: str, days: int = 7) -> list[InputSource]:
-    logger.debug("Listed recent entries user=%s days=%d", user_id, days)
-    result = await db.execute(
-        select(InputSource)
-        .where(
-            InputSource.user_id == user_id,
-            InputSource.type == "journal",
-        )
-        .order_by(InputSource.date.desc())
-        .limit(days)
-    )
-    return list(result.scalars().all())
-
-
 async def list_entry_dates(
     db: AsyncSession, user_id: str, from_date: date, to_date: date
 ) -> list[date]:

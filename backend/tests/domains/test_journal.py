@@ -64,28 +64,12 @@ async def test_get_entry_not_found(client, auth_headers):
     assert res.status_code == 404
 
 
-async def test_list_recent(client, auth_headers):
-    await client.put(
-        "/api/journal/2026-05-01",
-        headers=auth_headers,
-        json={"text": "Day 1"},
-    )
-    await client.put(
-        "/api/journal/2026-05-02",
-        headers=auth_headers,
-        json={"text": "Day 2"},
-    )
-    await client.put(
-        "/api/journal/2026-05-03",
-        headers=auth_headers,
-        json={"text": "Day 3"},
-    )
-    res = await client.get("/api/journal/recent?days=2", headers=auth_headers)
-    assert res.status_code == 200
-    entries = res.json()
-    assert len(entries) == 2
-    assert entries[0]["date"] == "2026-05-03"
-    assert entries[1]["date"] == "2026-05-02"
+async def test_receipt_undo_route_and_auto_added_are_gone(client, auth_headers):
+    await client.put("/api/journal/2026-05-01", headers=auth_headers, json={"text": "Day 1"})
+    res = await client.get("/api/journal/2026-05-01", headers=auth_headers)
+    assert "auto_added" not in res.json()
+    undo = await client.post("/api/journal/receipts/abc/undo", headers=auth_headers)
+    assert undo.status_code in (404, 405)
 
 
 async def test_journal_user_scoped(client):

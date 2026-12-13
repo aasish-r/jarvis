@@ -59,7 +59,9 @@ from app.ai.capabilities.health import (
 from app.ai.capabilities.journal import (
     journal_append_capability,
     journal_read_capability,
+    journal_restore_note_capability,
     journal_search_capability,
+    journal_settle_note_capability,
 )
 from app.ai.capabilities.limitations import report_limitation_capability
 from app.ai.capabilities.memory import (
@@ -284,6 +286,8 @@ def build_default_registry() -> CapabilityRegistry:
         journal_append_capability,
         journal_read_capability,
         journal_search_capability,
+        journal_settle_note_capability,
+        journal_restore_note_capability,
         reflections_daily_capability,
         reflections_weekly_capability,
         reflections_monthly_capability,

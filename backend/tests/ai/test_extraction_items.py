@@ -69,38 +69,6 @@ def test_typed_models_are_the_capability_input_models():
     } == TYPED_ITEM_MODELS
 
 
-def test_every_receipt_entity_kind_has_a_typed_writer():
-    """The receipt's entity vocabulary (T8) is what the gate must type."""
-    from app.domains.journal.receipts import (
-        EVENT,
-        GOAL_PROGRESS,
-        HEALTH,
-        MEAL,
-        MEMORY,
-        SLEEP,
-        TASK,
-        WEIGHT,
-        WORKOUT,
-    )
-
-    item_kind = {
-        TASK: {"task"},
-        WORKOUT: {"workout"},
-        MEAL: {"meal", "meal_skip"},
-        WEIGHT: {"weight"},
-        SLEEP: {"sleep"},
-        EVENT: {"event", "fitness_milestone"},
-        GOAL_PROGRESS: {"goal_progress"},
-        MEMORY: {"lesson"},
-        HEALTH: {"physical_health_issue", "mental_health_issue"},
-    }
-    assert len(item_kind) == 9
-    for types in item_kind.values():
-        assert types <= ITEM_TYPES
-        for item_type in types:
-            assert item_type in TYPED_ITEM_MODELS or item_type == "lesson"
-
-
 def test_task_item_validated_against_task_create():
     validate_item("task", {"title": "Call amma", "priority": 3}, "Call amma", source_date=TODAY)
 

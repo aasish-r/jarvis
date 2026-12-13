@@ -15,6 +15,7 @@ the date/content shape the Journal page shows. No View Component is rendered.
 """
 
 from datetime import date as DateType
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -23,8 +24,10 @@ from app.ai.capabilities.contract import (
     CapabilityContext,
     CapabilityResult,
     PermissionScope,
+    UndoSpec,
     typed_runner,
 )
+from app.domains.journal import notes as notes_service
 from app.domains.journal import service as journal_service
 
 # One read window is bounded so a single question never returns a whole journal.
@@ -273,4 +276,118 @@ journal_search_capability = Capability(
     output_schema=JournalSearchOutput,
     permission_scope=PermissionScope.read,
     run=_run_search,
+)
+
+
+# --- settling a margin note from the Conversation (#575) -----------------------
+
+
+class SettleNoteInput(BaseModel):
+    note_id: str = Field(
+        min_length=1,
+        description=(
+            "The journal note's id, from the reference the owner sent with Discuss "
+            "(the text after 'note id')."
+        ),
+    )
+    action: Literal["accept", "dismiss"] = Field(
+        description=(
+            "accept: apply what Jarvis suggested for the note. dismiss: leave the note alone."
+        )
+    )
+    choice_id: str | None = Field(
+        default=None,
+        description="Which of the note's choices to accept, when it has more than one.",
+    )
+    changes: dict[str, Any] = Field(
+        default_factory=dict,
+        description=(
+            "Accept only: parameters to change before applying, merged over the "
+            "suggested ones (for example a different due_date or title)."
+        ),
+    )
+
+
+class SettleNoteOutput(BaseModel):
+    settled: bool
+    message: str
+    note_id: str
+    state: str | None = None
+
+
+@typed_runner(SettleNoteInput)
+async def _run_settle_note(context: CapabilityContext, params: SettleNoteInput) -> CapabilityResult:
+    from app.ai.capabilities import get_capability_registry
+
+    outcome = await notes_service.settle(
+        context.db,
+        context.user_id,
+        params.note_id,
+        params.action,
+        get_capability_registry(),
+        choice_id=params.choice_id,
+        params=params.changes,
+    )
+    output = SettleNoteOutput(
+        settled=outcome.changed,
+        message=outcome.message,
+        note_id=params.note_id,
+        state=outcome.note.state if outcome.note else None,
+    )
+    undo = UndoSpec("journal.restore_note", outcome.undo_params) if outcome.changed else None
+    return CapabilityResult(output=output.model_dump(mode="json"), undo=undo)
+
+
+journal_settle_note_capability = Capability(
+    name="journal.settle_note",
+    label="Settle journal note",
+    description=(
+        "Settle a Journal margin note that needs the owner's OK: accept it (optionally "
+        "with changes, for example a different date) or dismiss it. Use the note id from "
+        "the Discuss reference. If the note is already settled or missing, nothing "
+        "changes and the message says so. Undoable."
+    ),
+    input_schema=SettleNoteInput,
+    output_schema=SettleNoteOutput,
+    permission_scope=PermissionScope.write,
+    run=_run_settle_note,
+)
+
+
+class RestoreNoteInput(BaseModel):
+    note_id: str
+    snapshot: dict[str, Any]
+    inner_undo: dict[str, Any] | None = None
+
+
+class RestoreNoteOutput(BaseModel):
+    restored: bool
+
+
+@typed_runner(RestoreNoteInput)
+async def _run_restore_note(
+    context: CapabilityContext, params: RestoreNoteInput
+) -> CapabilityResult:
+    from app.ai.capabilities import get_capability_registry
+
+    restored = await notes_service.restore(
+        context.db,
+        context.user_id,
+        params.note_id,
+        params.snapshot,
+        params.inner_undo,
+        get_capability_registry(),
+    )
+    return CapabilityResult(output=RestoreNoteOutput(restored=restored).model_dump(mode="json"))
+
+
+# Hidden: only a settle's UndoSpec points here.
+journal_restore_note_capability = Capability(
+    name="journal.restore_note",
+    description="Put a settled journal note back as it was. Internal undo.",
+    input_schema=RestoreNoteInput,
+    output_schema=RestoreNoteOutput,
+    permission_scope=PermissionScope.write,
+    hidden=True,
+    run=_run_restore_note,
 )
