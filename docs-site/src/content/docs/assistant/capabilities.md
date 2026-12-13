@@ -159,7 +159,7 @@ More about this area: [Money](/modules/money/).
 | `finance.list_transactions` | List/search expenses by date, Head, tag, type, account, one-off or text (also Comments: 'for dad'), with the net total. | Answers |
 | `finance.log_expense` | Record a new expense or investment. | Does it right away |
 | `finance.update_expense` | Fix an expense or answer one that needs a look (answer=, or fields + status 'posted'; no id: the open one). | Does it right away |
-| `finance.annotate_transactions` | Change several spending rows at once from a description. | Does it right away |
+| `finance.annotate_transactions` | Change several spending rows at once from a description ('Saturday evening was a party', 'the Swiggy ones yesterday were for dad', 'make those Dining'). | Does it right away |
 | `finance.set_task_cost` | Set or clear a task's Planned cost and read Actual from linked expenses at My share. | Does it right away |
 | `finance.set_bill` | Create, change or stop a Bill. | Does it right away |
 | `finance.set_salary` | Set the owner's monthly salary when they state it. | Does it right away |
@@ -281,6 +281,6 @@ Some parts of Jarvis have no assistant access on purpose. You can still use them
 
 ## Numbers
 
-- 91 actions the assistant can choose from.
-- 28 more are hidden helpers it uses only to undo a change.
+- 92 actions the assistant can choose from.
+- 29 more are hidden helpers it uses only to undo a change.
 - 20 areas covered, 12 left out on purpose (most of those are internal plumbing).
