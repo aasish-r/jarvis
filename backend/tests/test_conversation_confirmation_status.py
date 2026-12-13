@@ -76,7 +76,7 @@ async def test_approved_card_reloads_as_approved_and_stale_taps_do_nothing(clien
         stale = await client.post(f"{url}/{verb}", headers=_headers(sample_user.id))
         assert stale.status_code in (404, 409)
     thread = (await client.get("/api/conversation", headers=_headers(sample_user.id))).json()
-    done = [m for m in thread["messages"] if m["content"].startswith("Done")]
+    done = [m for m in thread["messages"] if m["content"].startswith("Deleted")]
     assert len(done) == 1
     assert await _card_status(client, sample_user, pending_id) == "approved"
     assert task_id
@@ -147,7 +147,7 @@ async def test_an_approved_card_reads_as_done_in_the_next_turn(client, db, sampl
     assert (await client.post(url, headers=_headers(sample_user.id))).status_code == 200
 
     history = await _next_turn_history(db, sample_user)
-    done = next(m["content"] for m in history if (m.get("content") or "").startswith("Done"))
+    done = next(m["content"] for m in history if (m.get("content") or "").startswith("Deleted"))
     assert _replayed_before(history, done) == ["tasks__delete"]
 
 

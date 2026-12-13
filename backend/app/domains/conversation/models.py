@@ -58,6 +58,14 @@ class Conversation(Base):
     )
 
 
+#: A message role for something the owner did in the app outside a turn
+#: (approved or cancelled a card, tapped Undo, tapped a card action), #577. It is
+#: written just before the line that reports the result, never shown in the
+#: thread, and replayed to the model as a short user-role event so a later turn
+#: reads the result as the owner's act, not as a change it made unasked.
+ROLE_OWNER_ACT = "owner_act"
+
+
 class Message(Base):
     __tablename__ = "messages"
 

@@ -4,7 +4,7 @@ A destructive write the journal staged lives in the day's hidden journal thread.
 The Journal margin answers it through the Conversation's own
 ``/api/conversation/pending-actions/{id}/approve|reject`` routes; doing so must
 apply (or drop) the action and post nothing into the user's Conversation. A
-pending action staged by a Conversation turn keeps its "Done — …" reply.
+pending action staged by a Conversation turn keeps its "Deleted …" reply.
 """
 
 from __future__ import annotations
@@ -178,7 +178,7 @@ async def test_a_conversation_staged_action_still_gets_its_reply(client, auth_he
     assert res.status_code == 200
     message = await db.get(Message, res.json()["message_id"])
     assert message.conversation_id == conversation.id
-    assert message.content.startswith("Done — ")
+    assert message.content == "Deleted task Gym."
 
 
 # --- every margin write runs in, and is recorded under, the day's thread -------

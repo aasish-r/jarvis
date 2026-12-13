@@ -6,7 +6,12 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.domains.conversation.models import CONVERSATION_STATUS_JOURNAL, Conversation, Message
+from app.domains.conversation.models import (
+    CONVERSATION_STATUS_JOURNAL,
+    ROLE_OWNER_ACT,
+    Conversation,
+    Message,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -158,6 +163,18 @@ async def append_message(
     db.add(message)
     await db.flush()
     return message
+
+
+OWNER_ACT_PREFIX = "[In the app] "
+
+
+async def append_owner_act(db: AsyncSession, conversation_id: str, act: str) -> Message:
+    """Record a tap the owner made in the app, before the line reporting it (#577).
+
+    ``act`` is first person ("I approved this on the card: Delete 'X'."). The
+    message is hidden from the thread and replayed to the model as a user line.
+    """
+    return await append_message(db, conversation_id, ROLE_OWNER_ACT, f"{OWNER_ACT_PREFIX}{act}")
 
 
 async def clear_conversation(db: AsyncSession, user_id: str) -> Conversation:

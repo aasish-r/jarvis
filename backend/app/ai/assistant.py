@@ -27,7 +27,7 @@ from app.ai.prompts import DAY_NAMING_RULE, HEALTH_TIP_RULE
 from app.config import settings
 from app.core.time import now as local_now
 from app.domains.assistant_actions.models import AssistantAction, PendingAction
-from app.domains.conversation.models import Message
+from app.domains.conversation.models import ROLE_OWNER_ACT, Message
 from app.domains.conversation.service import (
     append_message,
     get_or_create_active,
@@ -65,7 +65,15 @@ ASSISTANT_SYSTEM_PROMPT = (
     "directly, and never render the same view twice in one answer. Never invent data "
     "a tool can provide. An earlier reply that follows a tool call was answered "
     "from that call: never take it back or call it unchecked because its full "
-    "result is no longer shown; call the tool again if you need fresh figures. When "
+    "result is no longer shown; call the tool again if you need fresh figures. "
+    "Earlier replies were true when written. The user also acts in the app "
+    "between turns (approving or cancelling a confirmation card, tapping Undo, "
+    "finishing a focus session, ticking off a task); a user line starting "
+    "'[In the app]' is such a tap, and the change after it really happened at "
+    "their request. Answer the question asked first. Mention a change since an "
+    "earlier reply only when it bears on the question, in one short neutral line "
+    "('Your focus session has since been finished.'), never as a correction of "
+    "yourself, and never say what was or was not changed this turn unless asked. When "
     "the user asks to save a lesson or principle they want to remember, call "
     "memory__remember with kind lesson and the closest domain (Planning for how "
     "they work); a note is reference material, not a lesson, so never file a "
@@ -211,12 +219,19 @@ _NEGATION_RE = re.compile(
     re.IGNORECASE,
 )
 
+# Phone, 14 Dec 2026 (#577): a reply describing state the owner changed in the
+# app ("your focus session finished") tripped the check, and "tell the user
+# nothing was saved" turned the answer into "Nothing was changed in this turn…
+# Correction: …" with no task list. A description of state stands as the answer.
 UNBACKED_CLAIM_CORRECTION = (
-    "You just told the user you logged, saved, or changed something, but no "
-    "write tool was called this turn, so nothing was saved. Do not repeat the "
-    "claim. Either call the correct tool now to actually make the change, or "
-    "tell the user plainly that nothing was saved and ask for whatever detail "
-    "you need."
+    "Your reply reads as if you logged, saved, or changed something, but no "
+    "write tool was called this turn. If the user asked for a change, call the "
+    "correct tool now, or if you cannot, say plainly that nothing was saved and "
+    "ask for whatever detail you need. If you were describing their data as it "
+    "already is (a tool result, or something the user did in the app), give the "
+    "same full answer again, worded as how things stand. Never mention this "
+    "check, never open with what was or was not changed, and never call an "
+    "earlier reply wrong."
 )
 
 
@@ -348,6 +363,10 @@ def _to_chat_messages(messages: list[Message]) -> list[dict]:
                     ],
                 }
             )
+        elif message.role == ROLE_OWNER_ACT:
+            # A tap the owner made in the app (#577): a user line, so the result
+            # line after it reads as the owner's act, never as one the model took.
+            chat_messages.append({"role": "user", "content": message.content})
         else:
             if message.role == "assistant" and message.capability_calls:
                 chat_messages.extend(_earlier_calls_note(message))

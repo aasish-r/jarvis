@@ -162,10 +162,10 @@ async def test_non_ambient_action_still_appends_its_marker_message(client, db, s
     assert body["action_id"]
     assert body["message_id"]
 
-    messages = await _messages(db)
-    assert len(messages) == 1
-    assert messages[0].role == "assistant"
-    assert messages[0].id == body["message_id"]
+    messages = sorted(await _messages(db), key=lambda m: m.created_at)
+    # The tap is the owner's act (hidden from the thread, #577), then the marker.
+    assert [m.role for m in messages] == ["owner_act", "assistant"]
+    assert messages[1].id == body["message_id"]
     actions = await _actions(db)
     assert actions[0].id == body["action_id"]
     assert actions[0].message_id == body["message_id"]

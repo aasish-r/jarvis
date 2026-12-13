@@ -51,7 +51,11 @@ from app.domains.assistant_actions.models import AssistantAction
 from app.domains.coaching.delivery_models import has_delivery_event, record_delivery_event
 from app.domains.coaching.signals import TASK_OVERDUE_SIGNAL_KIND
 from app.domains.conversation.auth import get_conversation_user
-from app.domains.conversation.models import CONVERSATION_STATUS_JOURNAL, Conversation
+from app.domains.conversation.models import (
+    CONVERSATION_STATUS_JOURNAL,
+    ROLE_OWNER_ACT,
+    Conversation,
+)
 from app.domains.conversation.schemas import (
     ActionMemoryOut,
     ActionOut,
@@ -65,6 +69,7 @@ from app.domains.conversation.schemas import (
 )
 from app.domains.conversation.service import (
     append_message,
+    append_owner_act,
     clear_conversation,
     find_active_view_reference,
     find_seeded_coaching_message,
@@ -121,6 +126,48 @@ def _capability_label(capability_name: str) -> str:
     if capability is not None and capability.label:
         return capability.label
     return capability_name.replace(".", " ").replace("_", " ").capitalize()
+
+
+#: The leading verb of an action's words, in the past tense, for the line that
+#: reports an approved card ("Delete 'X'" -> "Deleted 'X'."), #577.
+_PAST_TENSE = {
+    "Archive": "Archived",
+    "Cancel": "Cancelled",
+    "Clear": "Cleared",
+    "Complete": "Completed",
+    "Defer": "Deferred",
+    "Delete": "Deleted",
+    "Disconnect": "Disconnected",
+    "End": "Ended",
+    "Finish": "Finished",
+    "Forget": "Forgot",
+    "Mark": "Marked",
+    "Merge": "Merged",
+    "Move": "Moved",
+    "Remove": "Removed",
+    "Reschedule": "Rescheduled",
+    "Reset": "Reset",
+    "Skip": "Skipped",
+    "Stop": "Stopped",
+    "Unlink": "Unlinked",
+    "Update": "Updated",
+}
+
+
+def _action_words(summary: str) -> str:
+    """A staged action's own words, without the card's question ("…? This cannot be undone")."""
+    return summary.split("?")[0].strip().rstrip(".")
+
+
+def _done_line(words: str) -> str:
+    """The thread line after an approved card, in the action's own words (#577).
+
+    It keeps the action's case (the phone read "Done — delete 'qa final check'."
+    as garbled) and reads as a result: "Deleted 'QA final check'.".
+    """
+    verb, _, rest = words.partition(" ")
+    past = _PAST_TENSE.get(verb)
+    return f"{past} {rest}." if past and rest else f"Done — {words}."
 
 
 def _action_out(
@@ -237,6 +284,8 @@ async def _conversation_out(
                 created_at=message.created_at,
             )
             for message in messages
+            # The owner's own taps are context for the model, not thread lines.
+            if message.role != ROLE_OWNER_ACT
         ],
         pending_suggestions=await _pending_suggestions_out(db, user_id),
     )
@@ -843,11 +892,15 @@ async def invoke_action_route(
         # can undo it, mirroring how a turn persists its assistant message. An
         # ambient action skips this: its View Component owns the undo affordance.
         suffix = await _day_suffix(db, current_user.id, outcome.action)
+        line = f"{trust.summarize(capability, params)}{suffix}."
+        # The tap is the owner's act: the next turn must not read it as a change
+        # the model made unasked (#577).
+        await append_owner_act(db, conversation.id, f"I tapped this on the card: {line}")
         message = await append_message(
             db,
             conversation.id,
             "assistant",
-            f"{trust.summarize(capability, params)}{suffix}.",
+            line,
             view_references=views,
             capability_calls=[capability.name],
         )
@@ -1003,6 +1056,11 @@ async def _execute_pending(
     if reject:
         if not from_journal:
             conversation = await get_or_create_active(db, user_id)
+            await append_owner_act(
+                db,
+                conversation.id,
+                f"I cancelled this on the card: {_action_words(pending.summary)}.",
+            )
             await append_message(db, conversation.id, "assistant", "Okay, I won't do that.")
         await db.commit()
         return {"status": "rejected"}
@@ -1028,14 +1086,17 @@ async def _execute_pending(
 
     message = None
     if not from_journal:
-        # The line records the call that ran, so a later turn replays it before
-        # "Done — …" (#564) and reads the approval as done, not as a claim it
-        # never made (phone, 14 Dec: "still waiting for your approval").
+        # The owner's approval comes first and the line records the call that
+        # ran, so a later turn reads it as the owner's approved act, done (#564,
+        # #577; phone, 14 Dec: "still waiting for your approval", then "I called
+        # the delete tool without a clear confirmation").
+        words = _action_words(pending.summary)
+        await append_owner_act(db, conversation_id, f"I approved this on the card: {words}.")
         message = await append_message(
             db,
             conversation_id,
             "assistant",
-            f"Done — {pending.summary.lower()}.",
+            _done_line(words),
             view_references=[view.to_dict() for view in result.views],
             capability_calls=[pending.capability_name],
         )
@@ -1164,6 +1225,11 @@ async def undo_action_route(
         )
         # An ambient write has no marker message, so its undo is silent too: the
         # board's toast owns the affordance and the Conversation stays clean.
+        await append_owner_act(
+            db,
+            conversation_id,
+            f"I tapped Undo on: {_capability_label(action.capability_name)}.",
+        )
         message = await append_message(
             db,
             conversation_id,
