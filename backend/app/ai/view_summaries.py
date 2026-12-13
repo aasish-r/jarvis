@@ -236,12 +236,45 @@ def _suggestion(title: str, params: dict) -> Summary:
     )
 
 
+def _weekday_label(iso: str) -> str:
+    """ "Sun 13 Dec": a date as a person says it (the day is already the owner's local day)."""
+    day = date.fromisoformat(str(iso)[:10])
+    return f"{day:%a} {day.day} {day:%b}"
+
+
 def _day_calendar(title: str, params: dict) -> Summary:
-    return _card(title, line=params["date"], actions=[_open("planner.dayCalendar")])
+    # The params carry only the day, so the card names it; the blocks are on the web page.
+    return _card(
+        title or "Your day",
+        figure=_weekday_label(params["date"]),
+        line="Your blocks and tasks for the day",
+        actions=[_open("planner.dayCalendar")],
+    )
+
+
+def _hours(minutes: int) -> str:
+    hours, rest = divmod(max(minutes, 0), 60)
+    if not hours:
+        return f"{rest} min"
+    return f"{hours} h {rest} min" if rest else f"{hours} h"
 
 
 def _plan_vs_actual(title: str, params: dict) -> Summary:
-    return _card(title, line=params["date"], actions=[_open("coaching.planVsActual")])
+    day = _weekday_label(params["date"])
+    planned = params.get("planned_items")
+    if not isinstance(planned, int):
+        return _card(title, figure=day, actions=[_open("coaching.planVsActual")])
+    done = int(params.get("done_items") or 0)
+    line = f"{done} of {planned} done"
+    minutes = params.get("planned_minutes")
+    if isinstance(minutes, int) and minutes > 0:
+        line += f" · {_hours(minutes)} planned"
+    return _card(
+        title,
+        figure=f"{done}/{planned} done" if planned else "Nothing planned",
+        line=f"{day} · {line}" if planned else day,
+        actions=[_open("coaching.planVsActual")],
+    )
 
 
 # tasks.whiteboard and the task views self-fetch or carry no data worth a

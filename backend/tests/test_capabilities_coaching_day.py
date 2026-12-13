@@ -136,7 +136,12 @@ async def test_plan_vs_actual_capability_returns_the_report_and_the_pane(db, sam
     assert result.output["planned_minutes"] == 45
     assert result.output["away_minutes"] == 0
     assert [view.component_id for view in result.views] == ["coaching.planVsActual"]
-    assert result.views[0].params == {"date": TODAY.isoformat()}
+    assert result.views[0].params == {
+        "date": TODAY.isoformat(),
+        "planned_items": 1,
+        "done_items": 0,
+        "planned_minutes": 45,
+    }
 
 
 async def test_plan_vs_actual_capability_defaults_to_the_turn_s_today(db, sample_user):

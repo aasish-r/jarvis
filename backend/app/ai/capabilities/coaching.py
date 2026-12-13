@@ -146,7 +146,12 @@ async def _run_plan_vs_actual(
         views=[
             render(
                 component_id="coaching.planVsActual",
-                params={"date": day.isoformat()},
+                params={
+                    "date": day.isoformat(),
+                    "planned_items": report.planned_items,
+                    "done_items": report.done_items,
+                    "planned_minutes": report.planned_minutes,
+                },
             )
         ],
     )

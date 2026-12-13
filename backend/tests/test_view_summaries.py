@@ -153,3 +153,46 @@ async def test_sse_view_event_carries_summary(client, db, sample_user):
         if line.startswith("data: ")
     )
     assert json.loads(data)["view"]["summary"]["actions"][-1]["kind"] == "open"
+
+
+_ISO = __import__("re").compile(r"\d{4}-\d{2}-\d{2}")
+
+
+def test_day_calendar_names_the_day_for_people():
+    summary = summarize_view(_view("planner.dayCalendar", {"date": "2026-12-13"}, "Your day"))
+    assert summary["title"] == "Your day"
+    assert summary["figure"] == "Sun 13 Dec"
+    assert not _ISO.search(summary["line"] or "")
+    assert summary["actions"] == [{"label": "Open on web", "kind": "open", "target": "/planner"}]
+
+
+def test_plan_vs_actual_reads_as_progress_not_a_date():
+    params = {
+        "date": "2026-12-13",
+        "planned_items": 4,
+        "done_items": 3,
+        "planned_minutes": 150,
+    }
+    summary = summarize_view(_view("coaching.planVsActual", params, "Plan vs actual"))
+    assert summary["figure"] == "3/4 done"
+    assert summary["line"] == "Sun 13 Dec · 3 of 4 done · 2 h 30 min planned"
+    old = summarize_view(_view("coaching.planVsActual", {"date": "2026-12-13"}, "Plan vs actual"))
+    assert old["figure"] == "Sun 13 Dec"
+    assert old["line"] is None
+
+
+def test_no_summary_shows_a_raw_iso_value():
+    cases = {
+        "planner.dayCalendar": {"date": "2026-12-13"},
+        "coaching.planVsActual": {"date": "2026-12-13", "planned_items": 0, "done_items": 0},
+        "nutrition.log": {"date": "2026-12-13", "meals": []},
+        "finance.overview": {
+            "available_minor": 100,
+            "window": {"start": "2026-12-01", "end": "2027-01-01"},
+            "bills": [{"name": "Rent", "due_on": "2026-12-28"}],
+        },
+    }
+    for component_id, params in cases.items():
+        summary = summarize_view(_view(component_id, params, "T"))
+        for value in (summary["figure"], summary["line"]):
+            assert not _ISO.search(value or ""), (component_id, value)
