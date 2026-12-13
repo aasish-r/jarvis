@@ -22,9 +22,6 @@ import { HealthProfileProvider } from "./contexts/HealthProfileContext";
 // The logged-out auth pages stay in the entry chunk: they are the first paint a
 // visitor sees. Every authenticated page is its own chunk, loaded on first
 // visit, so a cold load doesn't ship the whole app to render one route.
-const Today = lazy(() =>
-  import("./pages/Today").then((module) => ({ default: module.Today })),
-);
 const Journal = lazy(() =>
   import("./pages/Journal").then((module) => ({ default: module.Journal })),
 );
@@ -170,7 +167,7 @@ function App() {
                     </Suspense>
                   }
                 >
-                  <Route path="/" element={<Today />} />
+                  <Route path="/" element={null} />
                   <Route path="/journal" element={<Journal />} />
                   <Route path="/goals" element={<Goals />} />
                   <Route path="/notes" element={<Notes />} />

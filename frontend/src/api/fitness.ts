@@ -1,13 +1,9 @@
 import type {
   CaptureRequest,
   CaptureResponse,
-  DeficitSeries,
-  DeficitWindow,
   FitnessDashboard,
   FitnessDaysResponse,
   FitnessLogUpdate,
-  KcalSeries,
-  KcalWindow,
   MealsResponse,
   MilestonesResponse,
   NutritionLogUpdate,
@@ -17,7 +13,6 @@ import type {
   WeightLog,
   WeightSeries,
   WeightWindow,
-  WorkoutHeatmapResponse,
 } from "../types/fitness";
 import api from "./client";
 
@@ -41,32 +36,6 @@ export async function getWeightSeries(
   const res = await api.get<WeightSeries>("/fitness/weight", {
     params: { window },
   });
-  return res.data;
-}
-
-export async function getKcalSeries(window: KcalWindow): Promise<KcalSeries> {
-  const res = await api.get<KcalSeries>("/fitness/kcal", {
-    params: { window },
-  });
-  return res.data;
-}
-
-export async function getDeficitSeries(
-  window: DeficitWindow,
-): Promise<DeficitSeries> {
-  const res = await api.get<DeficitSeries>("/fitness/deficit", {
-    params: { window },
-  });
-  return res.data;
-}
-
-export async function getHeatmap(weeks = 12): Promise<WorkoutHeatmapResponse> {
-  const res = await api.get<WorkoutHeatmapResponse>(
-    "/fitness/workouts/heatmap",
-    {
-      params: { weeks },
-    },
-  );
   return res.data;
 }
 

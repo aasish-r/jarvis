@@ -1,7 +1,6 @@
 import type {
   CompletionOut,
   DayPlan,
-  MomentumOut,
   SlotCancelRequest,
   SlotCreateRequest,
   SlotUpdateRequest,
@@ -34,13 +33,6 @@ export async function updateSlot(
 export async function completeSlot(id: string): Promise<CompletionOut> {
   const res = await api.post<CompletionOut>(`/planner/slots/${id}/complete`);
   return awaitReconciled(res);
-}
-
-export async function fetchMomentum(date: string): Promise<MomentumOut> {
-  const res = await api.get<MomentumOut>("/planner/momentum", {
-    params: { date },
-  });
-  return res.data;
 }
 
 export async function snoozeSlot(

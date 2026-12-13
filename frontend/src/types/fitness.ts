@@ -4,12 +4,6 @@ import type { Suggestion } from "./api";
 
 export type CaptureSourceType = "fitness_page";
 
-export type FitnessSuggestionType =
-  | "meal"
-  | "weight"
-  | "workout"
-  | "fitness_milestone";
-
 export interface CaptureRequest {
   text: string;
   source_type: CaptureSourceType;
@@ -137,58 +131,11 @@ export interface WeightSeries {
   points: WeightPoint[];
 }
 
-export type KcalWindow = "7d" | "30d" | "90d";
-
-export interface KcalPoint {
-  date: string;
-  kcal: number;
-  target: number | null;
-  deficit_day: number | null;
-  deficit_cum: number;
-}
-
-export interface KcalSeries {
-  window: KcalWindow;
-  points: KcalPoint[];
-}
-
-export type DeficitWindow = "7d" | "30d" | "90d";
-
-export interface DeficitPoint {
-  date: string;
-  diet_savings: number;
-  diet_surplus: number;
-  workout_burn: number;
-  net_deficit: number;
-  is_empty_day: boolean;
-}
-
 export interface DeficitSummary {
   total_kcal: number;
   fat_kg: number | null;
   from_diet: number;
   from_workouts: number;
-}
-
-export interface DeficitSeries {
-  window: DeficitWindow;
-  summary: DeficitSummary;
-  points: DeficitPoint[];
-}
-
-export interface HeatmapDay {
-  date: string;
-  duration_minutes: number;
-  exercise_names: string[];
-}
-
-export interface HeatmapWeek {
-  iso_week: string;
-  days: HeatmapDay[];
-}
-
-export interface WorkoutHeatmapResponse {
-  weeks: HeatmapWeek[];
 }
 
 export interface FitnessDaysResponse {

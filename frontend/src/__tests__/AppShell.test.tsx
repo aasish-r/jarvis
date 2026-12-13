@@ -46,7 +46,6 @@ vi.mock("../hooks/useConversation", async () => {
         ],
         send: vi.fn(),
         clear: vi.fn(),
-        startSessionResolution: vi.fn(),
         startSuggestionReview: vi.fn(),
         approvePending: vi.fn(),
         rejectPending: vi.fn(),

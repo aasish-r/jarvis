@@ -61,7 +61,6 @@ const convoApi = vi.hoisted(() => ({
   approvePendingAction: vi.fn(),
   rejectPendingAction: vi.fn(),
   clearConversation: vi.fn(),
-  seedSessionResolution: vi.fn(),
   streamTurn: vi.fn(),
   undoAction: vi.fn(),
 }));
