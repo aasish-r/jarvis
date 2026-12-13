@@ -9,7 +9,7 @@ Owns the user's goals (optionally nested) and the progress notes recorded agains
 - `service.py` — goal CRUD, parent validation, status/`finished_at` handling; Effects.
 - `progress_service.py` — progress entry create/list (`create_progress`, `list_progress`); no HTTP route, written by suggestion approval and read by the progress and weekly-summary services; Effects.
 - `measures.py` — a measured goal's current value, derived from data on every read (below).
-- `aggregation.py` — per-goal task-count aggregations (`list_open_goals`, `list_momentum`) read by the `open_goals` and `momentum` widgets, plus the commitments read (below). Its "today" / last-week windows resolve through `app.core.time.today` (ADR-0008).
+- `aggregation.py` — per-goal task-count aggregations (`list_open_goals`, `list_momentum`) (the backend Widgets that read them were removed in #578; tests still pin the effort predicate through them), plus the commitments read (below). Its "today" / last-week windows resolve through `app.core.time.today` (ADR-0008).
 - `router.py` — HTTP surface, mounted at `/api/goals`.
 
 ## Model and invariants
