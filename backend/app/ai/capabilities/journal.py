@@ -283,28 +283,11 @@ journal_search_capability = Capability(
 
 
 class SettleNoteInput(BaseModel):
-    note_id: str = Field(
-        min_length=1,
-        description=(
-            "The journal note's id, from the reference the owner sent with Discuss "
-            "(the text after 'note id')."
-        ),
-    )
-    action: Literal["accept", "dismiss"] = Field(
-        description=(
-            "accept: apply what Jarvis suggested for the note. dismiss: leave the note alone."
-        )
-    )
-    choice_id: str | None = Field(
-        default=None,
-        description="Which of the note's choices to accept, when it has more than one.",
-    )
+    note_id: str = Field(description="Note id from the Discuss reference.")
+    action: Literal["accept", "dismiss"]
+    choice_id: str | None = Field(default=None, description="Which choice, if several.")
     changes: dict[str, Any] = Field(
-        default_factory=dict,
-        description=(
-            "Accept only: parameters to change before applying, merged over the "
-            "suggested ones (for example a different due_date or title)."
-        ),
+        default_factory=dict, description="Accept only: params to change first."
     )
 
 
@@ -342,10 +325,8 @@ journal_settle_note_capability = Capability(
     name="journal.settle_note",
     label="Settle journal note",
     description=(
-        "Settle a Journal margin note that needs the owner's OK: accept it (optionally "
-        "with changes, for example a different date) or dismiss it. Use the note id from "
-        "the Discuss reference. If the note is already settled or missing, nothing "
-        "changes and the message says so. Undoable."
+        "Accept (optionally with changes) or dismiss a Journal note that needs the "
+        "owner's OK. Undoable."
     ),
     input_schema=SettleNoteInput,
     output_schema=SettleNoteOutput,

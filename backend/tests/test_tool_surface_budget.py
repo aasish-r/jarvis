@@ -87,7 +87,9 @@ DOMAIN_ALLOWANCE_CHARS: dict[str, int] = {
     # Raised 2026-12-01 (#552 T2): memory__update takes domain and kind; measured 1,849.
     "memory": 2_100,
     "reflections": 1_700,  # 3 tools, 1,471 measured
-    "journal": 1_500,  # 2 tools, 1,215 measured
+    # Raised 2026-12-13 (#575, ADR-0042 note): journal.settle_note (note id, accept/dismiss, choice,
+    # changes; 635 chars) lets the owner settle a margin note from the rail. 3 tools, 1,846 measured.
+    "journal": 2_100,
     "progress": 900,  # 1 tool, 625 measured
     # Raised 2026-12-02 (#555 T10, ADR-0062): health.log_episode measures 821, so +900.
     "health": 1_500,  # 2 tools, 1,127 measured
