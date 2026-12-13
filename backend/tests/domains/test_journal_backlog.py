@@ -142,13 +142,15 @@ async def test_backlog_recovers_a_stuck_extracting_entry(db, sample_user):
     await db.commit()
     stuck_id, fresh_id = stuck.id, fresh.id
     # ``updated_at`` is stamped on flush; set the old stamp after the first commit.
+    now = datetime.now(UTC).replace(tzinfo=None)
     await db.execute(
         InputSource.__table__.update()
         .where(InputSource.id == stuck_id)
-        .values(
-            updated_at=datetime.now(UTC).replace(tzinfo=None)
-            - timedelta(minutes=settings.journal_extraction_stuck_minutes + 5)
-        )
+        .values(updated_at=now - timedelta(minutes=settings.journal_extraction_stuck_minutes + 5))
+    )
+    # The database stamps the real clock; state the fresh entry's stamp on the test's clock.
+    await db.execute(
+        InputSource.__table__.update().where(InputSource.id == fresh_id).values(updated_at=now)
     )
     await db.commit()
 

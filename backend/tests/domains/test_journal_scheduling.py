@@ -202,7 +202,11 @@ async def test_an_entry_of_only_asked_lines_makes_no_call(
 async def test_past_day_entry_reads_as_a_past_day(db, sample_user, fake_scheduler, job_sessions):
     """AC15 (routing): any date but the user's today goes to the reader as past_day."""
     entry_date = (await user_today(db, sample_user.id)) - timedelta(days=3)
-    await journal_service.upsert_entry(db, sample_user.id, entry_date, "Called Mum on Friday.")
+    entry = await journal_service.upsert_entry(
+        db, sample_user.id, entry_date, "Called Mum on Friday."
+    )
+    # Written today: the database stamps the real clock, so state it on the test's.
+    entry.updated_at = datetime.now(UTC).replace(tzinfo=None)
     await db.commit()
 
     reader = _reader()
