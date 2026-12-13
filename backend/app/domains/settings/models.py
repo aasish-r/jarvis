@@ -42,4 +42,8 @@ class UserSettings(Base, TimestampMixin):
     health_page: Mapped[dict] = mapped_column(
         JSON, nullable=False, default=dict, server_default=text("'{}'")
     )
+    # Days (ISO) the owner answered "Not together" to Money's one-occasion card (#574).
+    money_occasion_dismissed: Mapped[list] = mapped_column(
+        JSON, nullable=False, default=list, server_default=text("'[]'")
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())

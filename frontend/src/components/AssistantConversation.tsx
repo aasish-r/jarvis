@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { listMemories } from "../api/memories";
 import { buildMemoryGroups } from "../lib/memoryGroups";
+import { listenForRailDraft } from "../lib/railDraft";
 import type { ConversationAction } from "../types/conversation";
 import {
   Button,
@@ -46,6 +47,16 @@ export function AssistantConversation({ onCollapse }: Props) {
   const location = useLocation();
   const toast = useToast();
   const revealPane = useRevealPane();
+
+  // Words another part of the page seeds into the box (Money's "Name it").
+  useEffect(
+    () =>
+      listenForRailDraft((text) => {
+        setDraft(text.endsWith(" ") ? text : `${text} `);
+        document.querySelector<HTMLTextAreaElement>("#jarvis-box")?.focus();
+      }),
+    [],
+  );
 
   // Follow the reply only while the reader is near the bottom, and without
   // smooth animation per token (each token would restart the animation).
@@ -125,6 +136,16 @@ export function AssistantConversation({ onCollapse }: Props) {
     if (!sent) setDraft((current) => current || message);
   }
 
+  /** "Not these": put the batch back, then ask Jarvis to find out which rows were meant. */
+  async function notThese(actionId: string) {
+    await undoAction(actionId);
+    try {
+      await send("Not these. Ask me which payments I meant.");
+    } catch {
+      toast({ message: "Couldn't send that. Try again.", tone: "danger" });
+    }
+  }
+
   const messages = conversation?.messages ?? [];
   const onHealth = location.pathname === "/health";
   const showEmptyState = !loading && messages.length === 0 && !pendingUser;
@@ -170,6 +191,7 @@ export function AssistantConversation({ onCollapse }: Props) {
             content={message.content}
             actions={message.actions}
             onUndo={undoAction}
+            onNotThese={notThese}
             onOpenMemory={openMemory}
           />
         ))}
@@ -218,6 +240,7 @@ export function AssistantConversation({ onCollapse }: Props) {
           rows={1}
           placeholder={onHealth ? HEALTH_PLACEHOLDER : "Message Jarvis…"}
           aria-label="Message Jarvis"
+          id="jarvis-box"
           className="flex-1"
         />
         <Button
@@ -234,10 +257,12 @@ export function AssistantConversation({ onCollapse }: Props) {
 function ActionList({
   actions,
   onUndo,
+  onNotThese,
   onOpenMemory,
 }: {
   actions: ConversationAction[];
   onUndo: (actionId: string) => Promise<void>;
+  onNotThese?: (actionId: string) => Promise<void>;
   onOpenMemory?: (memoryId: string) => Promise<void>;
 }) {
   const [pendingId, setPendingId] = useState<string | null>(null);
@@ -285,20 +310,36 @@ function ActionList({
           );
         }
         return action.undoable ? (
-          <Button
-            key={action.id}
-            type="button"
-            variant="ghost"
-            size="sm"
-            data-testid="undo-action"
-            disabled={pendingId !== null}
-            onClick={() => {
-              setPendingId(action.id);
-              void onUndo(action.id).finally(() => setPendingId(null));
-            }}
-          >
-            Undo {action.label.toLowerCase()}
-          </Button>
+          <span key={action.id} className="flex flex-wrap items-center gap-1">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              data-testid="undo-action"
+              disabled={pendingId !== null}
+              onClick={() => {
+                setPendingId(action.id);
+                void onUndo(action.id).finally(() => setPendingId(null));
+              }}
+            >
+              Undo {action.label.toLowerCase()}
+            </Button>
+            {action.capability_name === "finance.annotate_transactions" &&
+            onNotThese ? (
+              <Button
+                type="button"
+                variant="quiet"
+                size="sm"
+                disabled={pendingId !== null}
+                onClick={() => {
+                  setPendingId(action.id);
+                  void onNotThese(action.id).finally(() => setPendingId(null));
+                }}
+              >
+                Not these
+              </Button>
+            ) : null}
+          </span>
         ) : (
           <Text key={action.id} variant="label">
             {action.status === "undone"
@@ -317,6 +358,7 @@ function MessageBubble({
   thinking,
   actions,
   onUndo,
+  onNotThese,
   onOpenMemory,
 }: {
   role: "user" | "assistant";
@@ -324,6 +366,7 @@ function MessageBubble({
   thinking?: boolean;
   actions?: ConversationAction[];
   onUndo?: (actionId: string) => Promise<void>;
+  onNotThese?: (actionId: string) => Promise<void>;
   onOpenMemory?: (memoryId: string) => Promise<void>;
 }) {
   const isUser = role === "user";
@@ -349,6 +392,7 @@ function MessageBubble({
           <ActionList
             actions={actions}
             onUndo={onUndo}
+            onNotThese={onNotThese}
             onOpenMemory={onOpenMemory}
           />
         </div>

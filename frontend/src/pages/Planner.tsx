@@ -32,7 +32,7 @@ import { useOpenTasks } from "../hooks/useOpenTasks";
 import { localDate, timePart, timeRangeOf } from "../lib/plannerSlots";
 import { buildTaskMap } from "../lib/resolveTaskTitle";
 import { isRunning } from "../lib/slotStatus";
-import { useToast } from "../ui";
+import { Button, useToast } from "../ui";
 import type { LifeArea } from "../types/api";
 import type {
   SlotTaskRef,
@@ -415,13 +415,9 @@ export function Planner() {
                   <p className="text-sm text-text-muted mt-1">
                     Check your connection and try again.
                   </p>
-                  <button
-                    type="button"
-                    onClick={() => refetch()}
-                    className="text-xs text-accent-umber hover:underline mt-2"
-                  >
+                  <Button variant="text" size="sm" onClick={() => refetch()}>
                     Retry
-                  </button>
+                  </Button>
                 </div>
               </div>
             )}
@@ -436,13 +432,14 @@ export function Planner() {
                   Couldn&apos;t build a suggestion from your board. Nothing was
                   placed.
                 </span>
-                <button
-                  type="button"
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="shrink-0"
                   onClick={() => suggest(handoffTaskIds ?? undefined)}
-                  className="shrink-0 rounded-md border border-border-default px-2 py-1 text-body-sm text-accent-umber hover:bg-bg-page"
                 >
                   Try again
-                </button>
+                </Button>
               </div>
             )}
 
@@ -466,13 +463,14 @@ export function Planner() {
                 className="flex items-center justify-between gap-3 rounded-md border border-border-subtle bg-bg-card px-3 py-2 text-body-sm text-text-secondary"
               >
                 <span className="text-accent-red">{acceptError}</span>
-                <button
-                  type="button"
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="shrink-0"
                   onClick={clearAcceptError}
-                  className="shrink-0 rounded-md border border-border-default px-2 py-1 text-body-sm text-text-muted hover:bg-bg-page"
                 >
                   Dismiss
-                </button>
+                </Button>
               </div>
             ) : null}
 
@@ -569,20 +567,12 @@ export function Planner() {
                 : `${timePart(notificationBlock.starts_at)} – Running`}
             </p>
             <div className="mt-4 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={requestSnooze}
-                className="rounded-md border border-border-default px-3 py-1.5 text-sm text-text-muted"
-              >
+              <Button variant="secondary" size="sm" onClick={requestSnooze}>
                 Snooze
-              </button>
-              <button
-                type="button"
-                onClick={requestCancel}
-                className="rounded-md bg-bg-button-primary px-3 py-1.5 text-sm text-text-oncard-dark"
-              >
+              </Button>
+              <Button size="sm" onClick={requestCancel}>
                 Cancel
-              </button>
+              </Button>
             </div>
           </div>
         </div>

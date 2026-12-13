@@ -13,6 +13,7 @@ covers:
   - frontend/src/viewComponents/FinanceRenewalView.tsx
   - backend/app/domains/finance/**
   - backend/app/ai/capabilities/finance.py
+  - backend/app/ai/capabilities/finance_annotate.py
 ---
 
 Money is your personal ledger. It keeps your bank and card accounts, your expenses sorted by Head, the Bills you expect, and one **Available** number: how much you can spend before the next payday. Bank mail from Gmail fills most of it in. You add the rest by hand, and you answer the questions Jarvis couldn't settle on its own.
@@ -22,6 +23,12 @@ Money is your personal ledger. It keeps your bank and card accounts, your expens
 **Money** in the top nav, at `/money`. The conversation stays on the left on desktop, or behind the conversation bar on mobile. The page opens with a **Today** section: Available, a line for each loan and wallet, and your holdings. These are always as of today. Below it, the month section starts with the "Previous month" and "Next month" buttons; they change only the month (the tiles, Where it went and the feed), never Today. Money settings opens from the gear in the page header.
 
 ## What you can do
+
+### Tell Jarvis what some payments were
+
+You never tick rows. Say it in the conversation: "Saturday evening was a party at home", "the Swiggy ones yesterday were for dad", "make those Dining". Jarvis finds the payments by date and payee (payments have a date but no time of day, so "evening" means that date, and Jarvis says so), then changes all of them in one go. An occasion becomes a **Tag**, a kind of spending becomes the **Head**, and anything else (who or why) becomes the **Comment**. Changed rows read "Tagged just now" (or "Updated just now") until you reload. Jarvis replies with the rows and amounts, one **Undo** for the whole group, and **Not these**, which undoes it and asks which payments you meant.
+
+When one day has five or more untagged payments, a card on the page asks "5 payments on Sat 12 Dec evening, one occasion?". **Name it** puts "5 payments · Sat 12 Dec evening" in the Jarvis box and opens the conversation. **Not together** hides the card for that day, with an Undo toast; it stays hidden after a reload.
 
 ### Connect Gmail and accounts
 

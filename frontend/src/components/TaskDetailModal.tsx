@@ -1,3 +1,4 @@
+import { restoreTask } from "../api/tasks";
 import type { TaskResponse } from "../types/tasks";
 import { lifeAreaLabel } from "../lib/lifeArea";
 import { isQuotaRule, repeatDisplayLabel } from "../lib/recurrence";
@@ -10,7 +11,7 @@ import {
   Modal,
   SectionLabel,
   Text,
-  useConfirm,
+  useToast,
 } from "../ui";
 import { ClickToEditField } from "./ClickToEditField";
 import { CommentThread } from "./CommentThread";
@@ -29,7 +30,7 @@ const PRIORITY_OPTIONS = [1, 2, 3, 4, 5] as const;
 const LIFE_AREAS = ["work", "personal"] as const;
 
 export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
-  const confirm = useConfirm();
+  const toast = useToast();
   const {
     events,
     deferDate,
@@ -77,14 +78,26 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
   );
   const quotaRepeat = isQuotaRule(localTask.repeat);
 
+  /** Delete at once; the toast's Undo restores it (no confirmation). */
   async function requestDelete() {
-    const confirmed = await confirm({
-      title: "Delete task",
-      message: `Delete "${localTask.title}"? This can't be undone.`,
-      confirmLabel: "Delete",
-      tone: "danger",
+    const title = localTask.title;
+    try {
+      await handleDelete();
+    } catch {
+      toast({ message: "Couldn't delete that. Try again.", tone: "danger" });
+      return;
+    }
+    toast({
+      message: `Deleted "${title}".`,
+      actionLabel: "Undo",
+      onAction: () => {
+        restoreTask(task.id)
+          .then(onUpdate)
+          .catch(() =>
+            toast({ message: "Undo didn't go through.", tone: "danger" }),
+          );
+      },
     });
-    if (confirmed) await handleDelete();
   }
 
   return (

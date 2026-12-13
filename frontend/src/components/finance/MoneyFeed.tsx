@@ -57,6 +57,8 @@ interface Props {
   busyId: string | null;
   /** What to show when the month has no rows under the active filters. */
   empty: ReactNode;
+  /** Rows changed since the page loaded: id to "Tagged just now" / "Updated just now". */
+  justChanged?: Map<string, string>;
 }
 
 const FILTERS: { id: Exclude<FeedFilter, "review">; label: string }[] = [
@@ -161,6 +163,7 @@ function FeedBody({
   onReview,
   busyId,
   empty,
+  justChanged,
 }: Props) {
   if (loading) return <LoadingText>Loading transactions…</LoadingText>;
   if (error) {
@@ -196,6 +199,7 @@ function FeedBody({
                   onOpen={onOpen}
                   onReview={onReview}
                   busy={busyId === row.id}
+                  changedLabel={justChanged?.get(row.id)}
                 />
               ))}
             </ul>
@@ -224,12 +228,14 @@ function FeedRow({
   onOpen,
   onReview,
   busy,
+  changedLabel,
 }: {
   row: FinanceTransaction;
   accountsById: Map<string, FinanceAccount>;
   onOpen(transaction: FinanceTransaction): void;
   onReview(transaction: FinanceTransaction): void;
   busy: boolean;
+  changedLabel?: string;
 }) {
   const needsLook = row.status === "needs_review";
   const title = transactionTitle(row);
@@ -284,6 +290,7 @@ function FeedRow({
                   {shareLine.join(" · ")}
                 </Text>
               ) : null}
+              {changedLabel ? <Chip variant="gold">{changedLabel}</Chip> : null}
               {row.cashback ? <Chip variant="neutral">Cashback</Chip> : null}
               {row.head_name && !row.cashback ? (
                 <Chip variant="neutral">{row.head_name}</Chip>

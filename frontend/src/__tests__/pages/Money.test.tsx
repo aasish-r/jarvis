@@ -32,6 +32,9 @@ import {
   listAccounts,
   listBills,
   listHeads,
+  listOccasions,
+  dismissOccasion,
+  restoreOccasion,
   listRules,
   listTransactionEvidence,
   listTransactions,
@@ -405,6 +408,7 @@ function mockReads() {
   vi.mocked(fetchHoldings).mockResolvedValue(null);
   vi.mocked(fetchLoans).mockResolvedValue(null);
   vi.mocked(fetchWallets).mockResolvedValue(null);
+  vi.mocked(listOccasions).mockResolvedValue([]);
 }
 
 let queryClient: QueryClient;
@@ -2086,5 +2090,91 @@ describe("Statement details moved to What Jarvis knows (#543)", () => {
     renderMoney(["/money?settings=statements"]);
     await findRow("t-fuel");
     expect(screen.queryByTestId("money-settings-drawer")).toBeNull();
+  });
+});
+
+describe("Money: tell Jarvis instead of selecting", () => {
+  const OCCASION = {
+    day: "2026-12-12",
+    count: 5,
+    total_minor: 500000,
+    question: "5 payments on Sat 12 Dec evening, one occasion?",
+    reference: "5 payments · Sat 12 Dec evening",
+  };
+
+  it("has no select circle, checkbox, Select all or bulk bar", async () => {
+    renderMoney();
+    await findRow("t-fuel");
+
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /select/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("toolbar", { name: /bulk/i }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("asks the grouped question and Name it puts the reference in the Jarvis box", async () => {
+    vi.mocked(listOccasions).mockResolvedValue([OCCASION]);
+    const seeded = vi.fn();
+    window.addEventListener("jarvis:rail-draft", (event) =>
+      seeded((event as CustomEvent<string>).detail),
+    );
+    renderMoney();
+
+    expect(
+      await screen.findByText(
+        "5 payments on Sat 12 Dec evening, one occasion?",
+      ),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Name it" }));
+
+    expect(seeded).toHaveBeenCalledWith("5 payments · Sat 12 Dec evening");
+    expect(revealConversation).toHaveBeenCalled();
+  });
+
+  it("Not together hides the card with an Undo toast that brings it back", async () => {
+    vi.mocked(listOccasions).mockResolvedValue([OCCASION]);
+    vi.mocked(dismissOccasion).mockResolvedValue(undefined);
+    vi.mocked(restoreOccasion).mockResolvedValue(undefined);
+    renderMoney();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Not together" }),
+    );
+    vi.mocked(listOccasions).mockResolvedValue([]);
+
+    await waitFor(() =>
+      expect(dismissOccasion).toHaveBeenCalledWith("2026-12-12"),
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByTestId("money-occasion-card"),
+      ).not.toBeInTheDocument(),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    await waitFor(() =>
+      expect(restoreOccasion).toHaveBeenCalledWith("2026-12-12"),
+    );
+  });
+
+  it("marks rows Jarvis tagged as Tagged just now until reload", async () => {
+    renderMoney();
+    await findRow("t-fuel");
+    expect(screen.queryByText("Tagged just now")).not.toBeInTheDocument();
+
+    // Jarvis tags the row in the rail; the finance effect refetches the feed.
+    mockFeed(
+      FEED_ROWS.map((row) =>
+        row.id === "t-fuel" ? { ...row, tags: ["party"] } : row,
+      ),
+    );
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: ["finance"] });
+    });
+
+    expect(await screen.findByText("Tagged just now")).toBeInTheDocument();
+    expect(screen.getAllByText("Tagged just now")).toHaveLength(1);
   });
 });

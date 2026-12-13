@@ -18,6 +18,7 @@ import type {
   FinanceLoans,
   FinanceWallets,
   FinanceMonth,
+  FinanceOccasion,
   FinanceOverview,
   FinancePayeeRule,
   FinancePayeeRuleCreate,
@@ -406,4 +407,21 @@ export async function getGmailConnectUrl(): Promise<string> {
 
 export async function disconnectGmail(): Promise<void> {
   await api.delete("/finance/gmail/connection");
+}
+
+// --- One-occasion card (#574) ---------------------------------------------------
+
+export async function listOccasions(): Promise<FinanceOccasion[]> {
+  const res = await api.get<FinanceOccasion[]>("/finance/occasions");
+  return res.data;
+}
+
+/** "Not together": hide that day's card for good. */
+export async function dismissOccasion(day: string): Promise<void> {
+  await api.put(`/finance/occasions/${day}/dismissed`);
+}
+
+/** Undo "Not together". */
+export async function restoreOccasion(day: string): Promise<void> {
+  await api.delete(`/finance/occasions/${day}/dismissed`);
 }

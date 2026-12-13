@@ -244,8 +244,7 @@ export function useTaskDetailModal({
     }
   }
 
-  // Confirmation is a UI concern: the surface calls useConfirm() first and
-  // only invokes this once the user has confirmed.
+  // No confirmation: the surface shows an Undo toast that restores the task.
   async function handleDelete() {
     await runAndClose(() => deleteTask(task.id));
   }

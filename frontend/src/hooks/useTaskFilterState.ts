@@ -1,10 +1,8 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
-import { parseTaskFilter } from "../api/tasks";
 import {
   applyParsedToParams,
   buildChips,
-  hasInterpretation,
   parseTaskFilterParams,
   writeTaskFilterParams,
   type TaskFilterChip,
@@ -12,7 +10,7 @@ import {
   type TasksView,
 } from "../lib/taskFilterUrl";
 import type { LifeArea } from "../types/api";
-import type { ParsedTaskFilter, TaskFilter } from "../types/tasks";
+import type { TaskFilter } from "../types/tasks";
 import { useDebouncedValue } from "./useDebouncedValue";
 import { useGoals } from "./useGoals";
 
@@ -22,27 +20,16 @@ export interface TaskFilterState {
   filter: TaskFilter;
   /** The selected surface, from `?view=board` (default `week`). */
   view: TasksView;
-  /** What the search box shows: a held sentence, else the raw `q` param. */
-  searchText: string;
   /** The active-filter summary chips, with their removers. */
   chips: TaskFilterChip[];
-  /** True once a sentence's interpretation is showing, so the trigger reads "Re-ask". */
-  showSearch: boolean;
   setPriority: (priority: number | null) => void;
   setArea: (area: LifeArea | null) => void;
   setGoal: (goalId: string | null) => void;
   setDue: (range: TaskFilterDateWindow) => void;
   setScheduled: (range: TaskFilterDateWindow) => void;
-  setSearch: (value: string) => void;
   setView: (next: TasksView) => void;
   /** Clear every filter, chip, and the held sentence, without re-parsing. */
   clearAll: () => void;
-  /** Replace the filter params with an already-parsed predicate. */
-  applyParsed: (parsed: ParsedTaskFilter) => void;
-  /** Parse a sentence and apply it, falling back to plain text. */
-  ask: (text: string) => Promise<void>;
-  /** True while a sentence is being interpreted. */
-  parsing: boolean;
 }
 
 /**
@@ -61,11 +48,6 @@ export function useTaskFilterState(): TaskFilterState {
   );
   const debouncedSearch = useDebouncedValue(parsed.search, 250);
 
-  // The sentence a user asked Jarvis stays in the box after its interpretation
-  // replaces the query, so they can re-ask or edit it.
-  const [askedSentence, setAskedSentence] = useState<string | null>(null);
-  const [parsing, setParsing] = useState(false);
-
   // The request reads the debounced text, while the URL and chip keep the raw
   // value so typing feels immediate.
   const filter = useMemo<TaskFilter>(() => {
@@ -79,7 +61,6 @@ export function useTaskFilterState(): TaskFilterState {
   /** Apply a param mutation and drop the held sentence (manual edit wins). */
   const mutateParams = useCallback(
     (mutate: (params: URLSearchParams) => void) => {
-      setAskedSentence(null);
       const params = new URLSearchParams(searchParams);
       mutate(params);
       setSearchParams(params, { replace: true });
@@ -131,12 +112,6 @@ export function useTaskFilterState(): TaskFilterState {
     [mutateParams],
   );
 
-  const setSearch = useCallback(
-    (value: string) =>
-      mutateParams((params) => writeTaskFilterParams(params, { q: value })),
-    [mutateParams],
-  );
-
   const setView = useCallback(
     (next: TasksView) => {
       const params = new URLSearchParams(searchParams);
@@ -147,40 +122,9 @@ export function useTaskFilterState(): TaskFilterState {
     [searchParams, setSearchParams],
   );
 
-  const applyParsed = useCallback(
-    (parsedFilter: ParsedTaskFilter) => {
-      const params = new URLSearchParams(searchParams);
-      applyParsedToParams(params, parsedFilter);
-      setSearchParams(params, { replace: true });
-    },
-    [searchParams, setSearchParams],
-  );
-
   const clearAll = useCallback(
     () => mutateParams((params) => applyParsedToParams(params, {})),
     [mutateParams],
-  );
-
-  const ask = useCallback(
-    async (text: string) => {
-      const sentence = text.trim();
-      if (!sentence) return;
-      setAskedSentence(sentence);
-      setParsing(true);
-      let interpreted: ParsedTaskFilter;
-      try {
-        interpreted = await parseTaskFilter(sentence);
-      } catch {
-        interpreted = {};
-      } finally {
-        setParsing(false);
-      }
-      // An uninterpretable sentence is not an error: it falls back to plain text.
-      applyParsed(
-        hasInterpretation(interpreted) ? interpreted : { query: sentence },
-      );
-    },
-    [applyParsed],
   );
 
   const clearPriority = useCallback(() => setPriority(null), [setPriority]);
@@ -208,7 +152,10 @@ export function useTaskFilterState(): TaskFilterState {
       ),
     [mutateParams],
   );
-  const clearSearch = useCallback(() => setSearch(""), [setSearch]);
+  const clearSearch = useCallback(
+    () => mutateParams((params) => writeTaskFilterParams(params, { q: "" })),
+    [mutateParams],
+  );
 
   const goalName = filter.goal_id
     ? goals?.find((goal) => goal.id === filter.goal_id)?.name
@@ -230,19 +177,13 @@ export function useTaskFilterState(): TaskFilterState {
   return {
     filter,
     view: parsed.view,
-    searchText: askedSentence ?? parsed.search,
     chips,
-    showSearch: askedSentence !== null,
     setPriority,
     setArea,
     setGoal,
     setDue,
     setScheduled,
-    setSearch,
     setView,
     clearAll,
-    applyParsed,
-    ask,
-    parsing,
   };
 }

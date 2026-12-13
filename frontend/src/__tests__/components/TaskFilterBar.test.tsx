@@ -41,8 +41,6 @@ function renderBar(overrides: Record<string, unknown> = {}) {
     scheduled: EMPTY_RANGE,
     onScheduledChange: vi.fn(),
     scheduledPresets: SCHEDULED_PRESETS,
-    search: "",
-    onSearchChange: vi.fn(),
     shown: 0,
     total: null,
     onClearAll: vi.fn(),
@@ -53,11 +51,11 @@ function renderBar(overrides: Record<string, unknown> = {}) {
 }
 
 describe("TaskFilterBar two-row controls", () => {
-  it("renders the search door on row one and the triggers on row two", () => {
+  it("renders the filter triggers with no search bar and no Select all", () => {
     renderBar();
 
-    expect(screen.getByLabelText("Search tasks")).toBeVisible();
-    expect(screen.getByRole("button", { name: /Ask Jarvis/ })).toBeVisible();
+    expect(screen.queryByLabelText("Search tasks")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Select all/ })).toBeNull();
     expect(screen.getByRole("button", { name: "Priority" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Due" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Scheduled" })).toBeVisible();
@@ -114,37 +112,6 @@ describe("TaskFilterBar two-row controls", () => {
       after: UNSCHEDULED_PRESET,
       before: null,
     });
-  });
-
-  it("reports a typed search term and submits it from the button", () => {
-    const onSearchChange = vi.fn();
-    const onSearchSubmit = vi.fn();
-    renderBar({ search: "retro", onSearchChange, onSearchSubmit });
-
-    fireEvent.change(screen.getByLabelText("Search tasks"), {
-      target: { value: "retro soon" },
-    });
-    expect(onSearchChange).toHaveBeenCalledWith("retro soon");
-
-    fireEvent.click(screen.getByRole("button", { name: /Ask Jarvis/ }));
-    expect(onSearchSubmit).toHaveBeenCalledWith("retro");
-  });
-
-  it("submits the search text on Enter", () => {
-    const onSearchSubmit = vi.fn();
-    renderBar({ search: "retro soon", onSearchSubmit });
-
-    fireEvent.submit(
-      screen.getByLabelText<HTMLInputElement>("Search tasks").form!,
-    );
-
-    expect(onSearchSubmit).toHaveBeenCalledWith("retro soon");
-  });
-
-  it("shows the understanding state while parsing", () => {
-    renderBar({ parsing: true });
-
-    expect(screen.getByText("Understanding…")).toBeVisible();
   });
 
   it("renders the count and clears an active filter chip", () => {

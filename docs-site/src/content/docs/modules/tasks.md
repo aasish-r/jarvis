@@ -7,7 +7,6 @@ covers:
   - frontend/src/pages/Tasks.tsx
   - frontend/src/components/Task*.tsx
   - frontend/src/components/QuickAddModal.tsx
-  - frontend/src/components/BulkActionBar.tsx
   - frontend/src/components/CommentThread.tsx
   - frontend/src/viewComponents/TaskBoardView.tsx
   - frontend/src/viewComponents/WhiteboardView.tsx
@@ -29,9 +28,10 @@ Planner, then **Tasks**, at `/tasks`. The conversation stays on the left on desk
 
 - **Add a task** with **+ Add**. The form includes a due date and an optional planned cost.
 - **Switch views.** Two tabs, **Week** and **Board**, appear on wider screens. Week shows "Quotas this week" and then one section per day. Drag a task to another day to reschedule it. **Board** groups tasks by status: Pending review, Backlog, Scheduled, In progress, Done and Skipped.
-- **Find tasks.** The search box ("Search, or tell me what to find…") accepts plain sentences and turns them into a filter. You can also filter by life area (All, Work, Personal), priority, due and scheduled dates, and goal.
+- **Find tasks.** Filter by life area (All, Work, Personal), priority, due and scheduled dates, and goal. Each filter shows as a chip, and **Clear all** removes them. There is no search box: to find or change things by description, tell Jarvis.
 - **Edit a task.** Open one to change its priority, estimate, due date, scheduled date and time, goal and repeat rule. It also has **Comments** and **History**. Deferring or skipping asks for an optional reason.
-- **Act on many at once.** Tick several tasks. The bulk bar offers Complete, Reschedule, Defer, priority, life area and Delete.
+- **Change many at once by telling Jarvis.** There are no select circles or bulk bars. Say "move everything in work from Sunday to Monday" in the conversation: the cards move on the page, Jarvis replies with how many, and one **Undo** puts them all back.
+- **Delete** a task from its detail view. It goes at once, with an **Undo** toast.
 - **Repeat.** A repeating task makes one ordinary task per scheduled day. A quota habit ("3 times a week, any day") counts completions instead. A day you leave alone past a two-day grace is marked **Missed**.
 
 The zone board (Today, This week, Someday, Crossed off) is a different thing. It is the Whiteboard on [home](/modules/today/). The Board tab here is by status.

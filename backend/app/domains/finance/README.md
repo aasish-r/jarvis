@@ -74,7 +74,8 @@ and [ADR-0055](../../../../docs/adr/0055-money-capture-is-evidence-first-and-hum
   statements (#543) add `unlock.py` (the resolver every pass shares), `recipes.py` (the seed password
   formats as token recipes), `unlock_contract.py` (the `waiting_on` and answer shapes) and
   `statement_patterns.py` (legacy: only the institution-to-issuer helpers are still used).
-- Capabilities live beside the other Assistant surfaces in `backend/app/ai/capabilities/finance.py`;
+- `occasion.py` — the Money page's "one occasion?" card (#574): a derived read (no stored question) of days in the last 31 days with five or more untagged spending rows; `GET /occasions`, `PUT|DELETE /occasions/{day}/dismissed` (Not together and its Undo, kept per day in `UserSettings.money_occasion_dismissed`).
+- Capabilities live beside the other Assistant surfaces in `backend/app/ai/capabilities/finance.py` (and `finance_annotate.py`, see "Telling Jarvis what payments were");
   View Component specs for `finance.overview` and `finance.trends` are in
   `backend/app/ai/capabilities/views.py`.
 
@@ -2091,3 +2092,21 @@ other failure says it did not open.
   merchant refund), the backfill leaving family rows alone, and the Assistant's log/update/undo.
 - `backend/tests/domains/test_finance_family_migration.py` — the family migration up/down (data
   mapped back on downgrade) on the single head.
+
+
+## Telling Jarvis what payments were (#574)
+
+The owner changes many rows by saying what they were, never by selecting them.
+`finance.annotate_transactions` (`ai/capabilities/finance_annotate.py`) takes a date or range, optional payee
+words and Heads that narrow it, optional ids to leave out, and ONE change chosen by the model: `tag` (an
+occasion), `head` (a kind of spending) or `comment` (anything else, who or why). It matches only spending
+rows (`expense`), skips rows waiting on a Money question and rows that already hold eight Tags, refuses
+more than 50 rows, and writes each row through `service.update_transaction`, so rules, effects and Memory
+distilling are the same as `finance.update_expense`. A Tag is added to the row's Tags; a Comment is appended
+to an existing one. Payments have no time of day, so "evening" only means the date; the output's
+`statement` says how it matched and says so. The output lists each row with its amount.
+
+The whole batch is one Undo: the hidden `finance.restore_transactions` puts each row's field back, but only
+while it still holds what the batch wrote (a later edit survives). The rail reply offers Undo and "Not
+these" (undo, then Jarvis asks which rows were meant). The Money page marks changed rows "Tagged just now"
+or "Updated just now" until reload (client-side comparison with the first load).

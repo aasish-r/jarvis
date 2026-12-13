@@ -1,6 +1,5 @@
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { useTaskSelection } from "../contexts/TaskSelectionContext";
 import {
   isOverdue,
   taskBadges,
@@ -28,9 +27,6 @@ function formatDate(iso: string): string {
 }
 
 export function BoardCard({ task, column, onOpen, completing = false }: Props) {
-  const { isSelected, toggle } = useTaskSelection();
-  const selected = isSelected(task.id);
-
   const {
     attributes,
     listeners,
@@ -63,7 +59,7 @@ export function BoardCard({ task, column, onOpen, completing = false }: Props) {
       {...attributes}
       {...listeners}
       data-task-id={task.id}
-      className={`group relative bg-bg-card border border-border-default rounded-lg p-2.5 pr-7 mb-2 transition-colors hover:border-border-focus cursor-grab active:cursor-grabbing ${selected ? "ring-1 ring-accent-umber" : ""} ${borderClass} ${completing ? "motion-safe:opacity-0 motion-safe:transition-opacity motion-safe:duration-200" : ""}`}
+      className={`group relative bg-bg-card border border-border-default rounded-lg p-2.5 mb-2 transition-colors hover:border-border-focus cursor-grab active:cursor-grabbing ${borderClass} ${completing ? "motion-safe:opacity-0 motion-safe:transition-opacity motion-safe:duration-200" : ""}`}
       onClick={(e) => {
         // Only open detail on plain clicks — dnd-kit filters out drags before
         // firing click, but guard against accidental clicks during drag.
@@ -81,26 +77,6 @@ export function BoardCard({ task, column, onOpen, completing = false }: Props) {
         }
       }}
     >
-      <button
-        type="button"
-        aria-label={
-          selected ? `Deselect ${task.title}` : `Select ${task.title}`
-        }
-        aria-pressed={selected}
-        onPointerDown={(e) => e.stopPropagation()}
-        onKeyDown={(e) => e.stopPropagation()}
-        onClick={(e) => {
-          e.stopPropagation();
-          toggle(task.id);
-        }}
-        className={`absolute right-2 top-2 flex h-4 w-4 items-center justify-center rounded-full border-[1.5px] transition-colors ${
-          selected
-            ? "bg-accent-gold border-accent-umber opacity-100"
-            : "border-border-default bg-bg-card opacity-50 group-hover:opacity-100 hover:border-accent-umber"
-        }`}
-      >
-        {selected && <span className="text-white text-xs">&#10003;</span>}
-      </button>
       <div>
         <p className="text-xs text-text-dim">#{task.reference_number}</p>
         <p className="text-body-sm leading-snug text-text-primary">

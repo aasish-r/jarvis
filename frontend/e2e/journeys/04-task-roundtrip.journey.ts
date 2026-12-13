@@ -22,12 +22,10 @@ test("a task is added, seen on the week, and deleted", async ({ page }) => {
   await expect(detail.getByRole("heading", { name: title })).toBeVisible();
   await detail.getByRole("button", { name: "Delete task" }).click();
 
-  // The app asks for confirmation in a second dialog.
-  const confirm = page.getByRole("dialog", {
-    name: "Delete task",
-    exact: true,
-  });
-  await confirm.getByRole("button", { name: "Delete", exact: true }).click();
+  // No confirmation: the task goes at once, with an Undo toast.
+  await expect(page.getByRole("button", { name: "Undo" })).toBeVisible();
 
-  await expect(page.getByText(title)).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: new RegExp(title) }),
+  ).toHaveCount(0);
 });

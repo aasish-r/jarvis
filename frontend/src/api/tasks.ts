@@ -265,6 +265,11 @@ export async function deleteTask(id: string): Promise<void> {
   await api.delete(`/tasks/${id}`);
 }
 
+/** Undo a delete: a soft-deleted task comes back as it was. */
+export async function restoreTask(id: string): Promise<void> {
+  await api.post(`/tasks/${id}/restore`);
+}
+
 export async function reorderTask(
   id: string,
   args: { before_task_id?: string; after_task_id?: string },

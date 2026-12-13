@@ -1,8 +1,7 @@
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { Text } from "../ui";
+import { IconButton, Text } from "../ui";
 import { completeTask } from "../api/tasks";
-import { useTaskSelection } from "../contexts/TaskSelectionContext";
 import {
   occurrenceDayToken,
   taskBadges,
@@ -26,9 +25,6 @@ export function TaskCard({ task, onUpdate, onOpenDetail }: Props) {
   const badges = taskBadges(task);
   const badgeFor = (id: TaskBadgeId) => badges.find((badge) => badge.id === id);
   const dayToken = occurrenceDayToken(task);
-
-  const { isSelected, toggle } = useTaskSelection();
-  const selected = isSelected(task.id);
 
   const {
     attributes,
@@ -73,7 +69,7 @@ export function TaskCard({ task, onUpdate, onOpenDetail }: Props) {
       style={style}
       {...listeners}
       {...attributes}
-      className={`group bg-bg-card border border-border-default rounded-lg p-3 flex items-start gap-3 transition-colors cursor-grab active:cursor-grabbing hover:border-border-focus ${selected ? "ring-1 ring-accent-umber" : ""} ${borderClass} ${isDone ? "opacity-50 motion-safe:transition-all motion-safe:duration-300 motion-safe:ease-out" : ""} ${isMissed ? "opacity-60" : ""} ${isDragging ? "opacity-50" : ""}`}
+      className={`group bg-bg-card border border-border-default rounded-lg p-3 flex items-start gap-3 transition-colors cursor-grab active:cursor-grabbing hover:border-border-focus ${borderClass} ${isDone ? "opacity-50 motion-safe:transition-all motion-safe:duration-300 motion-safe:ease-out" : ""} ${isMissed ? "opacity-60" : ""} ${isDragging ? "opacity-50" : ""}`}
       onClick={(e) => {
         // Only open detail on plain clicks — dnd-kit filters out drags before
         // firing click, but guard against accidental clicks during drag.
@@ -96,19 +92,27 @@ export function TaskCard({ task, onUpdate, onOpenDetail }: Props) {
         // just a spacer so the row keeps the card's alignment.
         <span aria-hidden="true" className="w-[18px] shrink-0 mt-0.5" />
       ) : (
-        <button
+        <IconButton
+          label={`Complete ${task.title}`}
+          onPointerDown={(e) => e.stopPropagation()}
+          onKeyDown={(e) => e.stopPropagation()}
           onClick={(e) => {
             e.stopPropagation();
-            handleCheck();
+            void handleCheck();
           }}
-          className={`w-[18px] h-[18px] rounded-full border-[1.5px] shrink-0 mt-0.5 flex items-center justify-center transition-colors ${
-            isDone
-              ? "bg-accent-gold border-accent-umber"
-              : "border-border-default hover:border-accent-umber"
-          }`}
+          className="-m-3 mr-0 shrink-0"
         >
-          {isDone && <span className="text-white text-xs">&#10003;</span>}
-        </button>
+          <span
+            aria-hidden="true"
+            className={`flex h-[18px] w-[18px] items-center justify-center rounded-full border-[1.5px] transition-colors ${
+              isDone
+                ? "bg-accent-gold border-accent-umber"
+                : "border-border-default"
+            }`}
+          >
+            {isDone && <span className="text-white text-xs">&#10003;</span>}
+          </span>
+        </IconButton>
       )}
 
       <div className="flex-1 min-w-0">
@@ -176,27 +180,6 @@ export function TaskCard({ task, onUpdate, onOpenDetail }: Props) {
           {badgeFor("estimate")?.label}
         </span>
       )}
-
-      <button
-        type="button"
-        aria-label={
-          selected ? `Deselect ${task.title}` : `Select ${task.title}`
-        }
-        aria-pressed={selected}
-        onPointerDown={(e) => e.stopPropagation()}
-        onKeyDown={(e) => e.stopPropagation()}
-        onClick={(e) => {
-          e.stopPropagation();
-          toggle(task.id);
-        }}
-        className={`w-[18px] h-[18px] rounded-full border-[1.5px] shrink-0 mt-0.5 flex items-center justify-center transition-colors ${
-          selected
-            ? "bg-accent-gold border-accent-umber opacity-100"
-            : "border-border-default opacity-50 group-hover:opacity-100 hover:border-accent-umber"
-        }`}
-      >
-        {selected && <span className="text-white text-xs">&#10003;</span>}
-      </button>
     </div>
   );
 }

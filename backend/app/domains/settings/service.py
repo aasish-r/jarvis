@@ -142,3 +142,22 @@ async def record_health_tip_shown(db: AsyncSession, user_id: str, tip_key: str, 
     state["tips"] = tips
     settings.health_page = state
     await db.flush()
+
+
+async def get_money_occasion_dismissed(db: AsyncSession, user_id: str) -> set[str]:
+    """ISO days whose Money "one occasion?" card the owner dismissed (#574)."""
+    settings = await get_or_create(db, user_id)
+    return set(settings.money_occasion_dismissed or [])
+
+
+async def set_money_occasion_dismissed(
+    db: AsyncSession, user_id: str, day: str, dismissed: bool
+) -> None:
+    """Hide (or bring back, for Undo) one day's Money occasion card."""
+    settings = await get_or_create(db, user_id)
+    days = [d for d in (settings.money_occasion_dismissed or []) if d != day]
+    if dismissed:
+        days.append(day)
+    settings.money_occasion_dismissed = sorted(days)[-200:]
+    await db.flush()
+    write_effect(EffectResource.finance)

@@ -33,6 +33,9 @@ import {
   listBills,
   listSuggestedBills,
   dismissSuggestedBill,
+  dismissOccasion,
+  listOccasions,
+  restoreOccasion,
   undismissSuggestedBill,
   listHeads,
   listRules,
@@ -210,6 +213,37 @@ export function useSuggestedBills() {
     queryKey: queryKeys.finance.suggestedBills(),
     queryFn: listSuggestedBills,
     staleTime: QUERY_STALE_MS,
+  });
+}
+
+/** Days with five or more untagged payments the owner has not dismissed (#574). */
+export function useOccasions() {
+  return useQuery({
+    queryKey: queryKeys.finance.occasions(),
+    queryFn: listOccasions,
+    staleTime: QUERY_STALE_MS,
+  });
+}
+
+export function useDismissOccasion() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (day: string) => dismissOccasion(day),
+    onSettled: () =>
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.finance.occasions(),
+      }),
+  });
+}
+
+export function useRestoreOccasion() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (day: string) => restoreOccasion(day),
+    onSettled: () =>
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.finance.occasions(),
+      }),
   });
 }
 

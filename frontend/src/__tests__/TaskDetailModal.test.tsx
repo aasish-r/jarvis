@@ -21,6 +21,7 @@ vi.mock("../api/tasks", () => ({
   deferTask: vi.fn(),
   skipTask: vi.fn(),
   deleteTask: vi.fn(),
+  restoreTask: vi.fn(),
 }));
 
 vi.mock("../hooks/useGoals", () => ({
@@ -37,6 +38,7 @@ import {
   completeTask,
   deferTask,
   deleteTask,
+  restoreTask,
   getTaskEvents,
   scheduleTask,
   skipTask,
@@ -377,5 +379,34 @@ describe("TaskDetailModal money section", () => {
     );
     expect(screen.queryByTestId("task-money-variance")).not.toBeInTheDocument();
     expect(screen.getByText("No money on this task yet.")).toBeInTheDocument();
+  });
+});
+
+describe("TaskDetailModal delete", () => {
+  beforeEach(() => {
+    vi.mocked(getTaskEvents)
+      .mockReset()
+      .mockResolvedValue([] as TaskEvent[]);
+    vi.mocked(deleteTask).mockReset().mockResolvedValue(undefined);
+    vi.mocked(restoreTask).mockReset().mockResolvedValue(undefined);
+    vi.mocked(useGoals)
+      .mockReset()
+      .mockReturnValue({
+        data: [],
+        isLoading: false,
+      } as unknown as ReturnType<typeof useGoals>);
+  });
+
+  it("deletes at once with no confirmation and offers an Undo that restores it", async () => {
+    const { onClose, onUpdate } = renderModal(makeTask({ title: "Old chore" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete task" }));
+
+    await waitFor(() => expect(deleteTask).toHaveBeenCalledWith("task-1"));
+    expect(screen.queryByRole("dialog", { name: "Delete task" })).toBeNull();
+    expect(onClose).toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(restoreTask).toHaveBeenCalledWith("task-1"));
+    await waitFor(() => expect(onUpdate).toHaveBeenCalledTimes(2));
   });
 });

@@ -36,6 +36,10 @@ from app.ai.capabilities.finance import (
     finance_summary_capability,
     finance_update_expense_capability,
 )
+from app.ai.capabilities.finance_annotate import (
+    finance_annotate_transactions_capability,
+    finance_restore_transactions_capability,
+)
 from app.ai.capabilities.fitness import (
     deficit_capability,
     delete_fitness_log_capability,
@@ -301,6 +305,7 @@ def build_default_registry() -> CapabilityRegistry:
         finance_list_transactions_capability,
         finance_log_expense_capability,
         finance_update_expense_capability,
+        finance_annotate_transactions_capability,
         finance_set_task_cost_capability,
         finance_set_bill_capability,
         finance_set_salary_capability,
@@ -311,6 +316,7 @@ def build_default_registry() -> CapabilityRegistry:
         finance_restore_expense_capability,
         finance_restore_bill_capability,
         finance_restore_review_capability,
+        finance_restore_transactions_capability,
         finance_restore_renewal_capability,
         finance_restore_salary_capability,
         finance_restore_account_name_capability,

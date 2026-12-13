@@ -28,7 +28,7 @@ from app.core.auth.dependencies import get_current_user
 from app.core.db import get_db
 from app.core.models import User
 from app.core.time import today as clock_today
-from app.domains.finance import holdings, loans, service, unlock_answers, wallets
+from app.domains.finance import holdings, loans, occasion, service, unlock_answers, wallets
 from app.domains.finance.capture.unlock_contract import (
     TriedRevealRequest,
     TriedRevealResponse,
@@ -77,6 +77,7 @@ from app.domains.finance.schemas import (
     serialize_settings,
 )
 from app.domains.memory import private as private_facts
+from app.domains.settings import service as settings_service
 
 logger = logging.getLogger(__name__)
 
@@ -267,6 +268,40 @@ async def list_transactions_route(
         limit=limit,
         offset=offset,
     )
+
+
+@router.get("/occasions", response_model=list[occasion.OccasionCard])
+async def list_occasions_route(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Days with five or more untagged payments the owner has not dismissed (#574)."""
+    dismissed = await settings_service.get_money_occasion_dismissed(db, current_user.id)
+    return await occasion.occasion_cards(
+        db, current_user.id, today=await clock_today(db, current_user.id), dismissed=dismissed
+    )
+
+
+@router.put("/occasions/{day}/dismissed", status_code=status.HTTP_204_NO_CONTENT)
+async def dismiss_occasion_route(
+    day: date,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """ "Not together": hide that day's card for good."""
+    await settings_service.set_money_occasion_dismissed(db, current_user.id, day.isoformat(), True)
+    await db.commit()
+
+
+@router.delete("/occasions/{day}/dismissed", status_code=status.HTTP_204_NO_CONTENT)
+async def restore_occasion_route(
+    day: date,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Undo "Not together": bring the card back."""
+    await settings_service.set_money_occasion_dismissed(db, current_user.id, day.isoformat(), False)
+    await db.commit()
 
 
 @router.post("/transactions", response_model=TransactionResponse)

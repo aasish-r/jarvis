@@ -123,9 +123,8 @@ describe("Tasks week view — recurring adherence", () => {
       wrapper = wrapper.parentElement;
     }
     expect(wrapper).not.toBeNull();
-    // Only the selection control is left: no "complete" affordance on a day the
-    // product has already closed.
-    expect(wrapper!.querySelectorAll("button")).toHaveLength(1);
+    // No "complete" affordance on a day the product has already closed.
+    expect(wrapper!.querySelectorAll("button")).toHaveLength(0);
   });
 
   it("keeps hiding a user-skipped row and still includes a done occurrence", async () => {

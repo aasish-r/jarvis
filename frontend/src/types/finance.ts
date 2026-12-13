@@ -918,3 +918,14 @@ export interface UnlockPasswordResponse {
     label: string;
   } | null;
 }
+
+/** A day with five or more untagged payments: Money's "one occasion?" card (#574). */
+export interface FinanceOccasion {
+  day: string;
+  count: number;
+  total_minor: number;
+  /** "5 payments on Sat 12 Dec evening, one occasion?" */
+  question: string;
+  /** What "Name it" puts in the Jarvis box: "5 payments · Sat 12 Dec evening". */
+  reference: string;
+}

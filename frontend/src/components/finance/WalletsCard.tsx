@@ -80,8 +80,9 @@ export function WalletLines({ wallets, onSetBalance }: Props) {
               Set balance
             </Button>
           ) : (
-            <button
-              type="button"
+            <Button
+              variant="quiet"
+              size="sm"
               className="shrink-0 text-right"
               onClick={() => open(wallet)}
               aria-label={`Correct balance for ${walletTitle(wallet)}`}
@@ -93,7 +94,7 @@ export function WalletLines({ wallets, onSetBalance }: Props) {
               >
                 {formatInr(wallet.balance_minor)}
               </Text>
-            </button>
+            </Button>
           )}
         </div>
       ))}

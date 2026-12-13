@@ -231,6 +231,46 @@ describe("AssistantConversation", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("offers Undo and Not these on a tagged-payments reply; Not these undoes and asks which rows", async () => {
+    convoState.actions = [
+      {
+        id: "action-tag",
+        capability_name: "finance.annotate_transactions",
+        label: "Set Tag 'party' on payments",
+        status: "applied",
+        undoable: true,
+      },
+    ];
+    vi.mocked(streamTurn).mockResolvedValue(undefined);
+    renderConversation();
+
+    expect(
+      await screen.findByRole("button", {
+        name: "Undo set tag 'party' on payments",
+      }),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Not these" }));
+
+    await waitFor(() => expect(undoAction).toHaveBeenCalledWith("action-tag"));
+    await waitFor(() => expect(streamTurn).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(streamTurn).mock.calls[0][0]).toMatch(/Not these/);
+  });
+
+  it("puts words seeded from a page into the Jarvis box", async () => {
+    renderConversation();
+    const box = screen.getByLabelText("Message Jarvis");
+
+    window.dispatchEvent(
+      new CustomEvent("jarvis:rail-draft", {
+        detail: "5 payments · Sat 12 Dec evening",
+      }),
+    );
+
+    await waitFor(() =>
+      expect(box).toHaveValue("5 payments · Sat 12 Dec evening "),
+    );
+  });
+
   it("keeps View References out of the transcript", async () => {
     renderConversation();
 

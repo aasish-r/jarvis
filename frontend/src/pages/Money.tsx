@@ -5,6 +5,8 @@ import { apiErrorOf } from "../api/errors";
 import { queryKeys } from "../lib/queryKeys";
 import { useRevealConversation } from "../components/conversationReveal";
 import { useConversationSpine } from "../components/useConversationSpine";
+import { OccasionCard } from "../components/finance/OccasionCard";
+import { useJustChanged } from "../components/finance/useJustChanged";
 import { CashFlowSummary } from "../components/finance/CashFlowSummary";
 import { TransactionModal } from "../components/finance/TransactionModal";
 import { GmailStatusChip } from "../components/finance/GmailStatusChip";
@@ -40,13 +42,17 @@ import {
   useFinanceMonth,
   useFinanceTransactions,
   useFinanceTrends,
+  useDismissOccasion,
   useFinanceOverview,
+  useOccasions,
+  useRestoreOccasion,
   useGmailConnection,
   useRestoreExpense,
   useUpdateExpense,
 } from "../hooks/useFinance";
 import { useGmailConnectAction, useUndoToast } from "../hooks/useMoneyActions";
 import { todayLocalIso } from "../lib/dates";
+import { seedRailDraft } from "../lib/railDraft";
 import {
   formatInr,
   formatMonthLong,
@@ -66,6 +72,7 @@ import {
 } from "../ui";
 import type {
   FinanceRuleField,
+  FinanceOccasion,
   FinanceTransaction,
   FinanceTransactionCreate,
   FinanceTransactionFilters,
@@ -252,6 +259,9 @@ export function Money() {
   const { connect: handleConnectGmail, connecting: gmailConnecting } =
     useGmailConnectAction();
   const undoToast = useUndoToast();
+  const occasionsQuery = useOccasions();
+  const dismissOccasion = useDismissOccasion();
+  const restoreOccasion = useRestoreOccasion();
 
   const heads = useMemo(() => headsQuery.data ?? [], [headsQuery.data]);
   const accounts = useMemo(
@@ -262,6 +272,8 @@ export function Money() {
     () => flattenFeed(feedQuery.data?.pages ?? []),
     [feedQuery.data],
   );
+  const justChanged = useJustChanged(rows);
+  const occasion = occasionsQuery.data?.[0] ?? null;
   // The drawer holds its own snapshot: a background refetch that filters the
   // row out of the feed must not unmount it mid-edit.
   const openTransaction = opened
@@ -279,6 +291,26 @@ export function Money() {
 
   function notifyError(message: string) {
     toast({ message, tone: "danger" });
+  }
+
+  /** "Name it": the reference goes into the Jarvis box and the rail opens. */
+  function handleNameIt(occasion: FinanceOccasion) {
+    revealConversation();
+    seedRailDraft(occasion.reference);
+  }
+
+  /** "Not together": hide that day's card, with an Undo toast. */
+  async function handleNotTogether(occasion: FinanceOccasion) {
+    try {
+      await dismissOccasion.mutateAsync(occasion.day);
+    } catch {
+      notifyError("Couldn't hide that. Try again.");
+      return;
+    }
+    undoToast({
+      message: "Okay, not one occasion.",
+      undo: () => restoreOccasion.mutateAsync(occasion.day),
+    });
   }
 
   function selectMonth(next: string) {
@@ -556,6 +588,13 @@ export function Money() {
           </div>
 
           <div className="min-w-0 space-y-5">
+            {occasion ? (
+              <OccasionCard
+                occasion={occasion}
+                onNameIt={handleNameIt}
+                onNotTogether={(item) => void handleNotTogether(item)}
+              />
+            ) : null}
             {showChart ? (
               <SpendingTrendsCard
                 trends={trendsQuery.data}
@@ -597,6 +636,7 @@ export function Money() {
               onReview={(transaction) => void handleReview(transaction)}
               busyId={busyId}
               empty={empty}
+              justChanged={justChanged}
             />
           </div>
         </div>
