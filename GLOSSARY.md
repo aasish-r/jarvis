@@ -94,8 +94,12 @@ The persistent zone beside the Conversation where the Assistant renders the View
 _Avoid_: Drawer, canvas, panel stack.
 
 **Pane**:
-The narrow form of the Side Panel. Holds the Panel Set. A Pane is not a dead view: it may be interactive, including drag and resize (the day-calendar Pane is), while deep navigation still belongs to the Conversation.
+The narrow form of the Side Panel. Holds the Panel Set. A Pane is not a dead view: it may be interactive, including drag and resize (the day-calendar Pane is), while deep navigation still belongs to the Conversation. On Home the Pane covers the Home screens until Home is pressed; it then waits behind the chip "Jarvis is showing: X ›".
 _Avoid_: Sidebar, drawer.
+
+**Home screen**:
+One swipeable page of Home (`/`). Screen 1 is Today and always exists. Later screens exist only because the owner added a View Component to them (Add to Home, stored in `UserSettings.surfaces.home`). Health keeps its own added views the same way (`surfaces.health`, Add to Health).
+_Avoid_: Dashboard, widget page.
 
 **Slim rail**:
 The collapsed Conversation: a 56px strip beside the page with a "J", an expand chevron and, when a reply arrived while it was collapsed, an unread dot. The chevron in the Conversation header collapses it and Ctrl+. toggles it on any page, also while typing. It is one remembered choice (desktop), not per page; below `md` the Conversation is a Drawer opened from the top bar's menu instead (#572).
