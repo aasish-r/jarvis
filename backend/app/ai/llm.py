@@ -110,7 +110,7 @@ def _schema_instruction(response_model: type[BaseModel]) -> str:
     )
 
 
-def _strip_json_fences(text: str) -> str:
+def strip_json_fences(text: str) -> str:
     m = _FENCE_RE.search(text)
     return m.group(1).strip() if m else text.strip()
 
@@ -258,7 +258,7 @@ class LiteLLMClient:
 
             if response_model is not None:
                 try:
-                    parsed = json.loads(_strip_json_fences(content))
+                    parsed = json.loads(strip_json_fences(content))
                     return response_model.model_validate(parsed)
                 except (json.JSONDecodeError, ValidationError) as exc:
                     logger.error(
@@ -286,7 +286,7 @@ class LiteLLMClient:
                     )
                     tokens = _add_usage(tokens, getattr(repair_response, "usage", None))
                     repaired_content = repair_response.choices[0].message.content
-                    parsed = json.loads(_strip_json_fences(repaired_content))
+                    parsed = json.loads(strip_json_fences(repaired_content))
                     return response_model.model_validate(parsed)
 
             return content
