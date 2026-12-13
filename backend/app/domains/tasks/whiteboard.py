@@ -14,7 +14,7 @@ a board GET cannot start a query-invalidation loop.
 """
 
 from datetime import UTC, date, datetime, time, timedelta
-from typing import cast
+from typing import Literal, cast
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.time import day_bounds, to_local, user_tz
 from app.core.time import today as today_helper
 from app.domains.tasks.auto_skip import missed_evidence
-from app.domains.tasks.models import Task
+from app.domains.tasks.models import CLOSED_STATUSES, Task, is_open_status
 from app.domains.tasks.quota import quota_statuses
 from app.domains.tasks.schemas import (
     AddedBy,
@@ -42,7 +42,6 @@ from app.domains.tasks.schemas import (
 # "Open" is every status except the two that leave the board. SOMEDAY reuses the
 # existing backlog predicate (``confirmed | pending_review``), so the board and
 # the backlog read agree on what is parked.
-CLOSED_STATUSES = ("done", "skipped")
 SOMEDAY_STATUSES = ("confirmed", "pending_review")
 
 THIS_WEEK_DAYS = 7
@@ -56,6 +55,27 @@ COACH_QUICK_WIN_MINUTES = 30
 
 
 # --- Pure helpers ------------------------------------------------------------
+
+
+def bucket_open_task(task: Task, day: date) -> Literal["today", "this_week", "someday"] | None:
+    """The one zone rule for an open card: the read and the board write share it.
+
+    Scheduled up to today (carried included) is TODAY, up to ``day + 7`` is
+    THIS WEEK, and anything scheduled further out is SOMEDAY (the card keeps
+    its ``scheduled_date`` so the client can badge it). An unscheduled card is
+    SOMEDAY only while it is a parked status. Closed cards sit in no zone.
+    """
+    if not is_open_status(task.status):
+        return None
+    if task.scheduled_date is not None:
+        if task.scheduled_date <= day:
+            return "today"
+        if task.scheduled_date <= day + timedelta(days=THIS_WEEK_DAYS):
+            return "this_week"
+        return "someday"
+    if task.status in SOMEDAY_STATUSES:
+        return "someday"
+    return None
 
 
 def carried_days(day: date, scheduled_date: date | None) -> int:
@@ -236,18 +256,14 @@ async def read_whiteboard(
         .all()
     )
 
-    this_week_end = day + timedelta(days=THIS_WEEK_DAYS)
     today_tasks: list[Task] = []
     this_week_tasks: list[Task] = []
     someday_tasks: list[Task] = []
+    buckets = {"today": today_tasks, "this_week": this_week_tasks, "someday": someday_tasks}
     for task in open_tasks:
-        if task.scheduled_date is not None:
-            if task.scheduled_date <= day:
-                today_tasks.append(task)
-            elif task.scheduled_date <= this_week_end:
-                this_week_tasks.append(task)
-        elif task.status in SOMEDAY_STATUSES:
-            someday_tasks.append(task)
+        zone = bucket_open_task(task, day)
+        if zone is not None:
+            buckets[zone].append(task)
 
     if order is not None:
         order_mode: OrderMode = order

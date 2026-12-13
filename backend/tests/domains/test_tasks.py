@@ -354,14 +354,19 @@ async def test_priority_change_reranks_to_bottom_of_new_band(client, auth_header
     assert res.json()["sort_rank"] == 3072
 
 
-async def test_backlog_orders_by_priority_then_sort_rank(client, auth_headers):
+async def _backlog(client, auth_headers, db, filters=None):
+    """The backlog read the tasks.list Capability serves (no HTTP route since #578)."""
+    me = await client.get("/api/auth/me", headers=auth_headers)
+    return await list_backlog(db, me.json()["id"], filters=filters)
+
+
+async def test_backlog_orders_by_priority_then_sort_rank(client, auth_headers, db):
     # Create three tasks: priorities 3, 1, 1 in that order.
     # Default rank assignment puts both P1s sequential (1024, 2048).
     a = await client.post("/api/tasks", headers=auth_headers, json={"title": "A", "priority": 3})
     b = await client.post("/api/tasks", headers=auth_headers, json={"title": "B", "priority": 1})
     c = await client.post("/api/tasks", headers=auth_headers, json={"title": "C", "priority": 1})
-    res = await client.get("/api/tasks/backlog", headers=auth_headers)
-    titles = [t["title"] for t in res.json()]
+    titles = [t.title for t in await _backlog(client, auth_headers, db)]
     # Expected: B (P1, rank 1024), C (P1, rank 2048), A (P3, rank 1024)
     assert titles == ["B", "C", "A"]
     _ = (a, b, c)
@@ -463,7 +468,7 @@ async def test_reorder_cross_band_logs_event(client, auth_headers):
     assert "priority_changed_via_reorder" in reasons
 
 
-async def test_rebalance_triggers_when_gap_collapses(client, auth_headers):
+async def test_rebalance_triggers_when_gap_collapses(client, auth_headers, db):
     # Create A and B with default ranks 1024, 2048.
     a = await client.post("/api/tasks", headers=auth_headers, json={"title": "A"})
     await client.post("/api/tasks", headers=auth_headers, json={"title": "B"})
@@ -484,8 +489,8 @@ async def test_rebalance_triggers_when_gap_collapses(client, auth_headers):
         assert res.status_code == 200
 
     # Check final ranks are all positive and strictly increasing within band.
-    backlog = await client.get("/api/tasks/backlog", headers=auth_headers)
-    ranks = [t["sort_rank"] for t in backlog.json() if t["priority"] == 3]
+    backlog = await _backlog(client, auth_headers, db)
+    ranks = [t.sort_rank for t in backlog if t.priority == 3]
     assert ranks == sorted(ranks)
     assert all(r > 0 for r in ranks)
     assert len(set(ranks)) == len(ranks)  # all unique
@@ -962,15 +967,13 @@ async def test_week_response_filters_and_reports_total(client, auth_headers):
     assert res.headers["x-total-count"] == "2"
 
 
-async def test_backlog_response_filters_and_reports_total(client, auth_headers):
+async def test_backlog_filters_by_priority(client, auth_headers, db):
     await client.post("/api/tasks", headers=auth_headers, json={"title": "High", "priority": 1})
     await client.post("/api/tasks", headers=auth_headers, json={"title": "Low", "priority": 5})
 
-    res = await client.get("/api/tasks/backlog?priority=1", headers=auth_headers)
+    backlog = await _backlog(client, auth_headers, db, TaskFilter(priority=1))
 
-    assert res.status_code == 200
-    assert [t["title"] for t in res.json()] == ["High"]
-    assert res.headers["x-total-count"] == "2"
+    assert [t.title for t in backlog] == ["High"]
 
 
 async def test_board_response_filters_and_reports_total(client, auth_headers):
@@ -1092,7 +1095,6 @@ def test_get_reads_document_the_shared_query_params():
     # Only the list read exposes `status`; the others narrow without it.
     assert names("/api/tasks") == shared | {"status", "completed_on"}
     assert names("/api/tasks/week") == shared | {"date"}
-    assert names("/api/tasks/backlog") == shared
     assert names("/api/tasks/board") == shared
 
 
@@ -1118,7 +1120,6 @@ async def test_every_task_view_accepts_the_shared_narrowing_params(client, auth_
     for url in (
         f"/api/tasks?{narrowing}",
         f"/api/tasks/week?date=2026-05-04&{narrowing}",
-        f"/api/tasks/backlog?{narrowing}",
         f"/api/tasks/board?{narrowing}",
     ):
         res = await client.get(url, headers=auth_headers)
@@ -1134,13 +1135,10 @@ async def test_status_only_narrows_the_list_view(client, auth_headers):
         json={"title": "Week item", "scheduled_date": "2030-05-05"},
     )
 
-    # `status` is a list-only param: the other three ignore it instead of
+    # `status` is a list-only param: the other views ignore it instead of
     # narrowing to done (which would empty the view).
     week = await client.get("/api/tasks/week?date=2030-05-04&status=done", headers=auth_headers)
     assert [t["title"] for t in week.json()] == ["Week item"]
-
-    backlog = await client.get("/api/tasks/backlog?status=done", headers=auth_headers)
-    assert [t["title"] for t in backlog.json()] == ["Backlog item"]
 
     board = await client.get("/api/tasks/board?status=done", headers=auth_headers)
     assert [t["title"] for t in board.json()["confirmed"]] == ["Backlog item"]
@@ -1170,13 +1168,10 @@ async def test_board_response_filters_by_life_area(client, auth_headers):
     assert [t["title"] for t in res.json()["confirmed"]] == ["Work item"]
 
 
-async def test_backlog_response_unknown_goal_is_empty(client, auth_headers):
+async def test_backlog_unknown_goal_is_empty(client, auth_headers, db):
     await client.post("/api/tasks", headers=auth_headers, json={"title": "Any"})
 
-    res = await client.get("/api/tasks/backlog?goal_id=missing", headers=auth_headers)
-
-    assert res.status_code == 200
-    assert res.json() == []
+    assert await _backlog(client, auth_headers, db, TaskFilter(goal_id="missing")) == []
 
 
 # --- Soft delete, restore, and purge (ADR-0023) ------------------------------
@@ -1364,7 +1359,7 @@ async def test_list_completed_tasks_by_local_date_range(client, auth_headers, db
     await db.flush()
 
     res = await client.get(
-        f"/api/tasks/completed?start={today_local.isoformat()}&end={today_local.isoformat()}",
+        f"/api/tasks?completed_on={today_local.isoformat()}",
         headers=auth_headers,
     )
     assert res.status_code == 200, res.text
@@ -1382,7 +1377,7 @@ async def test_list_completed_tasks_excludes_soft_deleted(client, auth_headers, 
     await client.delete(f"/api/tasks/{task.json()['id']}", headers=auth_headers)
 
     res = await client.get(
-        f"/api/tasks/completed?start={today_local.isoformat()}&end={today_local.isoformat()}",
+        f"/api/tasks?completed_on={today_local.isoformat()}",
         headers=auth_headers,
     )
     assert res.status_code == 200, res.text
@@ -1439,7 +1434,7 @@ async def test_list_tasks_completed_on_includes_goal_name(client, auth_headers, 
     await client.post(f"/api/tasks/{task.json()['id']}/complete", headers=auth_headers)
 
     res = await client.get(
-        f"/api/tasks/completed?completed_on={today_local.isoformat()}",
+        f"/api/tasks?completed_on={today_local.isoformat()}",
         headers=auth_headers,
     )
     assert res.status_code == 200, res.text

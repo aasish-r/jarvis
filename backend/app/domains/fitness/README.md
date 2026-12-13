@@ -28,13 +28,13 @@ Owns workout/activity logging, body-weight tracking, calorie and MET estimation,
 - Logs with `source_kind == "health_connect"` cannot be edited or deleted via the API (409).
 - `WeightLog` has one confirmed row per `(user_id, date)` — `upsert_weight` updates in place. `weight_kg` is bounded 20–300 by `validate_weight`.
 - `ExerciseMetValue.exercise_key` is unique; `source` is `seed | ai`.
-- Calorie estimates freeze at log time. Only `duration_minutes`, `exercise_name`, `log_type` (`RECOMPUTE_TRIGGERS`) trigger a recompute; an explicit `calories_burned` sets `calorie_source="user"` and is never clobbered.
+- Calorie estimates freeze at log time. Only `duration_minutes`, `exercise_name`, `log_type` (`RECOMPUTE_TRIGGERS`) trigger a recompute; an explicit `calories_burned` sets `calorie_source="user"` and is never clobbered. A log whose `calorie_source` is `user` or `user_declared` is also never re-estimated when a trigger field changes, unless the same PATCH sends `calories_burned`. (Suggestion materialization only creates logs, so it needs no such guard.)
 - `estimate_calories` needs duration, a current weight, and a MET; otherwise it returns `None` with a `reason` (`no_duration` / `no_weight` / `no_met`). Steps-only logs derive duration at 100 spm.
 - Activity burn credits Health Connect active calories (or steps × 0.04 kcal) plus Jarvis-only workouts; HC workouts are not double-counted.
 
 ## Endpoints (`/api/fitness`)
 
-- `GET/POST /logs`, `GET/PATCH/DELETE /logs/{id}` — workout log CRUD; PATCH/DELETE reject HC imports.
+- `POST /logs`, `PATCH/DELETE /logs/{id}` — workout log create/edit/delete (the unbounded list and single read were removed as unused in #578); PATCH/DELETE reject HC imports.
 - `GET /weight`, `/kcal`, `/deficit` — time-series charts; `window` is query-validated.
 - `GET /workouts/heatmap`, `/days`, `/milestones`, `/dashboard` — calendar/feed reads.
 - `POST /weight` — upsert a confirmed weigh-in.

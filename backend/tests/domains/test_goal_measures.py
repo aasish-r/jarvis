@@ -8,6 +8,7 @@ from app.ai.capabilities.goals import ListGoalsInput
 from app.core.time import today as today_helper
 from app.domains.fitness.models import PhysicalFitnessLog
 from app.domains.fitness.weight_service import upsert_weight
+from app.domains.goals.service import get_goal
 from app.domains.health_connect.models import HealthConnectDailyActivity
 
 
@@ -46,8 +47,8 @@ async def test_a_weigh_in_moves_the_goal_in_goals_and_health_alike(client, db):
 
     listed = {g["id"]: g for g in (await client.get("/api/goals", headers=headers)).json()}
     assert listed[goal_id]["current_value"] == 72.4
-    single = (await client.get(f"/api/goals/{goal_id}", headers=headers)).json()
-    assert single["current_value"] == 72.4
+    single = await get_goal(db, user_id, goal_id)
+    assert single.current_value == 72.4
     assert (await _goals_list(db, user_id, today))[goal_id]["current_value"] == 72.4
 
     page = (await client.get("/api/health/page", headers=headers)).json()

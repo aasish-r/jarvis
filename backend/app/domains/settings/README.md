@@ -1,6 +1,6 @@
 # Settings domain
 
-Owns per-user preferences — push level, coach consent, enabled Widgets, planner setup. This README is the living record of what the domain does; update it when behavior changes.
+Owns per-user preferences — push level, coach consent, planner setup. (The backend Widgets and `enabled_widgets` were removed in #578.) This README is the living record of what the domain does; update it when behavior changes.
 
 ## Files
 
@@ -18,7 +18,6 @@ Owns per-user preferences — push level, coach consent, enabled Widgets, planne
 - `push_level` defaults to `3` and the update schema constrains it to `1..5`.
 - `coach_sources` is a non-null JSON map of consent family → bool; missing or unknown stored keys fall back to the defaults on read.
 - `coach_methods` is a non-null JSON map of optional coaching method → bool, defaulting to all five on; missing or unknown stored keys normalize to the default on read.
-- `enabled_widgets` defaults to `["yesterday", "open_loops", "body_today", "week_question"]`.
 - `rail_collapsed_by_page` defaults to `{}`; it is legacy state from the deleted Companion Rail (ADR-0017) and is retained but no longer read by any surface. `show_planner_setup` defaults to `True`.
 - `health_page` defaults to `{}`: the viewer's Health page arrangement and tip history (#555, ADR-0061), `{"profiles": {owner_id: {"pinned": [card keys], "hidden": [card keys]}}, "tips": {tip key: ISO date last shown}}`. Written only by `set_health_card_placement` (Pin to top / Hide, newest pin first; emits `settings`) and `record_health_tip_shown`; read by `get_health_page_state`. Cards themselves are never stored.
 - `money_occasion_dismissed` defaults to `[]`: ISO days whose Money "one occasion?" card the owner answered "Not together" (#574). Written by `set_money_occasion_dismissed` (emits `finance`), read by `get_money_occasion_dismissed`; kept to the latest 200.

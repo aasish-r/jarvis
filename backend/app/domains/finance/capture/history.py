@@ -66,9 +66,12 @@ async def posted_rows(
     for key in keys:
         token = max(_TOKEN_RE.findall(key), key=len, default="")
         if len(token) >= 3:
-            pattern = f"%{token}%"
-            clauses.append(func.lower(FinanceTransaction.counterparty).like(pattern))
-            clauses.append(func.lower(FinanceTransaction.merchant).like(pattern))
+            clauses.append(
+                func.lower(FinanceTransaction.counterparty).icontains(token, autoescape=True)
+            )
+            clauses.append(
+                func.lower(FinanceTransaction.merchant).icontains(token, autoescape=True)
+            )
     if not clauses:
         return []
     result = await db.execute(

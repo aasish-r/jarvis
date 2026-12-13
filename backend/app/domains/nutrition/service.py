@@ -19,10 +19,6 @@ nutrition_logs = OwnerScopedResource(
 )
 
 
-async def list_nutrition_logs(db: AsyncSession, user_id: str) -> list[NutritionLog]:
-    return await nutrition_logs.list(db, user_id)
-
-
 async def list_nutrition_logs_for_day(
     db: AsyncSession, user_id: str, day: date_type
 ) -> list[NutritionLog]:

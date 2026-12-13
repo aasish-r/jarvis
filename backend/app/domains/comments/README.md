@@ -24,6 +24,7 @@ client cache.
 - Attaching requires the attachment to belong to the same user, have `comment_id IS NULL`, and not be claimed by a health occurrence (`HealthOccurrenceAttachment`). The same claiming rules apply to task and note comments.
 - Upload size cap is 25 MB; the object key is `users/{user_id}/comments/{attachment_id}/{uuid}.{ext}`.
 - Deleting a comment deletes its attachment rows and their GCS objects (best-effort; GCS failures are logged, not raised).
+- `delete_comments_for_notes(db, user_id, note_ids)` removes every comment and attachment on those notes (GCS best-effort). Note and note-list deletes call it, because SQLite does not enforce `ON DELETE CASCADE`. Migration `2026_12_13_orphan_note_comments` cleaned up rows orphaned before this.
 
 ## Service seam
 

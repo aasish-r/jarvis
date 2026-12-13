@@ -22,7 +22,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai.llm import get_llm_client
+from app.ai.llm import get_llm_client, strip_json_fences
 from app.config import settings
 from app.core.time import to_local, user_tz
 from app.core.time import today as today_helper
@@ -92,7 +92,7 @@ def _parse_ranking(text: str) -> dict[str, str]:
 
     Raises ``ValueError`` for anything that is not a clean, complete ranking.
     """
-    payload = json.loads(text)
+    payload = json.loads(strip_json_fences(text))
     if not isinstance(payload, dict):
         raise ValueError("ranking payload is not an object")
     ranking = payload.get("ranking")
@@ -165,7 +165,9 @@ async def rank_board_backlog(
     try:
         ranking = await _model_ranking(facts, expected_ids)
     except Exception:
-        logger.info("Board rank fell back to the deterministic order user=%s", user_id)
+        logger.warning(
+            "Board rank fell back to the deterministic order user=%s", user_id, exc_info=True
+        )
         return BoardRankResult(
             date=day, source="fallback", ranking=fallback, generated_at=generated_at
         )

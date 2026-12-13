@@ -48,7 +48,6 @@ from app.domains.weekly_summaries.router import router as weekly_summary_router
 from app.domains.wellbeing.router import router as wellbeing_router
 from app.health_page.router import router as health_page_router
 from app.spa import mount_spa
-from app.widgets.router import router as widgets_router
 
 app = FastAPI(title="Jarvis", version="0.1.0", lifespan=scheduler_lifespan)
 
@@ -98,7 +97,6 @@ app.include_router(settings_router)
 app.include_router(journal_router)
 app.include_router(memory_router)
 app.include_router(weekly_summary_router)
-app.include_router(widgets_router)
 app.include_router(planner_router)
 app.include_router(progress_router)
 app.include_router(timetable_router)

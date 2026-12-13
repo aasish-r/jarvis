@@ -229,3 +229,19 @@ async def test_a_second_users_cards_never_appear(client, db, sample_user, monkey
     # validated answer falls back to their own card only.
     assert [item["task_id"] for item in other_body["ranking"]] == [theirs.id]
     assert other_body["source"] == "fallback"
+
+
+async def test_a_markdown_fenced_model_answer_is_accepted(client, db, sample_user, monkeypatch):
+    first = await _task(db, sample_user.id, "Reorganise the bookshelf")
+    second = await _task(db, sample_user.id, "Call the dentist")
+    fenced = (
+        "```json\n" + _ranking_payload([(second.id, "Due soon"), (first.id, "Quiet")]) + "\n```"
+    )
+    _use_llm(monkeypatch, _FakeLLM(fenced))
+
+    response = await _rank(client, sample_user.id, date=DAY.isoformat())
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["source"] == "model"
+    assert [item["task_id"] for item in body["ranking"]] == [second.id, first.id]

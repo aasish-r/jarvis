@@ -1,8 +1,8 @@
 """Goal-level aggregations.
 
-The per-goal task counts served by the ``open_goals`` and ``momentum`` widgets
-used to live in ``app/widgets/``. They are goal concerns, so the owning domain
-computes them and the widgets only shape the response.
+The per-goal task counts (``list_open_goals``, ``list_momentum``) once fed the
+backend Widgets, removed in #578; they stay as the tested home of the goal-effort
+predicate.
 
 Effort counts a row once, whichever way it qualifies: a confirmed one-off task
 created inside the window, or a completed recurring occurrence whose

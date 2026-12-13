@@ -10,12 +10,9 @@ from app.core.models import User
 from app.core.time import today as today_helper
 from app.core.time import week_span
 from app.domains.goals.aggregation import list_goal_commitments
-from app.domains.goals.progress_service import create_progress, list_progress
 from app.domains.goals.schemas import (
     GoalCommitment,
     GoalCreate,
-    GoalProgressCreate,
-    GoalProgressResponse,
     GoalResponse,
     GoalStatusUpdate,
     GoalUpdate,
@@ -78,19 +75,6 @@ async def create_goal_route(
     return GoalResponse.model_validate(goal)
 
 
-@router.get("/{goal_id}", response_model=GoalResponse)
-async def get_goal_route(
-    goal_id: str,
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    goal = await get_goal(db, current_user.id, goal_id)
-    if not goal:
-        logger.info("Goal not found id=%s user=%s", goal_id, current_user.id)
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Goal not found")
-    return GoalResponse.model_validate(goal)
-
-
 @router.patch("/{goal_id}", response_model=GoalResponse)
 async def update_goal_route(
     goal_id: str,
@@ -138,31 +122,3 @@ async def update_goal_status_route(
     updated = await update_goal_status(db, goal, req.status)
     await db.commit()
     return GoalResponse.model_validate(updated)
-
-
-@router.get("/{goal_id}/progress", response_model=list[GoalProgressResponse])
-async def list_progress_route(
-    goal_id: str,
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    goal = await get_goal(db, current_user.id, goal_id)
-    if not goal:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Goal not found")
-    entries = await list_progress(db, current_user.id, goal_id)
-    return [GoalProgressResponse.model_validate(e) for e in entries]
-
-
-@router.post("/{goal_id}/progress", response_model=GoalProgressResponse)
-async def create_progress_route(
-    goal_id: str,
-    req: GoalProgressCreate,
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    goal = await get_goal(db, current_user.id, goal_id)
-    if not goal:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Goal not found")
-    entry = await create_progress(db, current_user.id, goal_id, req.model_dump())
-    await db.commit()
-    return GoalProgressResponse.model_validate(entry)

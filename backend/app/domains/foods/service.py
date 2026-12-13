@@ -19,10 +19,14 @@ def normalize(name: str) -> str:
 
 async def search_foods(db: AsyncSession, user_id: str, q: str, limit: int = 10) -> list[FoodItem]:
     norm = normalize(q)
-    pattern = f"%{norm}%"
     stmt = (
         select(FoodItem)
-        .where(or_(FoodItem.name_normalized.like(pattern), FoodItem.name.like(pattern)))
+        .where(
+            or_(
+                FoodItem.name_normalized.icontains(norm, autoescape=True),
+                FoodItem.name.icontains(norm, autoescape=True),
+            )
+        )
         .order_by(desc(FoodItem.created_by == user_id), FoodItem.confidence.desc())
         .limit(limit)
     )
