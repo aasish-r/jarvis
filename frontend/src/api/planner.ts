@@ -76,13 +76,6 @@ export async function startFocusSession(): Promise<TimeBlockOut> {
   return res.data;
 }
 
-export async function finishFocusSession(id: string): Promise<TimeBlockOut> {
-  const res = await api.post<TimeBlockOut>(
-    `/planner/focus-sessions/${id}/finish`,
-  );
-  return res.data;
-}
-
 // ---- Deterministic day suggestion (board handoff) ----
 
 /**

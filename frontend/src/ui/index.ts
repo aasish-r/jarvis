@@ -51,3 +51,6 @@ export {
   MOBILE_QUERY,
   WIDE_QUERY,
 } from "./useMediaQuery";
+export { ShellIconButton } from "./ShellIconButton";
+export { SHELL_ICON_CLASS } from "./shellControl";
+export { HomeIcon, MenuIcon, ChevronLeftIcon, ChevronRightIcon } from "./icons";

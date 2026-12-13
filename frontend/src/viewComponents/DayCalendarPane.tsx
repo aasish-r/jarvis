@@ -1,11 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { formatLocalDate } from "../lib/dates";
-import {
-  formatEffortCategory,
-  formatElapsed,
-  formatTimeRange,
-} from "../lib/plannerSlots";
+import { formatEffortCategory, formatTimeRange } from "../lib/plannerSlots";
 import { cadenceLabel } from "../lib/recurrence";
 import type { DayPlan, TimeBlockOut } from "../types/planner";
 import {
@@ -55,9 +51,10 @@ function dateLabel(date: string): string {
 /**
  * The `planner.dayCalendar` Pane: a self-contained, grid-only day calendar the
  * Assistant surfaces beside the conversation. It fetches its own day, supports
- * day navigation, completion, move/resize, a compact slot popover, the
- * running-focus pill, and the block's cancel popover (optional reason, same
- * gesture as the Planner's slot editor). Creating and editing beyond
+ * day navigation, completion, move/resize, a compact slot popover
+ * and the block's cancel popover (optional reason, same gesture as the
+ * Planner's slot editor). A running session's Finish lives in the top bar's
+ * running-focus chip, not in this Pane. Creating and editing beyond
  * time/cancel still flows through chat, so this stays a glanceable surface
  * rather than the Planner.
  */
@@ -96,8 +93,6 @@ export function DayCalendarPane({
   }, []);
 
   const blocks = dayPlan?.scheduled_blocks ?? [];
-  const running =
-    blocks.find((block) => block.status === "in_progress") ?? null;
   const isToday = date === formatLocalDate(now);
 
   /**
@@ -196,15 +191,6 @@ export function DayCalendarPane({
     setCancelTarget({ block, x: rect.left, y: rect.bottom + 4 });
   }
 
-  function handleFinishFocus(blockId: string) {
-    void invoker.run({
-      actionId: "finish_focus",
-      itemId: blockId,
-      params: { block_id: blockId },
-      failureMessage: "Couldn't end the focus session. Try again.",
-    });
-  }
-
   return (
     <div className="space-y-3" data-testid="day-calendar-pane">
       {/* The panel header already titles this view ("Your day"), so the day is
@@ -229,28 +215,6 @@ export function DayCalendarPane({
           </IconButton>
         </div>
       </div>
-
-      {running && (
-        <div
-          className="inline-flex items-center gap-2 rounded-pill bg-accent-gold-pale px-2.5 py-1 text-tiny font-medium text-accent-gold-dark"
-          data-testid="focus-pill"
-        >
-          <span className="h-2 w-2 rounded-full bg-accent-gold" />
-          <span>Focusing</span>
-          <span className="font-mono">
-            {formatElapsed(running.starts_at, now)}
-          </span>
-          <span aria-hidden="true">·</span>
-          <button
-            type="button"
-            data-testid="finish-focus"
-            className="text-accent-gold-dark underline"
-            onClick={() => void handleFinishFocus(running.id)}
-          >
-            End
-          </button>
-        </div>
-      )}
 
       {loading && !dayPlan ? (
         <LoadingText>Loading day…</LoadingText>

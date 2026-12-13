@@ -134,7 +134,11 @@ export function useConversation() {
   );
 
   const send = useCallback(
-    async (message: string) => {
+    async (message: string): Promise<boolean> => {
+      // Resolves true when the turn ran to the end, false when it failed (the
+      // stream threw or the server sent an error event), so the caller can put
+      // the typed message back.
+      let succeeded = true;
       setError(null);
       setPendingUser(message);
       setThinking(true);
@@ -164,24 +168,33 @@ export function useConversation() {
           } else if (event.type === "data_changed") {
             turnEffects.push(...event.effects);
           } else if (event.type === "error") {
+            succeeded = false;
             setError(event.message);
           }
         });
       } catch (err) {
+        succeeded = false;
         setError(err instanceof Error ? err.message : "Something went wrong");
       } finally {
-        // Refresh the transcript before clearing local streaming state, so the
-        // streamed reply (and its persisted View References) stay visible until
-        // the persisted messages land. A streamed turn cannot carry a response
-        // header, so its declared effects arrive as an event.
-        await refreshConversation();
-        await applyEffects(queryClient, turnEffects);
-        setPendingUser(null);
-        setStreamingText("");
-        setThinking(false);
-        setLiveConfirmations([]);
-        setIsStreaming(false);
+        try {
+          // Refresh the transcript before clearing local streaming state, so
+          // the streamed reply (and its persisted View References) stay
+          // visible until the persisted messages land. A streamed turn cannot
+          // carry a response header, so its declared effects arrive as an
+          // event.
+          await refreshConversation();
+          await applyEffects(queryClient, turnEffects);
+        } catch {
+          // A failed refresh must never leave the Conversation streaming.
+        } finally {
+          setPendingUser(null);
+          setStreamingText("");
+          setThinking(false);
+          setLiveConfirmations([]);
+          setIsStreaming(false);
+        }
       }
+      return succeeded;
     },
     [queryClient, refreshConversation],
   );

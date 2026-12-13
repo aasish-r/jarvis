@@ -1,4 +1,3 @@
-import { useEffect, useState } from "react";
 import { todayLocalIso } from "../lib/dates";
 import { cn } from "../ui";
 import { DateStrip } from "./DateStrip";
@@ -15,12 +14,6 @@ interface Props {
   hasRunningFocus?: boolean;
   isStartingFocus?: boolean;
   startFocusError?: boolean;
-  runningFocusId?: string;
-  /** Start of the running focus block; drives the elapsed minutes. */
-  runningFocusStartsAt?: string;
-  onFinishFocus?: (id: string) => void;
-  isFinishingFocus?: boolean;
-  finishFocusError?: boolean;
   /** Life-area segmented control; omitted when the page has no filter. */
   lifeAreaOptions?: LifeAreaOption[];
   lifeAreaValue?: string;
@@ -31,12 +24,6 @@ function todayDate(): string {
   return todayLocalIso();
 }
 
-function elapsedMinutes(startsAt: string, now: number): number {
-  const start = new Date(startsAt).getTime();
-  if (Number.isNaN(start)) return 0;
-  return Math.max(0, Math.floor((now - start) / 60000));
-}
-
 export function PlannerHeader({
   selectedDate,
   onSelectDate,
@@ -44,32 +31,14 @@ export function PlannerHeader({
   hasRunningFocus = false,
   isStartingFocus = false,
   startFocusError = false,
-  runningFocusId,
-  runningFocusStartsAt,
-  onFinishFocus,
-  isFinishingFocus = false,
-  finishFocusError = false,
   lifeAreaOptions,
   lifeAreaValue,
   onLifeAreaChange,
 }: Props) {
   const today = todayDate();
-  const [now, setNow] = useState(() => Date.now());
-
-  useEffect(() => {
-    if (!runningFocusStartsAt) return;
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- refresh the clock when a new block starts
-    setNow(Date.now());
-    const timer = window.setInterval(() => setNow(Date.now()), 60000);
-    return () => window.clearInterval(timer);
-  }, [runningFocusStartsAt]);
-
   const showStart =
     selectedDate === today && !hasRunningFocus && Boolean(onStartFocus);
-  const showEnd =
-    selectedDate === today && Boolean(runningFocusId) && Boolean(onFinishFocus);
-  const showError =
-    (showStart && startFocusError) || (showEnd && finishFocusError);
+  const showError = showStart && startFocusError;
 
   return (
     <div className="sticky top-0 z-10 bg-bg-page px-4 py-3 border-b border-border-subtle">
@@ -121,34 +90,13 @@ export function PlannerHeader({
             {isStartingFocus ? "Starting focus..." : "Start focus"}
           </button>
         )}
-
-        {showEnd && runningFocusId && onFinishFocus && (
-          <button
-            type="button"
-            onClick={() => onFinishFocus(runningFocusId)}
-            disabled={isFinishingFocus}
-            className="inline-flex items-center gap-2 rounded-md border border-accent-gold bg-bg-card px-3 py-1.5 text-label font-medium text-text-primary transition-colors hover:bg-bg-chip disabled:cursor-wait disabled:opacity-60"
-          >
-            <span
-              aria-hidden="true"
-              className="h-2 w-2 rounded-full bg-accent-red"
-            />
-            {isFinishingFocus
-              ? "Ending..."
-              : runningFocusStartsAt
-                ? `End focus · ${elapsedMinutes(runningFocusStartsAt, now)}m`
-                : "End focus"}
-          </button>
-        )}
       </div>
 
       {/* "Back to today" lives in the DateStrip itself, so only the focus
           error needs a line under the row. */}
       {showError && (
         <p className="mt-2 text-label text-accent-red">
-          {showStart && startFocusError
-            ? "Couldn't start focus. Try again."
-            : "Couldn't end focus. Try again."}
+          Couldn't start focus. Try again.
         </p>
       )}
     </div>

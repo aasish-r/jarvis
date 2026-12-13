@@ -124,7 +124,7 @@ describe("useConversation", () => {
     const { result } = renderHook(() => useConversation(), { wrapper });
     await waitFor(() => expect(componentIds(result)).toEqual(["goals.list"]));
 
-    let sendPromise: Promise<void> = Promise.resolve();
+    let sendPromise: Promise<boolean> = Promise.resolve(true);
     act(() => {
       sendPromise = result.current.send("show my tasks");
     });
@@ -156,7 +156,7 @@ describe("useConversation", () => {
     });
     await waitFor(() => expect(result.current.loading).toBe(false));
 
-    let sendPromise: Promise<void> = Promise.resolve();
+    let sendPromise: Promise<boolean> = Promise.resolve(true);
     act(() => {
       sendPromise = result.current.send("start focus");
     });
@@ -195,7 +195,7 @@ describe("useConversation", () => {
     });
     await waitFor(() => expect(result.current.loading).toBe(false));
 
-    let sendPromise: Promise<void> = Promise.resolve();
+    let sendPromise: Promise<boolean> = Promise.resolve(true);
     act(() => {
       sendPromise = result.current.send("show my tasks");
     });
@@ -237,7 +237,7 @@ describe("useConversation", () => {
     const { result } = renderHook(() => useConversation(), { wrapper });
     await waitFor(() => expect(result.current.loading).toBe(false));
 
-    let sendPromise: Promise<void> = Promise.resolve();
+    let sendPromise: Promise<boolean> = Promise.resolve(true);
     act(() => {
       sendPromise = result.current.send("log my snack");
     });
@@ -264,7 +264,7 @@ describe("useConversation", () => {
     const { result } = renderHook(() => useConversation(), { wrapper });
     await waitFor(() => expect(result.current.loading).toBe(false));
 
-    let sendPromise: Promise<void> = Promise.resolve();
+    let sendPromise: Promise<boolean> = Promise.resolve(true);
     act(() => {
       sendPromise = result.current.send("show things");
     });
@@ -303,7 +303,7 @@ describe("useConversation", () => {
     const { result } = renderHook(() => useConversation(), { wrapper });
     await waitFor(() => expect(result.current.loading).toBe(false));
 
-    let sendPromise: Promise<void> = Promise.resolve();
+    let sendPromise: Promise<boolean> = Promise.resolve(true);
     act(() => {
       sendPromise = result.current.send("hi");
     });
