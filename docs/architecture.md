@@ -31,7 +31,7 @@ Jarvis is a personal life-management product whose primary surface is a **Conver
 
 Async work (notifications, scheduled extractions) runs on the in-process scheduler.
 
-**No `BaseHTTPMiddleware`.** Every middleware is pure ASGI (`RequestIDMiddleware`, `EffectsMiddleware`). `BaseHTTPMiddleware` runs the app in a separate task under an anyio cancel scope, and anyio cancellation is level-triggered: when a client leaves a stream, every later `await` is cancelled too, so a half-done SQLite flush and the connection teardown after it were cut off and the connection kept the write lock; every write then failed with "database is locked" until a restart (#570). For the same reason, cleanup that must finish runs shielded: the `/turn` stream's unwinding, `get_db`'s commit and rollback, and the telemetry flush.
+**No `BaseHTTPMiddleware`.** Every middleware is pure ASGI (`RequestIDMiddleware`, `EffectsMiddleware`). `BaseHTTPMiddleware` runs the app in a separate task under an anyio cancel scope, and anyio cancellation is level-triggered: when a client leaves a stream, every later `await` is cancelled too, so a half-done SQLite flush and the connection teardown after it were cut off and the connection kept the write lock; every write then failed with "database is locked" until a restart (#570). For the same reason, cleanup that must finish runs shielded: the `/turn` stream's unwinding, `get_db`'s commit and rollback, and the telemetry flush. A step the `/turn` route cancels mid-flush leaves its session unable to commit; `get_db` then rolls back with a warning instead of committing (which raised `PendingRollbackError`), and any other flush error a handler swallowed is raised as itself.
 
 ## The Conversation (primary interface)
 

@@ -14,6 +14,7 @@ httpx's transport cannot do) against a file-backed SQLite built by the app's own
 """
 
 import asyncio
+import contextlib
 import json
 import logging
 import time
@@ -22,7 +23,8 @@ from unittest.mock import patch
 
 import anyio
 import pytest
-from sqlalchemy import func, select, text
+from sqlalchemy import event, func, select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.ai.llm import ChatChunk, LiteLLMClient, ToolCall
@@ -258,3 +260,67 @@ async def test_a_write_cancelled_mid_flush_does_not_lock_out_the_next_writer(fil
             await next_request.commit()
             count = await next_request.scalar(select(func.count()).select_from(User))
     assert count == 1
+
+
+@pytest.mark.asyncio
+async def test_a_step_cancelled_mid_flush_is_rolled_back_not_committed(file_sessions, caplog):
+    """Staging, 13 Dec 19:39:01: a client left a /turn stream while the turn's step
+    was flushing. The route cancels that step and carries on (the step's
+    CancelledError is expected), so ``get_db`` saw a normal exit and committed a
+    session whose flush had failed: an unhandled ``PendingRollbackError`` whose
+    "Original exception was:" was empty (a bare ``CancelledError``).
+    """
+    from contextlib import asynccontextmanager
+
+    flushing = asyncio.Event()
+
+    def statement_started(*_args) -> None:
+        flushing.set()
+
+    async with asynccontextmanager(core_db.get_db)() as session:
+        session.add(User(email="a@e.com", password_hash="x", name="A"))
+        await session.flush()
+        engine = session.bind.sync_engine
+        event.listen(engine, "before_cursor_execute", statement_started)
+        try:
+
+            async def step() -> None:
+                session.add(User(email="b@e.com", password_hash="x", name="B"))
+                await session.flush()
+
+            # What turn_route's cleanup does when the client leaves mid-step.
+            pending = asyncio.ensure_future(step())
+            await asyncio.wait_for(flushing.wait(), timeout=5)
+            pending.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await pending
+        finally:
+            event.remove(engine, "before_cursor_execute", statement_started)
+        assert not session.is_active  # the flush failed and took the transaction with it
+
+    # The step in flight is lost, as the route intends; nothing half-written lands.
+    with anyio.fail_after(5):
+        await _commit_a_task(file_sessions, "someone", "Theirs")
+    async with file_sessions() as check:
+        assert await check.scalar(select(func.count()).select_from(User)) == 0
+    assert any(
+        r.name == "app.core.db" and r.levelno == logging.WARNING and "cancelled" in r.getMessage()
+        for r in caplog.records
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_flush_error_a_handler_swallowed_surfaces_as_itself(file_sessions):
+    """Not as a ``PendingRollbackError`` that only repeats the original's message."""
+    from contextlib import asynccontextmanager
+
+    with pytest.raises(IntegrityError):
+        async with asynccontextmanager(core_db.get_db)() as session:
+            session.add(User(email="same@e.com", password_hash="x", name="A"))
+            await session.flush()
+            session.add(User(email="same@e.com", password_hash="x", name="B"))
+            with contextlib.suppress(IntegrityError):
+                await session.flush()
+
+    async with file_sessions() as check:
+        assert await check.scalar(select(func.count()).select_from(User)) == 0

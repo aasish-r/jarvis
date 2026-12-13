@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable, Hashable
 from contextlib import asynccontextmanager
@@ -160,14 +161,45 @@ async def _rollback_uninterrupted(session: AsyncSession) -> None:
         logger.error("DB rollback did not finish in %ss", ROLLBACK_SHIELD_SECONDS)
 
 
+def _failed_flush(session: AsyncSession) -> BaseException | None:
+    """The error a failed flush left on ``session``, or None while it can commit.
+
+    A flush that raises rolls the whole transaction back and leaves the session
+    inactive until ``rollback()``. Code that catches that error and carries on
+    (the /turn route cancelling the step in flight when its client leaves) hands
+    back a session that cannot commit: ``commit`` would raise a
+    ``PendingRollbackError`` that only repeats the original's text, which is
+    empty for a cancellation. SQLAlchemy keeps the original on the transaction.
+    """
+    if session.is_active:
+        return None
+    return getattr(session.sync_session.get_transaction(), "_rollback_exception", None)
+
+
+async def _finish(session: AsyncSession) -> None:
+    """Commit the unit of work, unless an earlier flush already lost it.
+
+    A flush cut off by a cancellation is the expected end of an abandoned step:
+    roll back quietly. Any other flush error surfaces as itself.
+    """
+    failed = _failed_flush(session)
+    if isinstance(failed, asyncio.CancelledError):
+        await _rollback_uninterrupted(session)
+        logger.warning("DB session rolled back: a write was cancelled mid-flush")
+        return
+    if failed is not None:
+        raise failed
+    await _commit_uninterrupted(session)
+    logger.debug("DB session committed")
+
+
 async def get_db() -> AsyncIterator[AsyncSession]:
     # Services call db.flush() to materialize writes; commit happens here at request end.
     async with async_session() as session:
         logger.debug("DB session opened")
         try:
             yield session
-            await _commit_uninterrupted(session)
-            logger.debug("DB session committed")
+            await _finish(session)
         except BaseException:
             # BaseException: a cancelled request must release its transaction too.
             await _rollback_uninterrupted(session)
@@ -180,7 +212,7 @@ async def get_async_session():
     async with async_session() as session:
         try:
             yield session
-            await _commit_uninterrupted(session)
+            await _finish(session)
         except BaseException:
             await _rollback_uninterrupted(session)
             raise
