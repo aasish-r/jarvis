@@ -532,3 +532,14 @@ async def test_undo_restores_the_previous_zone_rank_and_status(context):
     assert task.scheduled_date == DAY - timedelta(days=4)
     assert task.board_rank == 2048
     assert task.id in await _zone_ids(context, "today")  # carried, not lost
+
+
+async def test_a_far_future_card_can_be_pulled_into_today(context):
+    far = await _task(
+        context, title="Far", status="scheduled", scheduled_date=DAY + timedelta(days=40)
+    )
+    first = await _task(context, status="scheduled", scheduled_date=DAY, board_rank=1024)
+
+    await _update(context, task_id=far.id, gesture="place", zone="today", after_task_id=first.id)
+
+    assert await _zone_ids(context, "today") == [first.id, far.id]

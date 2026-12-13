@@ -14,7 +14,7 @@ a board GET cannot start a query-invalidation loop.
 """
 
 from datetime import UTC, date, datetime, time, timedelta
-from typing import cast
+from typing import Literal, cast
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.time import day_bounds, to_local, user_tz
 from app.core.time import today as today_helper
 from app.domains.tasks.auto_skip import missed_evidence
-from app.domains.tasks.models import Task
+from app.domains.tasks.models import CLOSED_STATUSES, OPEN_STATUSES, Task
 from app.domains.tasks.quota import quota_statuses
 from app.domains.tasks.schemas import (
     AddedBy,
@@ -39,10 +39,9 @@ from app.domains.tasks.schemas import (
     WhiteboardRead,
 )
 
-# "Open" is every status except the two that leave the board. SOMEDAY reuses the
-# existing backlog predicate (``confirmed | pending_review``), so the board and
-# the backlog read agree on what is parked.
-CLOSED_STATUSES = ("done", "skipped")
+# "Open" is ``models.OPEN_STATUSES``. SOMEDAY reuses the existing backlog
+# predicate (``confirmed | pending_review``), so the board and the backlog read
+# agree on what is parked.
 SOMEDAY_STATUSES = ("confirmed", "pending_review")
 
 THIS_WEEK_DAYS = 7
@@ -56,6 +55,28 @@ COACH_QUICK_WIN_MINUTES = 30
 
 
 # --- Pure helpers ------------------------------------------------------------
+
+
+def bucket_of(task: Task, day: date) -> Literal["today", "this_week", "someday"] | None:
+    """The one zone rule for an open card, shared by the read and the write.
+
+    A card scheduled today or earlier is TODAY (carried), one inside the next
+    seven days is THIS WEEK, and one scheduled further ahead is SOMEDAY: it
+    keeps its date but is not on this week's board. An unscheduled card is
+    SOMEDAY only while parked (``confirmed | pending_review``). Closed cards
+    belong to no zone.
+    """
+    if task.status in CLOSED_STATUSES:
+        return None
+    if task.scheduled_date is not None:
+        if task.scheduled_date <= day:
+            return "today"
+        if task.scheduled_date <= day + timedelta(days=THIS_WEEK_DAYS):
+            return "this_week"
+        return "someday"
+    if task.status in SOMEDAY_STATUSES:
+        return "someday"
+    return None
 
 
 def carried_days(day: date, scheduled_date: date | None) -> int:
@@ -152,6 +173,7 @@ def _utc_instant(value: datetime | None) -> datetime | None:
 def _card(task: Task, zone: BoardZone, day: date, tz: ZoneInfo) -> BoardCard:
     return BoardCard(
         task_id=task.id,
+        status=task.status,
         reference=f"T-{task.reference_number}",
         title=task.title,
         zone=zone,
@@ -212,7 +234,27 @@ async def read_whiteboard(
                 select(Task).where(
                     Task.user_id == user_id,
                     Task.deleted_at.is_(None),
-                    Task.status.not_in(CLOSED_STATUSES),
+                    Task.status.in_(OPEN_STATUSES),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    # A task the owner skipped today stays on screen 1 (dimmed, with Restore);
+    # it leaves tomorrow. A system-closed Missed occurrence is not "skipped by
+    # the owner" and never shows here.
+    skipped_today = list(
+        (
+            await db.execute(
+                select(Task).where(
+                    Task.user_id == user_id,
+                    Task.deleted_at.is_(None),
+                    Task.status == "skipped",
+                    Task.auto_skipped_at.is_(None),
+                    Task.scheduled_date <= day,
+                    Task.updated_at >= day_start,
+                    Task.updated_at < day_end,
                 )
             )
         )
@@ -236,17 +278,16 @@ async def read_whiteboard(
         .all()
     )
 
-    this_week_end = day + timedelta(days=THIS_WEEK_DAYS)
-    today_tasks: list[Task] = []
+    today_tasks: list[Task] = list(skipped_today)
     this_week_tasks: list[Task] = []
     someday_tasks: list[Task] = []
     for task in open_tasks:
-        if task.scheduled_date is not None:
-            if task.scheduled_date <= day:
-                today_tasks.append(task)
-            elif task.scheduled_date <= this_week_end:
-                this_week_tasks.append(task)
-        elif task.status in SOMEDAY_STATUSES:
+        bucket = bucket_of(task, day)
+        if bucket == "today":
+            today_tasks.append(task)
+        elif bucket == "this_week":
+            this_week_tasks.append(task)
+        elif bucket == "someday":
             someday_tasks.append(task)
 
     if order is not None:

@@ -365,6 +365,9 @@ class BoardCard(BaseModel):
     """One task rendered as a board card."""
 
     task_id: str
+    #: The task's own status ("in_progress" reads "Started"; "skipped" stays on
+    #: screen 1 for the day it was skipped).
+    status: str
     reference: str
     title: str
     zone: BoardZone

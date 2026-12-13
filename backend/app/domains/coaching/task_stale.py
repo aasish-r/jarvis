@@ -29,13 +29,11 @@ from app.domains.coaching.signals import (
     PRIORITY_TASK_STALE,
     Signal,
 )
-from app.domains.tasks.models import Task
+from app.domains.tasks.models import OPEN_STATUSES, Task
 
 TASK_STALE_SIGNAL_KIND = "task_stale"
 PARKED_MINIMUM_DAYS = 14
 MOVES_MINIMUM = 3
-
-_OPEN_EXCLUDED_STATUSES = ("done", "skipped")
 
 
 def _parked_days(task: Task, today: date, tz: ZoneInfo) -> int | None:
@@ -131,7 +129,7 @@ async def stale_tasks(ctx: CoachContext) -> Sequence[StaleTask]:
             Task.user_id == ctx.user_id,
             Task.deleted_at.is_(None),
             Task.completed_at.is_(None),
-            Task.status.not_in(_OPEN_EXCLUDED_STATUSES),
+            Task.status.in_(OPEN_STATUSES),
         )
     )
     stale: list[StaleTask] = []

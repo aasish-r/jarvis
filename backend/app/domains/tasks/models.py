@@ -21,6 +21,11 @@ from app.core.models import OwnedBase, TimestampMixin
 
 LifeArea = Literal["work", "personal"]
 
+#: The one definition of "open" (#573): every status except the two that leave
+#: the open lists. Every read that asks "is this task still open?" uses these.
+OPEN_STATUSES = ("pending_review", "confirmed", "scheduled", "in_progress")
+CLOSED_STATUSES = ("done", "skipped")
+
 
 class TaskSeries(OwnedBase, TimestampMixin):
     """The internal anchor of a repeating task (never a user-visible noun).

@@ -234,3 +234,47 @@ async def test_core_rules_cannot_be_stored_as_a_method_setting(client, auth_head
         json={"coach_methods": {"core_rules": []}},
     )
     assert res.status_code == 422
+
+
+async def test_surfaces_default_to_empty(client, auth_headers):
+    res = await client.get("/api/settings", headers=auth_headers)
+    assert res.json()["surfaces"] == {"home": [], "health": []}
+
+
+async def test_surfaces_round_trip_and_survive_a_second_read(client, auth_headers):
+    home = [[{"view_id": "fitness.weight_trend", "props": {}}]]
+    res = await client.patch(
+        "/api/settings", headers=auth_headers, json={"surfaces": {"home": home}}
+    )
+    assert res.status_code == 200
+    assert res.json()["surfaces"] == {"home": home, "health": []}
+
+    again = await client.get("/api/settings", headers=auth_headers)
+    assert again.json()["surfaces"]["home"] == home
+
+
+async def test_patching_one_surface_keeps_the_other(client, auth_headers):
+    weight = [[{"view_id": "fitness.weight_trend", "props": {}}]]
+    await client.patch("/api/settings", headers=auth_headers, json={"surfaces": {"health": weight}})
+    cal = [[{"view_id": "planner.dayCalendar", "props": {}}]]
+    res = await client.patch(
+        "/api/settings", headers=auth_headers, json={"surfaces": {"home": cal}}
+    )
+    assert res.json()["surfaces"] == {"home": cal, "health": weight}
+
+
+async def test_a_view_outside_the_allowlist_is_rejected(client, auth_headers):
+    res = await client.patch(
+        "/api/settings",
+        headers=auth_headers,
+        json={"surfaces": {"home": [[{"view_id": "money.spend_by_category", "props": {}}]]}},
+    )
+    assert res.status_code == 422
+
+
+async def test_an_empty_screen_is_not_stored(client, auth_headers):
+    keep = [{"view_id": "tasks.whiteboard", "props": {}}]
+    res = await client.patch(
+        "/api/settings", headers=auth_headers, json={"surfaces": {"home": [[], keep]}}
+    )
+    assert res.json()["surfaces"]["home"] == [keep]

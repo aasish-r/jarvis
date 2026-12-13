@@ -1,4 +1,37 @@
-from pydantic import BaseModel, ConfigDict, Field
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from app.domains.settings.surfaces import SURFACE_VIEW_IDS, normalize_surfaces
+
+SurfaceViewId = Literal[SURFACE_VIEW_IDS]  # type: ignore[valid-type]
+
+
+class SurfaceEntry(BaseModel):
+    """One added view: a self-fetching view id and the props it opens with."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    view_id: SurfaceViewId
+    props: dict = Field(default_factory=dict)
+
+
+def _drop_empty_screens(screens: list[list[SurfaceEntry]]) -> list[list[SurfaceEntry]]:
+    return [screen for screen in screens if screen]
+
+
+class Surfaces(BaseModel):
+    """Every surface's screens. An empty screen is never stored."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    home: list[list[SurfaceEntry]] = Field(default_factory=list)
+    health: list[list[SurfaceEntry]] = Field(default_factory=list)
+
+    @field_validator("home", "health")
+    @classmethod
+    def _no_empty_screens(cls, screens: list[list[SurfaceEntry]]) -> list[list[SurfaceEntry]]:
+        return _drop_empty_screens(screens)
 
 
 class CoachSources(BaseModel):
@@ -56,8 +89,15 @@ class UserSettingsResponse(BaseModel):
     memory_enabled: bool = True
     coach_sources: CoachSources = Field(default_factory=CoachSources)
     coach_methods: CoachMethods = Field(default_factory=CoachMethods)
+    surfaces: Surfaces = Field(default_factory=Surfaces)
 
     model_config = {"from_attributes": True}
+
+    @field_validator("surfaces", mode="before")
+    @classmethod
+    def _normalize_surfaces(cls, value):
+        # A stored row older than the allowlist must never break the read.
+        return normalize_surfaces(value) if isinstance(value, dict) else value
 
 
 class UserSettingsUpdate(BaseModel):
@@ -68,3 +108,5 @@ class UserSettingsUpdate(BaseModel):
     memory_enabled: bool | None = None
     coach_sources: CoachSourcesUpdate | None = None
     coach_methods: CoachMethodsUpdate | None = None
+    #: Only the surfaces sent are replaced (whole screen lists); the rest keep their value.
+    surfaces: Surfaces | None = None

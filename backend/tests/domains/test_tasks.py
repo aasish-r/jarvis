@@ -136,6 +136,18 @@ async def test_filter_by_status_open_returns_all_non_done(client, auth_headers):
     assert all(t["id"] != t3.json()["id"] for t in res.json())
 
 
+async def test_filter_by_status_open_excludes_skipped(client, auth_headers):
+    await client.post("/api/tasks", headers=auth_headers, json={"title": "Kept"})
+    skipped = await client.post("/api/tasks", headers=auth_headers, json={"title": "Dropped"})
+    await client.patch(
+        f"/api/tasks/{skipped.json()['id']}", headers=auth_headers, json={"status": "skipped"}
+    )
+
+    res = await client.get("/api/tasks?status=open", headers=auth_headers)
+
+    assert [t["title"] for t in res.json()] == ["Kept"]
+
+
 async def test_filter_by_priority(client, auth_headers):
     await client.post("/api/tasks", headers=auth_headers, json={"title": "T1", "priority": 1})
     await client.post("/api/tasks", headers=auth_headers, json={"title": "T2", "priority": 5})

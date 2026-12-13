@@ -23,9 +23,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.serialization import snapshot_touched
 from app.domains.tasks import service
-from app.domains.tasks.models import Task
+from app.domains.tasks.models import OPEN_STATUSES, Task
 from app.domains.tasks.schemas import NoteColor
-from app.domains.tasks.whiteboard import CLOSED_STATUSES, SOMEDAY_STATUSES, THIS_WEEK_DAYS
+from app.domains.tasks.whiteboard import CLOSED_STATUSES, THIS_WEEK_DAYS, bucket_of
 
 PlaceZone = Literal["today", "this_week", "someday"]
 Gesture = Literal["place", "color", "restore"]
@@ -47,22 +47,11 @@ class BoardWriteResult:
 
 
 def zone_of(task: Task, day: date) -> PlaceZone | None:
-    """The destination zone a card sits in, mirroring the board read.
+    """The destination zone a card sits in: the board read's own rule.
 
-    Crossed-off and skipped cards are not drop targets, and a card scheduled
-    beyond the next seven days belongs to no board zone.
+    Crossed-off and skipped cards are not drop targets.
     """
-    if task.status in CLOSED_STATUSES:
-        return None
-    if task.scheduled_date is not None:
-        if task.scheduled_date <= day:
-            return "today"
-        if task.scheduled_date <= day + timedelta(days=THIS_WEEK_DAYS):
-            return "this_week"
-        return None
-    if task.status in SOMEDAY_STATUSES:
-        return "someday"
-    return None
+    return bucket_of(task, day)
 
 
 # --- Rank placement ----------------------------------------------------------
@@ -98,7 +87,7 @@ async def _open_tasks(db: AsyncSession, user_id: str) -> list[Task]:
         select(Task).where(
             Task.user_id == user_id,
             Task.deleted_at.is_(None),
-            Task.status.not_in(CLOSED_STATUSES),
+            Task.status.in_(OPEN_STATUSES),
         )
     )
     return list(result.scalars().all())
