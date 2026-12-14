@@ -88,6 +88,24 @@ async def test_goal_delete_preview_without_habits_offers_undo(db, sample_user):
     assert "undo" in preview.summary
 
 
+async def test_note_delete_preview_names_the_note_and_offers_undo(db, sample_user):
+    from app.ai.capabilities.notes import DeleteNoteInput
+
+    note_list = await notes_service.create_note_list(db, sample_user.id, "Ideas")
+    note = await notes_service.create_note(
+        db, sample_user.id, {"list_id": note_list.id, "title": "Keep me", "body": "x"}
+    )
+    preview = (
+        await build_default_registry()
+        .get("notes.delete")
+        .preview(
+            CapabilityContext(db=db, user_id=sample_user.id, today=date.today()),
+            DeleteNoteInput(note_id=note.id),
+        )
+    )
+    assert preview.summary == "Delete 'Keep me'? You can undo this."
+
+
 async def test_note_delete_card_undo_restores_note(client, db, sample_user):
     note_list = await notes_service.create_note_list(db, sample_user.id, "Ideas")
     note = await notes_service.create_note(

@@ -54,7 +54,7 @@ More about this area: [Tasks](/modules/tasks/).
 
 | Action | What it does | Kind |
 | --- | --- | --- |
-| `tasks.list` | List tasks as a list, board, backlog, or today view. | Answers |
+| `tasks.list` | List tasks as a list, board, backlog, today, or whiteboard view. | Answers |
 | `tasks.create` | Create a task — a commitment the user has decided to do ('add', 'capture', 'remember'). | Does it right away |
 | `tasks.log_quota` | Log a quota completion ('3 times a week, any day') — the user says 'I worked out' (count 2 for twice). | Does it right away |
 | `tasks.board_update` | Move a board card to today, this week (a named day within seven days), or someday. | Does it right away |

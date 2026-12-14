@@ -13,9 +13,12 @@ from pydantic import BaseModel, Field
 from app.ai.capabilities.contract import (
     Capability,
     CapabilityContext,
+    CapabilityPreview,
     CapabilityResult,
+    ConfirmationItem,
     PermissionScope,
     UndoSpec,
+    typed_previewer,
     typed_runner,
 )
 from app.ai.capabilities.views import render
@@ -475,6 +478,21 @@ class DeleteNoteOutput(BaseModel):
     title: str
 
 
+@typed_previewer(DeleteNoteInput)
+async def _preview_delete(context: CapabilityContext, params: DeleteNoteInput) -> CapabilityPreview:
+    """Name the note on the card, as goals.delete does (#580)."""
+    note = await notes_service.get_note(context.db, context.user_id, params.note_id)
+    if note is None:
+        return CapabilityPreview(
+            summary="That note no longer exists, so there is nothing to delete.",
+            stage=False,
+        )
+    return CapabilityPreview(
+        summary=f"Delete '{note.title}'? You can undo this.",
+        items=[ConfirmationItem(id=note.id, label=note.title)],
+    )
+
+
 @typed_runner(DeleteNoteInput)
 async def _run_delete(context: CapabilityContext, params: DeleteNoteInput) -> CapabilityResult:
     note = await notes_service.get_note(context.db, context.user_id, params.note_id)
@@ -496,6 +514,7 @@ delete_note_capability = Capability(
     input_schema=DeleteNoteInput,
     output_schema=DeleteNoteOutput,
     permission_scope=PermissionScope.destructive,
+    preview=_preview_delete,
     run=_run_delete,
 )
 

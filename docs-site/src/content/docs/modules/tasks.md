@@ -34,7 +34,7 @@ Planner, then **Tasks**, at `/tasks`. The conversation stays on the left on desk
 - **Delete** a task from its detail view. It goes at once, with an **Undo** toast.
 - **Repeat.** A repeating task makes one ordinary task per scheduled day. A quota habit ("3 times a week, any day") counts completions instead. A day you leave alone past a two-day grace is marked **Missed**.
 
-The zone board (Today, This week, Someday, Crossed off) is a different thing. It is the Whiteboard on [home](/modules/today/). The Board tab here is by status.
+The zone board (Today, This week, Someday, Crossed off) is a different thing. It is the Whiteboard on [home](/modules/today/); ask Jarvis "show my whiteboard" to open it in the side panel. The Board tab here is by status.
 
 ## Ask Jarvis
 

@@ -877,6 +877,22 @@ async def test_list_tasks_capability_renders_the_today_view(db, sample_user):
     assert [task["title"] for task in result.views[0].params["tasks"]] == ["Today's task"]
 
 
+async def test_list_tasks_capability_opens_the_whiteboard(db, sample_user):
+    """'Show my whiteboard' renders the self-fetching board, not a claim (#580)."""
+    from app.core.time import today as today_helper
+
+    today = await today_helper(db, sample_user.id)
+    db.add(Task(user_id=sample_user.id, title="On today", status="scheduled", scheduled_date=today))
+    await db.flush()
+
+    capability = build_default_registry().get("tasks.list")
+    result = await capability.run(_context(db, sample_user), ListTasksInput(view="whiteboard"))
+
+    assert result.views[0].component_id == "tasks.whiteboard"
+    assert result.output["view"] == "whiteboard"
+    assert [task["title"] for task in result.output["tasks"]] == ["On today"]
+
+
 def test_view_component_actions_reference_registered_capabilities():
     from app.ai.capabilities.views import validate_view_components
 

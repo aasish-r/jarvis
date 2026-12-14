@@ -50,7 +50,7 @@ from app.domains.tasks.recurrence import repeat_label
 from app.domains.tasks.schemas import LifeArea, RepeatRuleInput, TaskFilter
 from app.domains.tasks.whiteboard import read_whiteboard
 
-TaskView = Literal["list", "board", "backlog", "today"]
+TaskView = Literal["list", "board", "backlog", "today", "whiteboard"]
 
 
 def _task_payloads(tasks) -> list[dict]:
@@ -87,7 +87,7 @@ class ListTasksInput(BaseModel):
     )
     view: TaskView = Field(
         default="list",
-        description="'list', 'board', 'backlog', or 'today'.",
+        description="'list', 'board', 'backlog', 'today', or 'whiteboard'.",
     )
 
 
@@ -140,7 +140,7 @@ async def _run_list(context: CapabilityContext, params: ListTasksInput) -> Capab
             component_id="tasks.backlog",
             params={"tasks": _task_payloads(tasks)},
         )
-    elif params.view == "today":
+    elif params.view in ("today", "whiteboard"):
         today_d = await today_helper(context.db, context.user_id)
         # "Today" is the board's TODAY zone, the same read the web and phone Home
         # use: open tasks scheduled today or earlier (carried ones included).
@@ -169,12 +169,17 @@ async def _run_list(context: CapabilityContext, params: ListTasksInput) -> Capab
             t.id for t in tasks if t.scheduled_date is not None and t.scheduled_date < today_d
         ]
         output = ListTasksOutput(
-            view="today", tasks=[summarize_task(t) for t in tasks], carried_ids=carried
+            view=params.view, tasks=[summarize_task(t) for t in tasks], carried_ids=carried
         )
-        view = render(
-            component_id="tasks.today",
-            params={"date": today_d.isoformat(), "tasks": _task_payloads(tasks)},
-        )
+        if params.view == "whiteboard":
+            # The whiteboard self-fetches its whole board; the output carries its
+            # TODAY zone so the reply can speak about today (#580).
+            view = render(component_id="tasks.whiteboard", params={})
+        else:
+            view = render(
+                component_id="tasks.today",
+                params={"date": today_d.isoformat(), "tasks": _task_payloads(tasks)},
+            )
     else:
         tasks = await tasks_service.list_tasks(
             context.db,
@@ -193,7 +198,7 @@ list_tasks_capability = Capability(
     name="tasks.list",
     memory_domain="planning",
     description=(
-        "List tasks as a list, board, backlog, or today view. Filter by status, "
+        "List tasks as a list, board, backlog, today, or whiteboard view. Filter by status, "
         "priority, life area, goal, date windows, unscheduled, repeating, or free "
         "text. Use to see, find, or review tasks, and before acting on a task named "
         "by description rather than id."
