@@ -34,18 +34,19 @@ Two related pages have no nav item:
 ## What the page shows
 
 - **Needs attention.** Up to three items, and only when something needs it: a visit within 7 days, a health goal that is behind pace, or a condition that is getting more frequent. When nothing needs you, this section is not there.
-- **Today.** One line about your day.
-- **Health cards.** Each is worked out from your data. You get **Weight**, **Food**, **Sleep**, **Steps & workouts**, one card for each open condition, and a **Cycle** card if your phone sends cycle data through Health Connect. A card has a title, a value, one sentence, one chart with its range, and a footer.
+- **The week strip.** Seven day pills ending today, under Needs attention. A dot marks a day with anything logged. **‹** and **›** move the picked day by a week, and **Today** brings you back. The picked day is in the address, for example `/health?day=2026-12-02`, so you can bookmark or share it.
+- **The Day card.** One card lists everything logged on the picked day, right there: meals with kcal and protein totals, sleep, steps and workouts, weight, condition episodes and the cycle line. A kind with nothing logged gets a muted line such as "No weigh-in". A skipped meal reads "Dinner — skipped" with **Undo skip**.
+- **Trends.** Under this heading sit the Health cards. Each is worked out from your data. You get **Weight**, **Food**, **Sleep**, **Steps & workouts**, one card for each open condition, and a **Cycle** card if your phone sends cycle data through Health Connect. A card has a title, a trend headline, one sentence, one chart with its range, and a footer. The headline is a trend, never one day's figure: Weight shows your latest weigh-in, Food the average over the days you logged, Sleep the average night, Steps & workouts the active days over its 12 weeks, and a condition its episodes this week.
 - **Hidden** and **Resolved.** One line each, so you can bring back a card you hid or look at conditions you have resolved.
 
-If you have no health data yet for the day, the page shows a single day-one card instead.
+If you have no health data yet, the page shows a single day-one card instead.
 
 ## What you can do
 
 - **Archive a card.** Each card has a **⋯** menu with "Archive". An archived card moves to the **Hidden:** line, and **Show** brings it back. A condition's menu also has **Done** (it moves to the **Resolved:** line, and **Reopen** brings it back) and **Delete** (it goes at once with an **Undo** toast; its episodes are kept, so Undo restores everything).
-- **Read a chart.** Charts keep their true proportions and show a date axis, the low, high and latest readings, your target as a dashed line and, for weight, the 7-day average. Hover a point, or focus the chart and use the arrow keys, to read one day. Click the chart, or press Enter, to open it large; Weight there has 30 days, 90 days and 1 year.
+- **Read a chart.** Charts keep their true proportions and show a date axis, the low, high and latest readings, your target as a dashed line and, for weight, the 7-day average. The picked day is marked in each chart. Hover a point, or focus the chart and use the arrow keys, to read one day. Click the chart, or press Enter, to open it large; Weight there has 30 days, 90 days and 1 year.
 - **Keep notes on a condition.** A condition shows its notes, latest 3 first; **N earlier notes** shows the rest in place and **Show fewer** folds them. **Add a note** records an episode for today with that note.
-- **Correct a day.** Food and Steps & workouts have **Day ▾**. Open it to fix a day's meals or workouts in place. Workouts that came from Health Connect can't be edited or deleted.
+- **Correct a day.** Pick the day in the week strip. Its Day card lists the meals and workouts, which you can edit or delete in place, and skip or un-skip a meal. Workouts that came from Health Connect can't be edited or deleted.
 - **Manage a condition.** Condition cards have **Episodes ▾**. Use it to edit or delete episodes, or merge the condition into another condition.
 - **Follow a health goal.** A goal with a measure (weight, sleep, steps, workouts or kcal) leads its card with a target line, your progress, your pace and its habits. Make goals on the [Goals](/modules/goals/) page.
 - **Switch profile.** The profile pill at the top switches between your record and anyone's record shared with you.

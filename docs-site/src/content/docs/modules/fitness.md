@@ -30,10 +30,10 @@ Top nav: **Health**, at `/health`. The old `/fitness` address redirects there. T
 ## What you can do
 
 - **Log in plain language.** Tell Jarvis in the conversation ("I weighed 81.4 kg today", "chicken salad with rice for lunch", "ran 5k"). There is no capture box on the page. Text you type may be processed by an AI model to pull out the meals, workouts and weights. Replies name the day they were logged for.
-- **Read the cards.** **Weight** shows your latest weigh-in and its trend. **Food** shows calories against your target and macros. **Steps & workouts** shows your activity, with steps from Health Connect if your phone syncs them. **Sleep** shows how you have slept. Each card has one chart with its range and a footer.
-- **Correct a day.** Food and Steps & workouts have **Day ▾**. Open it to change a day's meals or workouts in place.
-- **Manage the day's workouts.** Edit the exercise, duration, calories burned and notes, or delete a workout. Workouts imported from Health Connect can't be edited or deleted.
-- **Manage the day's meals.** Meals are grouped into Breakfast, Lunch, Dinner and Snack. You can edit ingredients and amounts, mark a meal as a cheat meal, delete it, or skip a meal you didn't eat.
+- **Read the cards.** Under **Trends**, each card leads with a trend, not one day's figure. **Weight** shows your latest weigh-in. **Food** shows the average calories over the days you logged, against your target, with macros. **Steps & workouts** shows the active days over its 12 weeks, with steps from Health Connect if your phone syncs them. **Sleep** shows your average night. Each card has one chart with its range, which marks the day you picked, and a footer. Click a chart to open it large.
+- **Look at a day.** The week strip above the cards picks a day (a dot marks a day with anything logged; **‹** and **›** move by a week, **Today** returns). The Day card below it lists that day's meals with kcal and protein totals, sleep, steps and workouts, and weight, with a muted line such as "No weigh-in" for anything missing.
+- **Manage the day's workouts.** On the Day card, edit the exercise, duration, calories burned and notes, or delete a workout. Workouts imported from Health Connect can't be edited or deleted.
+- **Manage the day's meals.** On the Day card, meals are listed one after another. You can edit ingredients and amounts, mark a meal as a cheat meal, delete it, or skip a meal you didn't eat. A skipped meal shows as "Dinner — skipped" with **Undo skip**.
 - **Pin or hide a card.** Use the **⋯** menu on the card.
 - **Follow a goal.** A [goal](/modules/goals/) with a measure (weight, sleep, steps, workouts or kcal) leads its card with a target line, progress and pace.
 - **Set your body profile.** Your calorie target depends on your body profile, which you set in **Settings › You**.
