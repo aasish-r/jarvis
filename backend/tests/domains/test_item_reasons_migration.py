@@ -13,6 +13,7 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, inspect, text
 
 from alembic import command
+from tests.migration_db import upgrade_cached
 
 PARENT_REVISION = "2026_10_23_tasks_board_columns"
 REASONS_REVISION = "2026_10_24_item_reasons"
@@ -52,7 +53,7 @@ def test_migration_backfills_missed_and_downgrades_cleanly(tmp_path):
     config, url = _config(tmp_path)
     engine = create_engine(url)
 
-    command.upgrade(config, PARENT_REVISION)
+    upgrade_cached(config, PARENT_REVISION)
 
     with engine.begin() as connection:
         connection.execute(

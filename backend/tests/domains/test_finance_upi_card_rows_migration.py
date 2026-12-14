@@ -14,6 +14,7 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, text
 
 from alembic import command
+from tests.migration_db import upgrade_cached
 
 PARENT_REVISION = "2026_12_04_requeue_pre543_card_statements"
 REVISION = "2026_12_04_finance_upi_card_rows"
@@ -99,7 +100,7 @@ def test_the_migration_is_the_single_head_after_the_card_statement_requeue():
 
 def test_upi_spends_on_a_card_shaped_bank_account_move_to_the_card(tmp_path):
     config, url = _config(tmp_path)
-    command.upgrade(config, PARENT_REVISION)
+    upgrade_cached(config, PARENT_REVISION)
     with create_engine(url).begin() as conn:
         conn.execute(text("PRAGMA foreign_keys=OFF"))
         # The production shape: a bank account with the card's digits, UPI spends only.

@@ -86,6 +86,15 @@ diagnose_pull() {
   grep -m6 -E 'bytes_received|lastsnd|retrans' "$log" 2>/dev/null || true
 }
 
+# ── reclaim disk ──────────────────────────────────────────────────────────
+# Delete images no container uses: what the previous deploys left behind. This
+# used to be a second IAP SSH call after the smoke test (~18s, and E2E waited
+# on it). Done here, before the pull, the disk peak is the same (running images
+# plus the new one), and a failed deploy's image survives for forensics until
+# the next deploy. Never fails the deploy.
+echo "==> prune: images no container uses"
+docker image prune -af >/dev/null 2>&1 || echo "!! prune failed; continuing"
+
 export IMAGE="$image"
 pulled=0
 deadlines=(60 120 120) # ~300s total, and a stall costs only the first 60s

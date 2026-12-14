@@ -16,6 +16,7 @@ from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.exc import IntegrityError
 
 from alembic import command
+from tests.migration_db import upgrade_cached
 
 PARENT_REVISION = "2026_10_24_item_reasons"
 SERIES_REVISION = "2026_10_25_task_series"
@@ -73,7 +74,7 @@ def test_migration_adds_the_anchor_link_and_downgrades_cleanly(tmp_path):
     config, url = _config(tmp_path)
     engine = create_engine(url)
 
-    command.upgrade(config, PARENT_REVISION)
+    upgrade_cached(config, PARENT_REVISION)
     assert NEW_TASK_COLUMNS.isdisjoint(_columns(engine))
     assert "task_series" not in inspect(engine).get_table_names()
 

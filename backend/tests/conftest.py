@@ -223,6 +223,7 @@ def pytest_collection_modifyitems(config, items):
     calls from a plain ``make test-backend``: those tests used to skip only when the
     key was missing.
     """
+    _keep_this_shard(config, items)
     if _live_api_selected(config):
         return
     skip = pytest.mark.skip(reason="live_api: opt in with `pytest -m live_api`")
@@ -293,3 +294,53 @@ def _pinned_clock():
 
     with time_machine.travel(pinned, tick=True):
         yield
+
+
+# ── CI sharding (called from pytest_collection_modifyitems above) ──────────────
+# CI runs the suite as a matrix of TEST_SHARD_TOTAL jobs; each keeps the files
+# assigned to its TEST_SHARD_INDEX (1-based) and deselects the rest. Unset, the
+# whole suite runs. Whole files stay together (as `--dist loadscope` expects),
+# and the split is a pure function of the collected node ids, so every xdist
+# worker and every shard computes the same assignment and the shards cover the
+# suite exactly once.
+#
+# Files that run Alembic (`command.upgrade`) cost a few seconds each even with
+# tests/migration_db.py's prepared databases, so they weigh more than ordinary
+# files: longest-first onto the least-loaded shard spreads them evenly.
+_MIGRATION_FILE_WEIGHT = 40.0  # ≈ 4s, in units of a ~0.1s ordinary test
+
+
+def _shard_weight(path: str, tests: int) -> float:
+    try:
+        with open(path, encoding="utf-8") as fh:
+            replays_migrations = "command.upgrade" in fh.read()
+    except OSError:
+        replays_migrations = False
+    return tests + (_MIGRATION_FILE_WEIGHT if replays_migrations else 0.0)
+
+
+def _keep_this_shard(config, items) -> None:
+    total = int(os.environ.get("TEST_SHARD_TOTAL", "1") or "1")
+    if total <= 1:
+        return
+    index = int(os.environ["TEST_SHARD_INDEX"])
+    if not 1 <= index <= total:
+        raise pytest.UsageError(f"TEST_SHARD_INDEX={index} is outside 1..{total}")
+
+    by_file: dict[str, list] = {}
+    for item in items:
+        by_file.setdefault(str(item.path), []).append(item)
+
+    weight = {f: _shard_weight(f, len(tests)) for f, tests in by_file.items()}
+    loads = [0.0] * total
+    shard_of: dict[str, int] = {}
+    for f in sorted(by_file, key=lambda f: (-weight[f], f)):
+        target = min(range(total), key=lambda s: (loads[s], s))
+        shard_of[f] = target + 1
+        loads[target] += weight[f]
+
+    keep = [i for i in items if shard_of[str(i.path)] == index]
+    drop = [i for i in items if shard_of[str(i.path)] != index]
+    if drop:
+        config.hook.pytest_deselected(items=drop)
+    items[:] = keep

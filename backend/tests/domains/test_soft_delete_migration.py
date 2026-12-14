@@ -6,6 +6,7 @@ from alembic.config import Config
 from sqlalchemy import create_engine, inspect
 
 from alembic import command
+from tests.migration_db import upgrade_cached
 
 PARENT_REVISION = "2026_12_13_user_settings_surfaces"
 REVISION = "2026_12_14_soft_delete_health_goals_notes"
@@ -22,7 +23,7 @@ def test_upgrade_adds_deleted_at_and_downgrade_drops_it(tmp_path: Path):
     url = f"sqlite:///{tmp_path / 'soft_delete.db'}"
     config.set_main_option("sqlalchemy.url", url)
 
-    command.upgrade(config, PARENT_REVISION)
+    upgrade_cached(config, PARENT_REVISION)
     for table in TABLES:
         assert "deleted_at" not in _columns(url, table)
 

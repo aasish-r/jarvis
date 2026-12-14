@@ -1,37 +1,77 @@
 name: E2E Staging
 
-# Runs the committed Playwright journey specs headless against staging after
-# every successful staging deploy. Never targets production: the Playwright
-# config refuses the prod host.
+# Runs the committed Playwright journey specs headless against staging. Never
+# targets production: the Playwright config refuses the prod host.
+#
+# deploy-staging.yml calls this as its last job, once its deploy job is green.
+# It used to listen for every Deploy Staging completion through workflow_run,
+# which also fired on every cancelled or failed CI chain: most of its runs were
+# no-op skips, and each paid an extra workflow hop before the journeys began.
+# `gh workflow run e2e-staging.yml` still runs it on demand.
 on:
-  workflow_run:
-    workflows: ["Deploy Staging"]
-    types: [completed]
+  workflow_call:
+    inputs:
+      sha:
+        description: 'Commit whose journey specs to run (staging should serve it)'
+        required: true
+        type: string
+    secrets:
+      E2E_EMAIL:
+        required: false
+      E2E_PASSWORD:
+        required: false
   workflow_dispatch:
-
-concurrency:
-  group: e2e-staging
-  cancel-in-progress: true
 
 permissions:
   contents: read
-  actions: read
 
 jobs:
-  e2e:
+  # When deploy-staging.yml calls this for a commit main has already moved
+  # past, the newer commit's deploy runs its own journeys against newer code,
+  # so these would only race that deploy's restart. The e2e job then shows as
+  # skipped, never as a green run that tested nothing.
+  current:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    # This job holds the test account's secrets: only runs for this repo's code.
+    # The e2e job holds the test account's secrets: only runs for this repo's
+    # code. Called from deploy-staging.yml, `github.event` is that workflow's
+    # workflow_run event, which its own guard already checked.
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.head_branch == 'main' &&
        github.event.workflow_run.head_repository.full_name == github.repository)
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+    steps:
+      - name: Is this commit still main's head?
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ inputs.sha }}
+        run: |
+          head=$(gh api "repos/${{ github.repository }}/commits/main" --jq .sha) || head=""
+          if [ -n "$SHA" ] && [ -n "$head" ] && [ "$head" != "$SHA" ]; then
+            echo "::notice::Superseded: main is at $head, newer than $SHA; its deploy runs the journeys."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  e2e:
+    needs: current
+    if: needs.current.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # A newer deploy's journeys replace older ones still running; job-level so
+    # it also applies when deploy-staging.yml calls this workflow.
+    concurrency:
+      group: e2e-staging
+      cancel-in-progress: true
     env:
       E2E_BASE_URL: https://staging.jarvis-assist.help
     steps:
-      # The journeys run after every green Deploy Staging; nothing here skips
-      # them. They used to be skipped when that run hadn't touched the VM, and
+      # The journeys run after every green staging deploy; nothing skips them
+      # except a newer commit on main (see `current` above). They used to be skipped when that run hadn't touched the VM, and
       # the run still showed green: on 2026-11-19 staging lacked a feature
       # while E2E passed having tested nothing. A green Deploy Staging now
       # means staging serves this commit's code (deployed and smoke-tested at
@@ -52,18 +92,34 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          ref: ${{ inputs.sha || github.sha }}
 
       - name: Set up Node
         uses: actions/setup-node@v7
         with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
+          node-version-file: .nvmrc
+
+      # Same key as ci.yml's frontend jobs, so a main push's CI usually leaves
+      # this warm; `npm ci` (~55s) runs only on a miss.
+      - name: Restore node_modules
+        id: deps
+        uses: actions/cache@v6
+        with:
+          path: frontend/node_modules
+          key: frontend-modules-${{ runner.os }}-${{ hashFiles('.nvmrc', 'frontend/package-lock.json') }}
 
       - name: Install dependencies
+        if: steps.deps.outputs.cache-hit != 'true'
         working-directory: frontend
-        run: npm ci
+        run: npm ci --prefer-offline --no-audit --fund=false
+
+      # The browser download is cached per lockfile (it pins the Playwright
+      # version); `--with-deps` still installs the OS libraries it needs.
+      - name: Restore Playwright browsers
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('frontend/package-lock.json') }}
 
       - name: Install Chromium
         working-directory: frontend

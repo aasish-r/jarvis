@@ -5,6 +5,7 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, inspect
 
 from alembic import command
+from tests.migration_db import upgrade_cached
 
 # The revision this migration drops the Telegram tables from.
 TELEGRAM_TABLES = {
@@ -34,7 +35,7 @@ def test_telegram_drop_migration_removes_and_restores_tables(tmp_path):
     engine = create_engine(url)
 
     # Before the migration all three Telegram tables exist.
-    command.upgrade(config, PARENT_REVISION)
+    upgrade_cached(config, PARENT_REVISION)
     assert set(inspect(engine).get_table_names()) >= TELEGRAM_TABLES
 
     # Upgrading to head drops them...

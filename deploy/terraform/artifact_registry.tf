@@ -41,3 +41,14 @@ resource "google_artifact_registry_repository_iam_member" "vm_reader" {
   role       = "roles/artifactregistry.reader"
   member     = "serviceAccount:${google_service_account.jarvis_vm.email}"
 }
+
+# CI deletes the image of a commit whose checks failed or were cancelled
+# (ci.yml `discard-image`): it never deploys. The project-level writer role
+# can push and tag but not delete, so grant repoAdmin on this repository only.
+resource "google_artifact_registry_repository_iam_member" "gha_repo_admin" {
+  project    = google_artifact_registry_repository.jarvis.project
+  location   = google_artifact_registry_repository.jarvis.location
+  repository = google_artifact_registry_repository.jarvis.name
+  role       = "roles/artifactregistry.repoAdmin"
+  member     = "serviceAccount:${google_service_account.github_actions.email}"
+}

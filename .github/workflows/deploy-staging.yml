@@ -9,12 +9,6 @@ on:
     branches: [main]
   workflow_dispatch:
 
-# Staging and production share one VM and one Docker daemon. A single
-# repo-wide concurrency group serializes both deploys so they never race.
-concurrency:
-  group: deploy
-  cancel-in-progress: false
-
 permissions:
   contents: read
   id-token: write
@@ -33,6 +27,7 @@ jobs:
     outputs:
       sha: ${{ steps.decide.outputs.sha }}
       deploy: ${{ steps.decide.outputs.deploy }}
+      superseded: ${{ steps.current.outputs.superseded }}
     env:
       SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
       # Same host as e2e-staging.yml. Public, so this job needs no environment.
@@ -41,6 +36,24 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ env.SHA }}
+
+      # A newer commit on main makes this one superseded: its own CI run will
+      # deploy and test everything this commit carries (the served-sha diff
+      # below sees to that), so building on this one only delays it. A deploy
+      # already on the VM is never interrupted; this check runs before it
+      # starts. Manual dispatches always deploy.
+      - name: Skip if main has moved past this commit
+        id: current
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          head=$(git ls-remote origin refs/heads/main | cut -f1) || head=""
+          if [ "$EVENT" = workflow_run ] && [ -n "$head" ] && [ "$head" != "$SHA" ]; then
+            echo "::notice::Superseded: main is at $head, newer than $SHA; its run deploys instead."
+            echo "superseded=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "superseded=false" >> "$GITHUB_OUTPUT"
+          fi
 
       # Compare this commit with what the staging VM actually serves (the sha
       # /api/health reports), not with the previous push. A push's own diff
@@ -86,10 +99,21 @@ jobs:
 
   deploy:
     needs: changes
+    if: needs.changes.outputs.superseded != 'true'
+    # Staging and production share one VM and one Docker daemon. This
+    # repo-wide group (deploy-prod.yml uses it too) serializes both deploys so
+    # they never race. It sits on this job, not the workflow, so the E2E
+    # journeys below don't hold the next deploy or a release behind them.
+    # GitHub keeps one pending run per group: a newer commit's deploy replaces
+    # an older one still waiting.
+    concurrency:
+      group: deploy
+      cancel-in-progress: false
     uses: ./.github/workflows/_deploy-env.yml
     with:
       environment: staging
-      mode: build
+      # ci.yml built sha-<sha> while the tests ran; build here only if missing.
+      mode: ensure
       sha: ${{ needs.changes.outputs.sha }}
       service: jarvis-staging.service
       workdir: /opt/jarvis-staging
@@ -97,6 +121,18 @@ jobs:
       image_env: /etc/jarvis-staging/image.env
       project: jarvis-staging
       env_tag: staging
-      # Every main commit still builds its image (so a later release tag can
-      # promote it); only commits that change what staging serves touch the VM.
+      # Every main commit has an image (so a later release tag can promote
+      # it); only commits that change what staging serves touch the VM.
       deploy_to_vm: ${{ needs.changes.outputs.deploy == 'true' }}
+
+  # Journeys against the code staging now serves. A job here rather than a
+  # workflow_run listener, so a cancelled or failed CI chain produces no E2E run.
+  e2e:
+    needs: [changes, deploy]
+    uses: ./.github/workflows/e2e-staging.yml
+    with:
+      sha: ${{ needs.changes.outputs.sha }}
+    # Only the test account's credentials, not every repository secret.
+    secrets:
+      E2E_EMAIL: ${{ secrets.E2E_EMAIL }}
+      E2E_PASSWORD: ${{ secrets.E2E_PASSWORD }}

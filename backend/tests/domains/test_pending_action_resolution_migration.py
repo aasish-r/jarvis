@@ -7,6 +7,7 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, inspect, text
 
 from alembic import command
+from tests.migration_db import upgrade_cached
 
 PARENT_REVISION = "2026_11_28_journal_notes_and_threads"
 REVISION = "2026_11_28_pending_action_resolution"
@@ -44,7 +45,7 @@ def test_the_migration_follows_journal_notes_with_one_head():
 
 def test_upgrade_adds_resolution_and_downgrade_drops_answered_rows(tmp_path):
     config, url = _config(tmp_path)
-    command.upgrade(config, PARENT_REVISION)
+    upgrade_cached(config, PARENT_REVISION)
     with create_engine(url).begin() as conn:
         conn.execute(
             text(

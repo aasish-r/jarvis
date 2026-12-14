@@ -14,6 +14,7 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, text
 
 from alembic import command
+from tests.migration_db import upgrade_cached
 
 PARENT_REVISION = "2026_12_04_finance_upi_card_rows"
 REVISION = "2026_12_04_finance_investment_account_4522"
@@ -110,7 +111,7 @@ def test_the_migration_is_the_single_head_after_the_upi_card_rows():
 
 def test_money_sent_to_hdfc_4522_becomes_invested_once(tmp_path):
     config, url = _config(tmp_path)
-    command.upgrade(config, PARENT_REVISION)
+    upgrade_cached(config, PARENT_REVISION)
     with create_engine(url).begin() as conn:
         conn.execute(text("PRAGMA foreign_keys=OFF"))
         # The production shape: savings ••9556 sends money to ••4522, only ever the other side.
@@ -159,7 +160,7 @@ def test_money_sent_to_hdfc_4522_becomes_invested_once(tmp_path):
 
 def test_an_account_with_rows_on_it_is_left_alone(tmp_path):
     config, url = _config(tmp_path)
-    command.upgrade(config, PARENT_REVISION)
+    upgrade_cached(config, PARENT_REVISION)
     with create_engine(url).begin() as conn:
         conn.execute(text("PRAGMA foreign_keys=OFF"))
         _account(conn, "sav-9556", "bank", "HDFC Bank", "9556")

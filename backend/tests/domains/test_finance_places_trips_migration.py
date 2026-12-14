@@ -6,6 +6,7 @@ from alembic.config import Config
 from sqlalchemy import create_engine, inspect
 
 from alembic import command
+from tests.migration_db import upgrade_cached
 
 PARENT_REVISION = "2026_11_16_finance_holdings"
 REVISION = "2026_11_16_finance_places_trips"
@@ -18,7 +19,7 @@ def test_places_trips_migration_up_and_down(tmp_path):
     config.set_main_option("sqlalchemy.url", url)
     engine = create_engine(url)
 
-    command.upgrade(config, PARENT_REVISION)
+    upgrade_cached(config, PARENT_REVISION)
     assert "home_city" not in {c["name"] for c in inspect(engine).get_columns("finance_settings")}
 
     command.upgrade(config, REVISION)

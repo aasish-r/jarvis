@@ -11,6 +11,7 @@ from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.engine import Engine
 
 from alembic import command
+from tests.migration_db import upgrade_cached
 
 PARENT_REVISION = "2026_10_20_gcal_busy_cache"
 DEFAULT_COACH_SOURCES = {
@@ -43,7 +44,7 @@ def test_migration_backfills_defaults_and_removes_the_column_on_downgrade(tmp_pa
     config, url = _config(tmp_path)
     engine = create_engine(url)
 
-    command.upgrade(config, PARENT_REVISION)
+    upgrade_cached(config, PARENT_REVISION)
     assert "coach_sources" not in _columns(engine, "user_settings")
 
     # A settings row that exists before M2 gets the conservative default.

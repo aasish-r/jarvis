@@ -13,6 +13,7 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, inspect, text
 
 from alembic import command
+from tests.migration_db import upgrade_cached
 
 PARENT_REVISION = "2026_10_27_memory_enabled"
 RECEIPTS_REVISION = "2026_10_28_journal_extraction_receipts"
@@ -56,7 +57,7 @@ def test_migration_creates_the_owned_receipt_table_and_downgrades_cleanly(tmp_pa
     config, url = _config(tmp_path)
     engine = create_engine(url)
 
-    command.upgrade(config, PARENT_REVISION)
+    upgrade_cached(config, PARENT_REVISION)
     assert TABLE not in _tables(engine)
 
     command.upgrade(config, "head")

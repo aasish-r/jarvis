@@ -7,6 +7,7 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, inspect
 
 from alembic import command
+from tests.migration_db import upgrade_cached
 
 PARENT_REVISION = "2026_11_16_finance_email_extraction"
 REVISION = "2026_11_16_finance_rule_undo"
@@ -33,7 +34,7 @@ def test_rule_undo_migration_up_and_down(tmp_path):
     config, url = _config(tmp_path)
     engine = create_engine(url)
 
-    command.upgrade(config, PARENT_REVISION)
+    upgrade_cached(config, PARENT_REVISION)
     assert "finance_rule_undos" not in inspect(engine).get_table_names()
 
     command.upgrade(config, REVISION)

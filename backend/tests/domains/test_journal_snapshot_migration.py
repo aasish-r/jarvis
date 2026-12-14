@@ -15,6 +15,7 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, inspect, text
 
 from alembic import command
+from tests.migration_db import upgrade_cached
 
 PARENT_REVISION = "2026_10_22_disposition_resolution_day"
 SNAPSHOT_REVISION = "2026_10_22_journal_extraction_snapshot"
@@ -51,7 +52,7 @@ def test_migration_adds_the_snapshot_column_and_unique_index_and_downgrades_clea
     config, url = _config(tmp_path)
     engine = create_engine(url)
 
-    command.upgrade(config, PARENT_REVISION)
+    upgrade_cached(config, PARENT_REVISION)
     assert NEW_COLUMN not in _columns(engine)
     assert NEW_INDEX not in _indexes(engine)
 

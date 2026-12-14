@@ -14,6 +14,7 @@ from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.exc import IntegrityError
 
 from alembic import command
+from tests.migration_db import upgrade_cached
 
 PARENT_REVISION = "2026_11_16_finance_richer_ledger"
 REVISION = "2026_11_16_finance_email_extraction"
@@ -40,7 +41,7 @@ def test_email_extraction_migration_is_on_the_single_linear_chain():
 def test_email_extraction_migration_up_and_down(tmp_path):
     config, url = _config(tmp_path)
     engine = create_engine(url)
-    command.upgrade(config, PARENT_REVISION)
+    upgrade_cached(config, PARENT_REVISION)
     with engine.begin() as conn:
         conn.execute(
             text(

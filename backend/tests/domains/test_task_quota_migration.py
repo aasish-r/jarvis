@@ -16,6 +16,7 @@ from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.exc import IntegrityError
 
 from alembic import command
+from tests.migration_db import upgrade_cached
 
 PARENT_REVISION = "2026_10_26_drop_journal_mining"
 QUOTA_REVISION = "2026_10_27_task_quota"
@@ -72,7 +73,7 @@ def test_migration_adds_the_quota_columns_and_downgrades_cleanly(tmp_path):
     config, url = _config(tmp_path)
     engine = create_engine(url)
 
-    command.upgrade(config, PARENT_REVISION)
+    upgrade_cached(config, PARENT_REVISION)
     assert NEW_SERIES_COLUMNS.isdisjoint(_columns(engine, "task_series"))
     assert NEW_TASK_COLUMNS.isdisjoint(_columns(engine))
 

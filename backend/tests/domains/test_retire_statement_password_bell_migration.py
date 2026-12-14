@@ -8,6 +8,7 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, text
 
 from alembic import command
+from tests.migration_db import upgrade_cached
 
 PARENT_REVISION = "2026_11_23_private_facts_and_statement_formats"
 REVISION = "2026_11_23_retire_statement_password_bell"
@@ -42,7 +43,7 @@ def test_the_migration_sits_on_the_private_facts_migration():
 def test_pending_retired_rows_are_dismissed_by_the_system_and_nothing_else_moves(tmp_path):
     config, url = _config(tmp_path)
     engine = create_engine(url)
-    command.upgrade(config, PARENT_REVISION)
+    upgrade_cached(config, PARENT_REVISION)
     with engine.begin() as conn:
         conn.execute(
             text(

@@ -11,6 +11,7 @@ from sqlalchemy.exc import IntegrityError
 
 from alembic import command
 from app.core.secrets import decrypt_secret, encrypt_secret
+from tests.migration_db import upgrade_cached
 
 PAN = "ABCDE1234F"  # a fixture PAN  # pragma: allowlist secret
 
@@ -120,7 +121,7 @@ def test_the_migration_is_the_single_head():
 def test_up_moves_every_secret_into_private_facts(tmp_path):
     config, url = _config(tmp_path)
     engine = create_engine(url)
-    command.upgrade(config, PARENT_REVISION)
+    upgrade_cached(config, PARENT_REVISION)
     _seed(engine)
     command.upgrade(config, REVISION)
 
@@ -186,7 +187,7 @@ def test_up_moves_every_secret_into_private_facts(tmp_path):
 def test_constraints_hold_one_active_fact_and_the_vocabulary(tmp_path):
     config, url = _config(tmp_path)
     engine = create_engine(url)
-    command.upgrade(config, PARENT_REVISION)
+    upgrade_cached(config, PARENT_REVISION)
     _seed(engine)
     command.upgrade(config, REVISION)
     insert = text(
@@ -219,7 +220,7 @@ def test_constraints_hold_one_active_fact_and_the_vocabulary(tmp_path):
 def test_down_removes_private_facts_and_restores_the_old_schema(tmp_path):
     config, url = _config(tmp_path)
     engine = create_engine(url)
-    command.upgrade(config, PARENT_REVISION)
+    upgrade_cached(config, PARENT_REVISION)
     _seed(engine)
     command.upgrade(config, REVISION)
     command.downgrade(config, PARENT_REVISION)

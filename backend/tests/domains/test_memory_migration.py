@@ -16,6 +16,7 @@ from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.exc import IntegrityError
 
 from alembic import command
+from tests.migration_db import upgrade_cached
 
 PARENT_REVISION = "2026_10_27_task_quota"
 MEMORY_REVISION = "2026_10_27_memories"
@@ -98,7 +99,7 @@ def test_memories_table_migrates_up_and_down(tmp_path):
     config, url = _config(tmp_path)
     engine = create_engine(url)
 
-    command.upgrade(config, PARENT_REVISION)
+    upgrade_cached(config, PARENT_REVISION)
     assert "memories" not in _tables(engine)
     assert "memory_enabled" not in _columns(engine, "user_settings")
     with engine.begin() as connection:
@@ -148,7 +149,7 @@ def test_memory_enabled_switch_backfills_true_and_downgrades(tmp_path):
     config, url = _config(tmp_path)
     engine = create_engine(url)
 
-    command.upgrade(config, PARENT_REVISION)
+    upgrade_cached(config, PARENT_REVISION)
     with engine.begin() as connection:
         _insert_user(connection)
 
@@ -176,7 +177,7 @@ def test_money_value_migration_up_and_down(tmp_path):
     config, url = _config(tmp_path)
     engine = create_engine(url)
 
-    command.upgrade(config, MEMORY_ENABLED_REVISION)
+    upgrade_cached(config, MEMORY_ENABLED_REVISION)
     with engine.begin() as connection:
         _insert_user(connection)
         _insert_memory(connection)
@@ -255,7 +256,7 @@ def test_scoped_memory_backfills_domain_and_kind_and_downgrades(tmp_path):
     config, url = _config(tmp_path)
     engine = create_engine(url)
 
-    command.upgrade(config, SCOPED_PARENT)
+    upgrade_cached(config, SCOPED_PARENT)
     with engine.begin() as connection:
         _insert_user(connection)
         _seed_scoped(connection)

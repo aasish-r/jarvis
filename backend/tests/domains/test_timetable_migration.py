@@ -12,6 +12,7 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, inspect
 
 from alembic import command
+from tests.migration_db import upgrade_cached
 
 PARENT_REVISION = "2026_10_20_coaching_commitments"
 TIMETABLE_REVISION = "2026_10_20_routine_windows"
@@ -51,7 +52,7 @@ def test_timetable_migration_creates_and_drops(tmp_path):
     engine = create_engine(url)
     inspector = inspect(engine)
 
-    command.upgrade(config, PARENT_REVISION)
+    upgrade_cached(config, PARENT_REVISION)
     assert TABLE not in set(inspector.get_table_names())
 
     command.upgrade(config, "head")

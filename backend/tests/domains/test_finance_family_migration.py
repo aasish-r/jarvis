@@ -9,6 +9,7 @@ from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.exc import IntegrityError
 
 from alembic import command
+from tests.migration_db import upgrade_cached
 
 PARENT_REVISION = "2026_11_16_finance_account_archived_at"
 REVISION = "2026_11_16_finance_family"
@@ -37,7 +38,7 @@ def test_family_migration_up_and_down(tmp_path):
     config, url = _config(tmp_path)
     engine = create_engine(url)
 
-    command.upgrade(config, PARENT_REVISION)
+    upgrade_cached(config, PARENT_REVISION)
     columns = {c["name"] for c in inspect(engine).get_columns("finance_transactions")}
     assert "flow" not in columns
 

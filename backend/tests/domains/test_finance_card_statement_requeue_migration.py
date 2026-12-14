@@ -15,6 +15,7 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, text
 
 from alembic import command
+from tests.migration_db import upgrade_cached
 
 PARENT_REVISION = "2026_12_04_finance_salary_settings"
 REVISION = "2026_12_04_requeue_pre543_card_statements"
@@ -63,7 +64,7 @@ def test_the_migration_is_the_single_head_on_the_salary_settings():
 
 def test_locked_statements_that_wait_on_nothing_are_requeued(tmp_path):
     config, url = _config(tmp_path)
-    command.upgrade(config, PARENT_REVISION)
+    upgrade_cached(config, PARENT_REVISION)
     with create_engine(url).begin() as conn:
         conn.execute(text("PRAGMA foreign_keys=OFF"))
         old_note = "Encrypted: add this card's password in Money settings."

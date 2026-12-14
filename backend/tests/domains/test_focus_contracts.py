@@ -20,6 +20,7 @@ from app.core.auth.service import create_token
 from app.domains.mental.models import FocusPause
 from app.domains.wellbeing.models import WellbeingDevice, WellbeingTrackedDomain
 from app.main import app
+from tests.migration_db import upgrade_cached
 
 BACKEND = Path(__file__).parents[2]
 REVISION = "2026_12_04_focus_coaching"
@@ -52,7 +53,7 @@ def test_migration_drops_habits_adds_pauses_and_pause_switch(tmp_path):
     config, url = _alembic(tmp_path)
     engine = create_engine(url)
 
-    command.upgrade(config, PARENT_REVISION)
+    upgrade_cached(config, PARENT_REVISION)
     with engine.begin() as connection:
         connection.execute(
             text(

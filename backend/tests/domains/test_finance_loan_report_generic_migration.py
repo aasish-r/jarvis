@@ -12,6 +12,7 @@ from sqlalchemy.exc import IntegrityError
 from alembic import command
 from app.domains.finance.capture.models import LOAN_KINDS, FinanceLoanReport
 from app.domains.finance.schemas import LoanFact, LoanResponse
+from tests.migration_db import upgrade_cached
 
 PARENT_REVISION = "2026_11_20_finance_loan_accounts"
 REVISION = "2026_11_20_finance_loan_reports_generic"
@@ -60,7 +61,7 @@ def test_generic_migration_up_and_down(tmp_path):
     config, url = _config(tmp_path)
     engine = create_engine(url)
 
-    command.upgrade(config, REVISION)
+    upgrade_cached(config, REVISION)
     columns = {c["name"]: c for c in inspect(engine).get_columns("finance_loan_reports")}
     assert set(columns) >= NEW_COLUMNS
     assert all(columns[name]["nullable"] for name in NEW_COLUMNS)

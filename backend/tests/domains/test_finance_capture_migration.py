@@ -11,6 +11,7 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, inspect
 
 from alembic import command
+from tests.migration_db import upgrade_cached
 
 LEDGER_REVISION = "2026_10_30_finance_ledger"
 CAPTURE_REVISION = "2026_10_31_finance_capture"
@@ -93,7 +94,7 @@ def test_phone_only_tombstone_drops_the_mail_connection_table(tmp_path):
     config, url = _config(tmp_path)
     engine = create_engine(url)
 
-    command.upgrade(config, LEDGER_REVISION)
+    upgrade_cached(config, LEDGER_REVISION)
     assert set(TABLES).isdisjoint(set(inspect(engine).get_table_names()))
 
     command.upgrade(config, CAPTURE_REVISION)
@@ -188,7 +189,7 @@ def test_gmail_capture_migration_adds_the_connection_and_evidence_columns(tmp_pa
     config, url = _config(tmp_path)
     engine = create_engine(url)
 
-    command.upgrade(config, PHONE_ONLY_REVISION)
+    upgrade_cached(config, PHONE_ONLY_REVISION)
     assert "finance_gmail_connections" not in set(inspect(engine).get_table_names())
     with engine.begin() as conn:
         conn.execute(
