@@ -582,15 +582,27 @@ test("H5: a meal deleted from the Day card goes; a skipped meal's Undo brings it
       }),
     );
     // A skipped dinner on the same day, for the Undo. The shared account may
-    // already hold a dinner that day: then only the delete is covered.
-    const skip = await page.request.post("/api/nutrition/skips", {
+    // already hold a dinner (or a dinner skip) that day, and creating a skip is
+    // idempotent: it would hand back someone else's row. Then only the delete
+    // is covered, and nothing that was already there is touched.
+    const existing = await page.request.get("/api/fitness/meals", {
       headers,
-      data: { date: past, meal_type: "dinner" },
+      params: { date: past },
     });
+    expect(existing.ok(), await existing.text()).toBeTruthy();
+    const { meals } = (await existing.json()) as {
+      meals: { meal_type: string }[];
+    };
     let skipped = false;
-    if (skip.ok()) {
-      ids.push(((await skip.json()) as { id: string }).id);
-      skipped = true;
+    if (!meals.some((meal) => meal.meal_type === "dinner")) {
+      const skip = await page.request.post("/api/nutrition/skips", {
+        headers,
+        data: { date: past, meal_type: "dinner" },
+      });
+      if (skip.ok()) {
+        ids.push(((await skip.json()) as { id: string }).id);
+        skipped = true;
+      }
     }
 
     await page.goto(`/health?day=${past}`);
