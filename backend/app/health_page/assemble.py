@@ -12,7 +12,6 @@ Runs every builder in the registry, then:
 - **Pin/Hide** (AC7): hidden cards move to ``hidden[]``; pinned cards are flagged.
 - **Order** (AC8, AC20): pinned, then goal-linked, then needs attention, then
   most recent activity.
-- **Today** (max 4): goal-linked figures first.
 - **Day one** (AC10): the owner has no health data at all, so the page shows
   only the day-one card (every other section is empty).
 """
@@ -32,14 +31,12 @@ from app.health_page.contract import (
     HiddenCard,
     PageScope,
     ResolvedCondition,
-    TodayFigure,
 )
 from app.health_page.goals import behind_rows, decorate_cards, health_goal_links
 from app.health_page.prompts import build_prompts
 from app.health_page.registry import CARD_BUILDERS
 
 MAX_ATTENTION = 3
-MAX_TODAY = 4
 BRIEF_HORIZON_DAYS = 7
 
 
@@ -49,13 +46,11 @@ async def assemble_page(
     pinned = set(placement.get("pinned", []))
     hidden_keys = set(placement.get("hidden", []))
     cards: list[HealthCard] = []
-    today: list[TodayFigure] = []
     built_attention: list[AttentionRow] = []
     resolved: list[ResolvedCondition] = []
     for builder in CARD_BUILDERS:
         built = await builder(db, scope)
         cards += built.cards
-        today += built.today
         built_attention += built.attention
         resolved += built.resolved
 
@@ -92,9 +87,6 @@ async def assemble_page(
             -(c.last_activity.toordinal() if c.last_activity else 0),
         )
     )
-    shown_keys = {card.key for card in shown}
-    today = [fig for fig in today if fig.card_key is None or fig.card_key in shown_keys]
-    today.sort(key=lambda fig: fig.card_key not in goal_keys)
 
     prompts = await build_prompts(db, scope, shown) if scope.is_owner else []
     return HealthPageResponse(
@@ -102,7 +94,6 @@ async def assemble_page(
         is_owner=scope.is_owner,
         generated_at=datetime.now(UTC),
         needs_attention=attention[:MAX_ATTENTION],
-        today=today[:MAX_TODAY],
         cards=shown,
         hidden=hidden,
         resolved=resolved,

@@ -239,7 +239,6 @@ async def test_cycle_card_comes_from_imported_data_not_the_sex_field(client, db)
     assert cycle["sentence"] == (
         "Next period likely Dec 4–Dec 20, from your last 6 cycles (14–30 days)."
     )
-    assert {"text": "Cycle day 13", "card_key": "cycle"} in body["today"]
 
 
 async def test_cycle_estimate_from_regular_cycles(client, db):

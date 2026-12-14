@@ -36,7 +36,6 @@ from app.health_page.contract import (
     HealthCard,
     PageScope,
     ResolvedCondition,
-    TodayFigure,
 )
 
 WEEKS = 13
@@ -348,5 +347,3 @@ async def _add_cycle(db: AsyncSession, scope: PageScope, built: BuiltCards) -> N
             last_activity=last,
         )
     )
-    if value is not None:
-        built.today.append(TodayFigure(text=f"Cycle day {day_of_cycle}", card_key=CYCLE_KEY))
