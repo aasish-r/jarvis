@@ -1,7 +1,6 @@
 import { defineConfig, devices } from "@playwright/test";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
-import { ACCOUNT_TIMEZONE } from "../support";
 
 const localEnv = resolve(import.meta.dirname, "../.env.e2e.local");
 if (existsSync(localEnv)) process.loadEnvFile(localEnv);
@@ -16,7 +15,11 @@ if (!ALLOWED_HOSTS.includes(host) && !host.endsWith(".localhost")) {
   );
 }
 
-// Run on the account's day, like the journeys (see ACCOUNT_TIMEZONE).
+// Run on the account's day, like the journeys. Keep in step with
+// ACCOUNT_TIMEZONE in ../support.ts: importing it here would load support.ts as
+// an ES module while the config loads, and the specs (outside frontend/, so
+// CommonJS) then fail to load helpers.ts, which imports support.ts.
+const ACCOUNT_TIMEZONE = process.env.E2E_TIMEZONE || "Asia/Kolkata";
 process.env.TZ = ACCOUNT_TIMEZONE;
 
 const mission = process.env.EXPLORE_MISSION ?? ".scratch/explore";
