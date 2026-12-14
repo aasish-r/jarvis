@@ -64,14 +64,14 @@ export function BulkApproveBar({
         onClick={onApproveAll}
         disabled={isApproving}
         aria-busy={isApproving || undefined}
-        className="bg-accent-umber text-text-oncard-dark text-xs font-medium px-3 py-1 rounded hover:opacity-90 transition-opacity disabled:cursor-not-allowed disabled:opacity-50"
+        className="bg-accent-umber text-text-oncard-dark text-xs font-medium px-4 min-h-11 rounded hover:opacity-90 transition-opacity disabled:cursor-not-allowed disabled:opacity-50"
       >
         Approve All
       </button>
       <button
         type="button"
         onClick={onRejectAll}
-        className="text-text-muted text-xs hover:text-accent-red ml-2 transition-colors"
+        className="min-h-11 px-3 text-text-muted text-xs hover:text-accent-red ml-2 transition-colors"
       >
         Reject All
       </button>

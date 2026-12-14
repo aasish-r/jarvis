@@ -54,7 +54,7 @@ function RatingRow({
             type="button"
             aria-label={`${label} ${rating}`}
             onClick={() => onChange(rating)}
-            className={`h-7 w-7 rounded text-xs transition-colors ${
+            className={`h-11 w-11 rounded text-xs transition-colors ${
               value === rating
                 ? "bg-accent-umber text-text-oncard-dark"
                 : "bg-bg-chip text-text-muted hover:text-text-primary"
@@ -176,7 +176,7 @@ export function SessionFeedbackForm({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-md border border-border-default px-3 py-1.5 text-sm text-text-muted hover:text-text-primary"
+            className="min-h-11 rounded-md border border-border-default px-4 py-1.5 text-sm text-text-muted hover:text-text-primary"
           >
             {isFocusCheckin ? "Skip" : "Cancel"}
           </button>
@@ -185,7 +185,7 @@ export function SessionFeedbackForm({
           type="button"
           disabled={!canSubmit}
           onClick={handleSubmit}
-          className="rounded-md bg-bg-button-primary px-3 py-1.5 text-sm text-text-oncard-dark disabled:opacity-40"
+          className="min-h-11 rounded-md bg-bg-button-primary px-4 py-1.5 text-sm text-text-oncard-dark disabled:opacity-40"
         >
           Save
         </button>

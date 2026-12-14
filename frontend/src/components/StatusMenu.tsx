@@ -22,7 +22,7 @@ export function StatusMenu({ items }: Props) {
         ref={anchorRef}
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="rounded border border-border-default px-3 py-1.5 text-xs text-text-muted"
+        className="min-h-11 rounded border border-border-default px-4 py-1.5 text-xs text-text-muted"
         aria-haspopup="menu"
         aria-expanded={open}
       >

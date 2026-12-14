@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Button, Field, Heading, Input, Select, Text, Textarea } from "../ui";
 import type { NoteFormValues } from "../hooks/useNotesPage";
 import type { Note, NoteList, NoteTag } from "../types/notes";
@@ -44,6 +44,14 @@ export function NoteEditor({
   /** A message the host wants shown, e.g. "You have unsaved changes". */
   notice?: string | null;
 }) {
+  const uid = useId();
+  const ids = {
+    title: `${uid}-title`,
+    body: `${uid}-body`,
+    url: `${uid}-url`,
+    list: `${uid}-list`,
+    tags: `${uid}-tags`,
+  };
   const [title, setTitle] = useState(note?.title ?? "");
   const [body, setBody] = useState(note?.body ?? "");
   const [url, setUrl] = useState(note?.url ?? "");
@@ -143,25 +151,32 @@ export function NoteEditor({
           {notice}
         </Text>
       ) : null}
-      <Field label="Title">
+      <Field label="Title" htmlFor={ids.title}>
         <Input
+          id={ids.title}
           value={title}
           onChange={(event) => setTitle(event.target.value)}
           autoFocus
         />
       </Field>
-      <Field label="Body">
+      <Field label="Body" htmlFor={ids.body}>
         <Textarea
+          id={ids.body}
           rows={3}
           value={body}
           onChange={(event) => setBody(event.target.value)}
         />
       </Field>
-      <Field label="Link (optional)">
-        <Input value={url} onChange={(event) => setUrl(event.target.value)} />
+      <Field label="Link (optional)" htmlFor={ids.url}>
+        <Input
+          id={ids.url}
+          value={url}
+          onChange={(event) => setUrl(event.target.value)}
+        />
       </Field>
-      <Field label="List">
+      <Field label="List" htmlFor={ids.list}>
         <Select
+          id={ids.list}
           value={listId}
           onChange={(event) => setListId(event.target.value)}
         >
@@ -181,8 +196,9 @@ export function NoteEditor({
       >
         <span aria-hidden="true">{favourite ? "★" : "☆"}</span> Favourite
       </Button>
-      <Field label="Tags">
+      <Field label="Tags" htmlFor={ids.tags}>
         <Input
+          id={ids.tags}
           value={tagDraft}
           placeholder="Add a tag, comma or Enter"
           onChange={(event) => {

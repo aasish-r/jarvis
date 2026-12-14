@@ -109,7 +109,7 @@ export function SlotFormFields({
               key={area}
               type="button"
               onClick={() => form.selectLifeArea(area)}
-              className={`rounded border px-2 py-1 text-xs transition-colors ${
+              className={`min-h-11 rounded border px-2 py-1 text-xs transition-colors ${
                 form.resolvedLifeArea === area
                   ? "border-accent-umber bg-accent-umber text-text-oncard-dark"
                   : "border-border-default bg-bg-page text-text-primary hover:border-accent-gold-pale"
@@ -148,7 +148,7 @@ export function SlotFormFields({
                 key={type.value}
                 type="button"
                 onClick={() => form.setBlockType(type.value)}
-                className={`rounded border px-2 py-1 text-xs transition-colors ${
+                className={`min-h-11 rounded border px-2 py-1 text-xs transition-colors ${
                   form.blockType === type.value
                     ? "border-accent-umber bg-accent-umber text-text-oncard-dark"
                     : "border-border-default bg-bg-page text-text-primary hover:border-accent-gold-pale"
@@ -175,7 +175,7 @@ export function SlotFormFields({
             type="button"
             aria-label="Repeat"
             onClick={openRepeat}
-            className="flex w-full items-center justify-between rounded-md border border-border-default bg-bg-page px-3 py-2 text-left text-xs text-text-primary transition-colors hover:border-accent-gold-pale"
+            className="flex min-h-11 w-full items-center justify-between rounded-md border border-border-default bg-bg-page px-3 py-2 text-left text-xs text-text-primary transition-colors hover:border-accent-gold-pale"
           >
             <span className="text-xs text-text-dim">Repeat</span>
             <span>

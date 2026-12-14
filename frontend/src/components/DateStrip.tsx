@@ -98,7 +98,7 @@ function DateStripWeek({
     const isClickable = allNavigable || isToday || hasEntry;
 
     const base =
-      "w-7 h-7 md:w-8 md:h-8 shrink-0 rounded-full flex items-center justify-center text-body-sm transition-colors duration-120";
+      "w-11 h-11 shrink-0 rounded-full flex items-center justify-center text-body-sm transition-colors duration-120";
 
     if (isSelected && isToday) {
       return `${base} bg-bg-button-primary text-text-oncard-dark font-semibold cursor-pointer`;
@@ -136,17 +136,17 @@ function DateStripWeek({
   }
 
   return (
-    <div className="flex items-center gap-3 mb-4">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mb-4">
       <button
         onClick={() => setWeekCenter(shiftWeek(weekCenter, -1))}
-        className="hidden md:block text-text-dim hover:text-text-primary text-base"
+        className="hidden md:inline-flex min-h-11 min-w-11 items-center justify-center text-text-dim hover:text-text-primary text-base"
         aria-label="Previous week"
       >
         &larr;
       </button>
 
       <div
-        className="flex gap-1 md:gap-1 overflow-x-auto md:overflow-visible scrollbar-none"
+        className="flex gap-1 overflow-x-auto md:overflow-visible scrollbar-none"
         role="group"
         aria-label="Date navigator"
       >
@@ -169,7 +169,7 @@ function DateStripWeek({
 
       <button
         onClick={() => setWeekCenter(shiftWeek(weekCenter, 1))}
-        className="hidden md:block text-text-dim hover:text-text-primary text-base"
+        className="hidden md:inline-flex min-h-11 min-w-11 items-center justify-center text-text-dim hover:text-text-primary text-base"
         aria-label="Next week"
       >
         &rarr;
@@ -178,7 +178,7 @@ function DateStripWeek({
       {selectedDate !== today && (
         <button
           onClick={() => onSelect(today)}
-          className="ml-auto text-body-sm text-accent-umber font-medium hover:underline"
+          className="ml-auto inline-flex min-h-11 items-center text-body-sm text-accent-umber font-medium hover:underline"
         >
           &larr; Back to today
         </button>

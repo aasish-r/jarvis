@@ -67,7 +67,7 @@ export function PlannerHeader({
                   aria-pressed={selected}
                   onClick={() => onLifeAreaChange(option.value)}
                   className={cn(
-                    "rounded-pill px-3 py-1 text-body-sm transition-colors",
+                    "min-h-11 rounded-pill px-4 py-1 text-body-sm transition-colors",
                     selected
                       ? "bg-bg-button-primary text-text-oncard-dark"
                       : "text-text-muted hover:text-text-primary",
@@ -85,7 +85,7 @@ export function PlannerHeader({
             type="button"
             onClick={onStartFocus}
             disabled={isStartingFocus}
-            className="rounded-md bg-bg-button-primary px-3 py-1.5 text-body-sm font-medium text-text-oncard-dark transition-colors hover:bg-accent-umber disabled:cursor-wait disabled:opacity-60"
+            className="min-h-11 rounded-md bg-bg-button-primary px-4 py-1.5 text-body-sm font-medium text-text-oncard-dark transition-colors hover:bg-accent-umber disabled:cursor-wait disabled:opacity-60"
           >
             {isStartingFocus ? "Starting focus..." : "Start focus"}
           </button>

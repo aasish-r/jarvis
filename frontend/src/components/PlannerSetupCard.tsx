@@ -156,7 +156,7 @@ export function PlannerSetupCard({
                     <button
                       type="button"
                       onClick={step.ctaAction}
-                      className="mt-2 px-4 py-2 bg-bg-button-primary text-text-oncard-dark text-xs font-medium rounded-md hover:bg-bg-button-primary-hover"
+                      className="mt-2 min-h-11 px-4 py-2 bg-bg-button-primary text-text-oncard-dark text-xs font-medium rounded-md hover:bg-bg-button-primary-hover"
                     >
                       {step.ctaLabel}
                     </button>
@@ -172,7 +172,7 @@ export function PlannerSetupCard({
           <button
             type="button"
             onClick={handleDismiss}
-            className="text-body-sm text-text-muted hover:text-text-primary transition-colors"
+            className="min-h-11 px-3 text-body-sm text-text-muted hover:text-text-primary transition-colors"
           >
             I'll set this up later &mdash; show me the planner
           </button>

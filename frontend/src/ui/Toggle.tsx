@@ -32,23 +32,29 @@ export function Toggle({
       disabled={disabled}
       onClick={() => onChange(!checked)}
       className={cn(
-        "relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-pill border transition-colors",
-        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-umber",
+        "group inline-flex h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center",
         "disabled:cursor-not-allowed disabled:opacity-50",
-        checked
-          ? "border-text-primary bg-bg-button-primary"
-          : "border-border-strong bg-bg-chip",
       )}
     >
       <span
         aria-hidden="true"
         className={cn(
-          "inline-block h-4 w-4 rounded-pill transition-transform",
+          "relative inline-flex h-6 w-11 items-center rounded-pill border transition-colors",
+          "group-focus-visible:ring-2 group-focus-visible:ring-accent-umber",
           checked
-            ? "translate-x-6 bg-text-oncard-dark"
-            : "translate-x-1 bg-text-muted",
+            ? "border-text-primary bg-bg-button-primary"
+            : "border-border-strong bg-bg-chip",
         )}
-      />
+      >
+        <span
+          className={cn(
+            "inline-block h-4 w-4 rounded-pill transition-transform",
+            checked
+              ? "translate-x-6 bg-text-oncard-dark"
+              : "translate-x-1 bg-text-muted",
+          )}
+        />
+      </span>
     </button>
   );
 }
