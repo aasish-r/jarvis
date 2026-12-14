@@ -203,7 +203,8 @@ jarvis/
 3. Workflow authenticates to GCP via the branch WIF provider (no stored JSON key).
 4. `ci.yml`'s `image` job already built and pushed `sha-<full-sha>` while the tests
    ran; the deploy reuses it (building it only if missing) and moves the `staging`
-   tag. When a commit's checks fail or its run is cancelled, CI deletes its image
+   tag by pushing it over the registry API (`docker buildx imagetools create`),
+   which the project-level writer role allows. When a commit's checks fail or its run is cancelled, CI deletes its image
    (`discard-image`; needs `roles/artifactregistry.repoAdmin` on the `jarvis`
    repository, granted in `deploy/terraform/artifact_registry.tf`).
 5. It pins `sha-<full-sha>` in `/etc/jarvis-staging/image.env`, pre-pulls and restarts

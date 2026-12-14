@@ -147,12 +147,16 @@ jobs:
           cache-to: type=registry,ref=${{ env.IMAGE_BASE }}:buildcache,mode=max
 
       # The environment's mutable tag (staging) follows the newest image, as it
-      # did when this workflow built every image itself.
+      # did when this workflow built every image itself. The tag is pushed over
+      # the registry API, as a build's push did: that needs only the writer
+      # role. `gcloud artifacts docker tags add` deletes an existing tag first,
+      # which needs artifactregistry.tags.delete (repoAdmin).
       - name: Move the environment tag
         if: inputs.mode == 'ensure' && steps.image.outputs.build != 'true'
         run: |
-          gcloud artifacts docker tags add "${{ steps.image.outputs.pinned }}" \
-            "${IMAGE_BASE}:${{ inputs.env_tag }}" --quiet
+          docker buildx imagetools create \
+            --tag "${IMAGE_BASE}:${{ inputs.env_tag }}" \
+            "${{ steps.image.outputs.pinned }}"
 
       # Pin, pre-pull and restart run in ONE SSH call (~9-13s of IAP tunnel
       # setup each). remote-deploy.sh streams over that call instead of scp:
