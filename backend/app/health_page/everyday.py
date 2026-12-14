@@ -30,7 +30,6 @@ from app.health_page.contract import (
 FOOD_DAYS = 14
 SLEEP_NIGHTS = 14
 ACTIVITY_WEEKS = 12
-ACTIVITY_DAYS = ACTIVITY_WEEKS * 7
 #: No profile target exists for these yet; reference values the card compares against.
 SLEEP_TARGET_MINUTES = 450  # 7h30m
 FIBER_TARGET_G = 25.0
@@ -280,6 +279,9 @@ async def _activity(db: AsyncSession, uid: str, today: date):
 
     points: list[ChartPoint] = []
     active_days = 0
+    # The heatmap starts on a Monday, so it covers 78–84 days; count over the days
+    # it really covers so the headline never claims days that were never read.
+    covered_days = 0
     last_activity: date | None = None
     for col, week in enumerate(heat):
         for row, day in enumerate(week["days"]):
@@ -289,9 +291,9 @@ async def _activity(db: AsyncSession, uid: str, today: date):
             minutes = day["duration_minutes"] or 0
             if not minutes and steps.get(d):
                 minutes = round(steps[d] / STEPS_PER_MINUTE)
+            covered_days += 1
             if minutes:
-                if d > today - timedelta(days=ACTIVITY_DAYS):
-                    active_days += 1
+                active_days += 1
                 last_activity = d
             points.append(
                 ChartPoint(
@@ -310,8 +312,8 @@ async def _activity(db: AsyncSession, uid: str, today: date):
     ]
     if workout_dates:
         last_activity = max(last_activity or workout_dates[0], max(workout_dates))
-    sentence = f"Active on {active_days} of the last {ACTIVITY_DAYS} days."
-    value = f"{active_days} of {ACTIVITY_DAYS} days"
+    sentence = f"Active on {active_days} of the last {covered_days} days."
+    value = f"{active_days} of {covered_days} days"
     card = HealthCard(
         key="activity",
         kind="activity",

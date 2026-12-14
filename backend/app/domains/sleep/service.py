@@ -1,5 +1,5 @@
 from collections.abc import Sequence
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
 from sqlalchemy import delete, select
@@ -152,7 +152,11 @@ async def _prune_sleep_evidence(db: AsyncSession, user_id: str) -> None:
 
 
 async def read_sleep_inference(
-    db: AsyncSession, user_id: str, *, days: int = inference.DEFAULT_DAYS
+    db: AsyncSession,
+    user_id: str,
+    *,
+    days: int = inference.DEFAULT_DAYS,
+    until: date | None = None,
 ) -> inference.SleepInference:
     """The coach-facing sleep picture: inferred windows for the last ``days`` nights.
 
@@ -163,6 +167,10 @@ async def read_sleep_inference(
     """
     now = datetime.now(UTC)
     tz = await user_tz(db, user_id)
+    if until is not None:
+        # The ``days`` nights ending on ``until`` (night ``until`` included), so a
+        # past week costs the same as this one (#581's Day card).
+        now = min(now, datetime.combine(until + timedelta(days=1), time(0), tzinfo=tz))
     nights = inference.completed_nights(now, tz, days)
     if not nights:
         return inference.SleepInference(

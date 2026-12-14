@@ -10,9 +10,13 @@ import { useHealthApi } from "./useHealthApi";
  */
 export function useHealthDay(day: string | undefined) {
   const { profileUserId } = useHealthApi();
+  const profileKey = profileUserId ?? "self";
   return useQuery({
-    queryKey: queryKeys.health.day(profileUserId ?? "self", day ?? "today"),
+    queryKey: queryKeys.health.day(profileKey, day ?? "today"),
     queryFn: () => getHealthDay(day, profileUserId),
-    placeholderData: (previous) => previous,
+    // Keep the previous day on screen while the next loads, but never carry one
+    // person's day over to another profile.
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[2] === profileKey ? previous : undefined,
   });
 }

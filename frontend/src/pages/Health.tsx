@@ -42,9 +42,12 @@ export function Health() {
   const dayParam = searchParams.get("day");
   const pickedParam =
     dayParam && isValidIsoDate(dayParam) ? dayParam : undefined;
-  const { data: day } = useHealthDay(pickedParam);
-  // Missing means today; the server says which day that is.
-  const picked = day?.date ?? pickedParam;
+  const { data: day, isPlaceholderData } = useHealthDay(pickedParam);
+  // Missing means today; the server says which day that is. While the next day
+  // loads, the address already names it, so the strip and charts follow at once.
+  const picked =
+    (isPlaceholderData ? (pickedParam ?? day?.today) : day?.date) ??
+    pickedParam;
   const pickDay = useCallback(
     (date: string) => {
       setSearchParams(
@@ -116,7 +119,7 @@ export function Health() {
             <>
               <WeekStrip
                 week={day.week}
-                picked={day.date}
+                picked={picked ?? day.date}
                 today={day.today}
                 onPick={pickDay}
               />

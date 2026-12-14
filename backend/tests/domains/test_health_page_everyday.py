@@ -169,8 +169,10 @@ async def test_activity_card_from_steps_and_workouts(client, db):
     assert card["title"] == "Steps & workouts"
     assert card["chart"]["form"] == "heatmap"
     assert card["chart"]["range_label"] == "12 weeks"
-    # Active days of the last 84: the Monday workout and the 8,000-step day.
-    assert card["value"] == "2 of 84 days"
+    # Active days over the days the 12-week heatmap covers (it starts on a Monday, so
+    # 78 + weekday days): the Monday workout and the 8,000-step day.
+    covered = 78 + today.weekday()
+    assert card["value"] == f"2 of {covered} days"
     assert {"text": "1 workout this week", "link": None} in card["footer"]
     assert card["empty_line"] is None
     cells = card["chart"]["points"]
@@ -182,7 +184,7 @@ async def test_activity_card_from_steps_and_workouts(client, db):
     page = await _page(client, headers)
     # Steps today add a day, unless today is the Monday that already had the workout.
     expected = 2 if monday == today else 3
-    assert _by_key(page)["activity"]["value"] == f"{expected} of 84 days"
+    assert _by_key(page)["activity"]["value"] == f"{expected} of {covered} days"
 
 
 async def test_shared_viewer_sees_no_everyday_cards(client, db):

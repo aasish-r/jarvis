@@ -116,8 +116,8 @@ export function DayCard({ day }: { day: HealthDay }) {
       {day.weight_kg !== null ? (
         <Text variant="body">{day.weight_kg} kg</Text>
       ) : null}
-      {day.episodes.map((episode) => (
-        <Text key={episode.issue_id} variant="body">
+      {day.episodes.map((episode, index) => (
+        <Text key={`${episode.issue_id}-${index}`} variant="body">
           {episode.title}
           {episode.severity !== null ? ` · severity ${episode.severity}` : ""}
         </Text>

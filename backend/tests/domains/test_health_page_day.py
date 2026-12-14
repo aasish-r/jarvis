@@ -248,3 +248,57 @@ async def test_future_day_is_rejected(client):
         "/api/health/page/day", headers=headers, params={"day": "2999-01-01"}
     )
     assert response.status_code == 422
+
+
+async def test_an_open_period_runs_until_today(client, db):
+    headers, uid = await _register(client, "day-open-period@example.com")
+    today = await user_today(db, uid)
+    db.add(
+        MenstrualCycle(user_id=uid, source_record_id="open-1", start_date=today - timedelta(days=2))
+    )
+    await db.commit()
+
+    yesterday = await _day(client, headers, today - timedelta(days=1))
+    now = await _day(client, headers, today)
+
+    assert yesterday["cycle_line"] == "Period · day 2"
+    assert now["cycle_line"] == "Period · day 3"
+    assert _logged(now)[today.isoformat()] is True
+
+
+async def test_a_never_closed_old_period_does_not_fill_later_days(client, db):
+    headers, uid = await _register(client, "day-stale-period@example.com")
+    today = await user_today(db, uid)
+    db.add(
+        MenstrualCycle(
+            user_id=uid, source_record_id="stale-1", start_date=today - timedelta(days=60)
+        )
+    )
+    await db.commit()
+
+    body = await _day(client, headers, today)
+
+    assert body["cycle_line"] is None
+
+
+async def test_sleep_in_a_past_week_is_read_from_that_week(client, db):
+    headers, uid = await _register(client, "day-old-sleep@example.com")
+    today = await user_today(db, uid)
+    night = today - timedelta(days=40)
+    db.add(
+        SleepLog(
+            user_id=uid,
+            date=night,
+            bed_time=time(23, 0),
+            wake_time=time(6, 30),
+            status="confirmed",
+        )
+    )
+    await db.commit()
+
+    body = await _day(client, headers, night)
+    far = await _day(client, headers, today - timedelta(days=4000))
+
+    assert body["sleep_minutes"] == 450
+    assert _logged(body)[night.isoformat()] is True
+    assert far["sleep_minutes"] is None

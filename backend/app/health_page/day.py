@@ -10,7 +10,6 @@ from datetime import date, timedelta
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.time import today as record_today
 from app.domains.fitness.models import PhysicalFitnessLog
 from app.domains.fitness.weight_models import WeightLog
 from app.domains.health.models import HealthIssue, HealthOccurrence, MenstrualCycle
@@ -36,6 +35,8 @@ def week_of(day: date, today: date) -> list[date]:
 
 
 SLEEP_CARD_NIGHTS = 14
+#: An imported period with no end yet counts as ongoing for at most this many days.
+OPEN_PERIOD_MAX_DAYS = 10
 
 
 async def _episodes_by_day(
@@ -92,21 +93,26 @@ async def _episodes_by_day(
     return found
 
 
-async def _cycle_days(db: AsyncSession, owner_id: str, week: list[date]) -> dict[date, str]:
+async def _cycle_days(
+    db: AsyncSession, owner_id: str, week: list[date], today: date
+) -> dict[date, str]:
     """ "Period · day N" for each strip day inside an imported period."""
     rows = (
         await db.execute(
             select(MenstrualCycle.start_date, MenstrualCycle.end_date).where(
                 MenstrualCycle.user_id == owner_id,
                 MenstrualCycle.start_date <= week[-1],
-                func.coalesce(MenstrualCycle.end_date, MenstrualCycle.start_date) >= week[0],
+                (MenstrualCycle.end_date.is_(None)) | (MenstrualCycle.end_date >= week[0]),
             )
         )
     ).all()
     lines: dict[date, str] = {}
     for start, end in sorted(rows):
+        # An open period (no end yet) runs until today, as Health Connect reads it,
+        # capped so a never-closed old import doesn't fill every later day.
+        last_day = end or min(today, start + timedelta(days=OPEN_PERIOD_MAX_DAYS - 1))
         for day in week:
-            if start <= day <= (end or start):
+            if start <= day <= last_day:
                 lines[day] = f"Period · day {(day - start).days + 1}"
     return lines
 
@@ -115,7 +121,7 @@ async def build_day(db: AsyncSession, scope: PageScope, day: date) -> HealthDayR
     week = week_of(day, scope.today)
     owner = scope.owner_id
     episodes = await _episodes_by_day(db, owner, week)
-    cycle = await _cycle_days(db, owner, week) if scope.period_visible else {}
+    cycle = await _cycle_days(db, owner, week, scope.today) if scope.period_visible else {}
     logged = {d: bool(episodes[d]) or d in cycle for d in week}
     response = HealthDayResponse(
         owner_id=owner,
@@ -167,10 +173,9 @@ async def _fill_everyday(
             response.protein_g = round(protein or 0, 1)
 
     # Sleep: the night that ended that morning, resolved (manual wins over inferred).
-    now_day = await record_today(db, uid)
-    inference = await read_sleep_inference(
-        db, uid, days=max((now_day - first).days + 1, SLEEP_CARD_NIGHTS)
-    )
+    # Bounded to the strip: the Sleep card's 14 nights ending on the strip's last
+    # day, so paging far back costs the same as this week.
+    inference = await read_sleep_inference(db, uid, days=SLEEP_CARD_NIGHTS, until=last)
     resolved = {n.local_date: n.resolved for n in inference.nights if n.resolved is not None}
     for night_day, window in resolved.items():
         if first <= night_day <= last:
