@@ -31,6 +31,11 @@ export interface HealthCardProps {
   onDelete?: () => void;
   /** A footer item with a link was chosen (visit brief, goal). */
   onFooterLink?: (link: HealthFooterLink) => void;
+  /**
+   * The day picked in the week strip (ISO, #581). Charts mark it; until #581 T5
+   * lands it is accepted and not yet used.
+   */
+  day?: string;
 }
 
 type DayPanel = "day_meals" | "day_workouts";

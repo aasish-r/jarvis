@@ -216,8 +216,12 @@ One flare-up or occurrence of a Condition on a day or span, with severity, what 
 _Avoid_: Entry, log, incident, symptom record.
 
 **Health card**:
-One card on the Health page: a title and latest value, one sentence, one chart with its range named, and a footer. Weight, Food, Sleep, Steps & workouts, Cycle and each open Condition are Health cards. It is a **view**, never a table: a card appears the first time its kind of data exists and is computed on every read. The only stored state is the viewer's Pin to top / Hide arrangement (`UserSettings.health_page`). A goal with a `measure` decorates the card it tracks with a target line, progress and its Habits (#555, ADR-0061).
+One trend card on the Health page, under **Trends**: a title and a trend headline (Weight the latest weigh-in, Food the average kcal over its logged days, Sleep the average night, Steps & workouts the active days of the last 84, a Condition its episodes this week), one sentence, one chart with its range named (the day picked in the **Health day** strip is marked in it), and a footer. A card carries no single day's figure; that is the Health day's. Weight, Food, Sleep, Steps & workouts, Cycle and each open Condition are Health cards. It is a **view**, never a table: a card appears the first time its kind of data exists and is computed on every read. The only stored state is the viewer's Pin to top / Hide arrangement (`UserSettings.health_page`). A goal with a `measure` decorates the card it tracks with a target line, progress and its Habits (#555, ADR-0061).
 _Avoid_: Widget (that is the Home Panel Set), tile, tracker, module, dashboard section.
+
+**Health day**:
+The top of the Health page (#581): a week strip of 7 day pills ending today (a dot marks each day with anything logged; ‹ › moves the picked day by a week; Today comes back) and one Day card listing everything logged on the picked day, inline: meals with the kcal and protein totals, sleep, steps and workouts, weight, condition episodes and the cycle day. The strip is the only place a day is picked; the picked day is in the address (`/health?day=…`). Read: `GET /api/health/page/day`.
+_Avoid_: Day line (that is the coaching line), Today line, daily summary, day view.
 
 **Goal measure**:
 What a health goal's progress is read from: `weight`, `sleep`, `steps`, `workouts` or `kcal` (`Goal.measure`). With a measure, the goal's current value is derived from logged data and never typed in; without one, progress stays manual (#555, ADR-0061).

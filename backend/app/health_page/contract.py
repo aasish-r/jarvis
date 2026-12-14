@@ -138,6 +138,55 @@ class HealthPageResponse(BaseModel):
     prompts: list[HealthPrompt] = Field(default_factory=list)
 
 
+EverydayKind = Literal["weight", "food", "sleep", "activity"]
+
+
+class DayPill(BaseModel):
+    """One day of the week strip: ``logged`` when anything the viewer may see was logged."""
+
+    date: date
+    logged: bool = False
+
+
+class DayEpisode(BaseModel):
+    """An episode of a condition that overlaps the day (start ≤ day ≤ end)."""
+
+    issue_id: str
+    title: str
+    severity: int | None = None
+    #: The card it belongs to: ``condition:<surviving issue id>`` after a merge.
+    card_key: str
+
+
+class HealthDayResponse(BaseModel):
+    """``GET /api/health/page/day`` (#581): everything logged on one day, plus its week.
+
+    The Day card under the week strip. Meals and workouts are listed from their own
+    per-day reads (so their delete and Undo stay as they are); this carries the rest.
+    """
+
+    owner_id: str
+    #: The day shown.
+    date: date
+    #: The record's local today, so the client never guesses it.
+    today: date
+    #: 7 pills: the days ending on ``today - 7k`` with k = (today - date) // 7, so the
+    #: strip always contains ``date`` and the current week always ends today.
+    week: list[DayPill] = Field(default_factory=list)
+    #: The owner's everyday kinds that have a card; the Day card names each one with
+    #: nothing that day ("No weigh-in"). Empty for a shared viewer.
+    kinds: list[EverydayKind] = Field(default_factory=list)
+    kcal: float | None = None
+    protein_g: float | None = None
+    #: The night that ended that morning.
+    sleep_minutes: int | None = None
+    steps: int | None = None
+    weight_kg: float | None = None
+    episodes: list[DayEpisode] = Field(default_factory=list)
+    #: e.g. "Period · day 2"; only where the viewer has period access.
+    cycle_line: str | None = None
+
+
 class CardPlacement(BaseModel):
     """Body of ``PUT /api/health/page/cards/{key}``; omitted fields keep their value."""
 

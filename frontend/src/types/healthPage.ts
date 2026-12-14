@@ -124,6 +124,51 @@ export interface HealthPage {
   prompts: HealthPrompt[];
 }
 
+export type HealthEverydayKind = "weight" | "food" | "sleep" | "activity";
+
+/** One day of the week strip (#581). */
+export interface HealthDayPill {
+  /** ISO date. */
+  date: string;
+  /** Anything the viewer may see was logged that day. */
+  logged: boolean;
+}
+
+/** An episode of a condition overlapping the day. */
+export interface HealthDayEpisode {
+  issue_id: string;
+  title: string;
+  severity: number | null;
+  /** `condition:<surviving issue id>`. */
+  card_key: string;
+}
+
+/**
+ * `GET /api/health/page/day` (#581): the Day card under the week strip. Meals and
+ * workouts come from their own per-day reads; this carries the rest.
+ * Mirror of `HealthDayResponse` in `backend/app/health_page/contract.py`.
+ */
+export interface HealthDay {
+  owner_id: string;
+  /** ISO date shown. */
+  date: string;
+  /** The record's local today (ISO). */
+  today: string;
+  /** 7 pills, oldest first; the current week ends today. */
+  week: HealthDayPill[];
+  /** The owner's everyday kinds that have a card; empty for a shared viewer. */
+  kinds: HealthEverydayKind[];
+  kcal: number | null;
+  protein_g: number | null;
+  /** The night that ended that morning. */
+  sleep_minutes: number | null;
+  steps: number | null;
+  weight_kg: number | null;
+  episodes: HealthDayEpisode[];
+  /** e.g. "Period · day 2"; only with period access. */
+  cycle_line: string | null;
+}
+
 export interface HealthCardPlacement {
   pinned?: boolean;
   hidden?: boolean;

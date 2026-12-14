@@ -199,6 +199,10 @@ export const queryKeys = {
       userId === undefined
         ? (["health", "page"] as const)
         : (["health", "page", userId] as const),
+    // One day of the Health page (#581). It sits under `page`, so every Effect
+    // that refreshes the page refreshes the Day card and its week strip too.
+    day: (userId: string, day: string): QueryKey =>
+      ["health", "page", userId, "day", day] as const,
     connect: (): QueryKey => ["health-connect"] as const,
     cycleRail: (
       userId: string | undefined,
