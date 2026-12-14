@@ -6,22 +6,27 @@ from a bank or card is a Transfer into it (``counter_account_id``), and a refund
 cashback into it is a refund on it. A wallet never counts in Available or money on
 hand (those sum bank and credit-card accounts only).
 
-**The balance rule (one rule, derived on read).** Nobody emails a wallet's balance,
-so it is known only once it has been *stated*: the owner types it (an account
-PATCH stamps ``balance_as_of``). Until then ``balance_minor`` is ``None`` and the
-Money page offers "Set balance" instead of inventing a number. Once stated,
+**The balance rule (one rule, derived on read).** A wallet's balance is known
+only once it has been *stated*: the owner types it (an account PATCH stamps
+``balance_as_of`` now), or the issuer's own FASTag alert prints it ("Available
+balance: ₹ 572.00"; ``capture.accounts.update_balance`` stamps the moment that
+mail arrived). Until then ``balance_minor`` is ``None`` and the Money page offers
+"Set balance" instead of inventing a number. Once stated,
 
     balance = the stated ``balance_minor`` + Σ movement of each counted row
 
 where a row is *counted* when it is live (not deleted, not ``needs_review``) and
 came after the statement: dated after the statement's owner-local day, or dated
-that same day and created after the statement (a payment the owner already
-booked when they typed the balance is in it; one Jarvis books later that day is
-not). This mirrors the loan rule (``own_money.outstanding_after``): a row dated
-before the day the balance was stated is already in it, so a re-read of old mail
-never moves the balance. Because the rows are summed on every read, editing,
-deleting or restoring a row moves the balance with no bookkeeping, and nothing
-is ever applied twice. Capture never writes a wallet's ``balance_minor``.
+that same day with its own moment after the statement. A row's moment is when
+the mail that booked it arrived (``FinanceSourceRecord.received_at``, the
+earliest when several did), else when it was created. So the toll an alert's
+balance is printed under is already in that balance (as is a payment the owner
+had booked when they typed one), and a row that arrives later that day moves it,
+whatever order the mail is read in. This mirrors the loan rule
+(``own_money.outstanding_after``): a row dated before the day the balance was
+stated is already in it, so a re-read of old mail never moves the balance.
+Because the rows are summed on every read, editing, deleting or restoring a row
+moves the balance with no bookkeeping, and nothing is ever applied twice.
 
 Movement of a row, by its total paid (``amount_minor``, not My share: the whole
 payment left the wallet):
@@ -40,12 +45,13 @@ from __future__ import annotations
 from collections.abc import Iterable
 from datetime import UTC, date, datetime
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.time import today as local_today
 from app.core.time import user_tz
 from app.domains.finance import windows
+from app.domains.finance.capture.models import FinanceCaptureCandidate, FinanceSourceRecord
 from app.domains.finance.models import FinanceAccount, FinanceTransaction
 from app.domains.finance.money import format_inr
 from app.domains.finance.schemas import WalletResponse, WalletsResponse
@@ -76,19 +82,26 @@ def _as_utc_naive(value: datetime) -> datetime:
     return value.astimezone(UTC).replace(tzinfo=None) if value.tzinfo else value
 
 
-def counts_after(row: FinanceTransaction, stated_at: datetime, stated_day: date) -> bool:
+def counts_after(
+    row: FinanceTransaction,
+    stated_at: datetime,
+    stated_day: date,
+    moment: datetime | None = None,
+) -> bool:
     """True when the row came after the balance was stated (pure; see the module rule).
 
-    ``stated_at`` is the statement's UTC moment and ``stated_day`` its owner-local day.
+    ``stated_at`` is the statement's UTC moment and ``stated_day`` its owner-local day;
+    ``moment`` is when the row's own mail arrived (``None``: a row no mail booked,
+    whose moment is its creation).
     """
     if row.occurred_on > stated_day:
         return True
     if row.occurred_on < stated_day:
         return False
-    created = row.created_at
+    moment = moment or row.created_at
     # ``created_at`` is stored to the second (the database clock): compare at that grain.
     stated = _as_utc_naive(stated_at).replace(microsecond=0)
-    return created is not None and _as_utc_naive(created) > stated
+    return moment is not None and _as_utc_naive(moment).replace(microsecond=0) > stated
 
 
 def _local_day(moment: datetime, tz) -> date:
@@ -115,6 +128,26 @@ async def _live_rows(
     return list(result.scalars().all())
 
 
+async def _mail_moments(
+    db: AsyncSession, user_id: str, rows: list[FinanceTransaction]
+) -> dict[str, datetime]:
+    """When the mail that booked each row arrived (the earliest of several)."""
+    if not rows:
+        return {}
+    candidate, record = FinanceCaptureCandidate, FinanceSourceRecord
+    result = await db.execute(
+        select(candidate.transaction_id, func.min(record.received_at))
+        .join(record, record.id == candidate.source_record_id)
+        .where(
+            candidate.user_id == user_id,
+            candidate.transaction_id.in_([row.id for row in rows]),
+            record.received_at.is_not(None),
+        )
+        .group_by(candidate.transaction_id)
+    )
+    return {transaction_id: received for transaction_id, received in result.all()}
+
+
 async def current_balances(
     db: AsyncSession, user_id: str, accounts: Iterable[FinanceAccount]
 ) -> dict[str, int | None]:
@@ -124,6 +157,7 @@ async def current_balances(
         return {}
     tz = await user_tz(db, user_id)
     rows = await _live_rows(db, user_id, [wallet.id for wallet in wallets])
+    moments = await _mail_moments(db, user_id, rows)
     balances: dict[str, int | None] = {}
     for wallet in wallets:
         if wallet.balance_as_of is None:
@@ -133,7 +167,7 @@ async def current_balances(
         balances[wallet.id] = int(wallet.balance_minor or 0) + sum(
             movement(row, wallet.id)
             for row in rows
-            if counts_after(row, wallet.balance_as_of, stated_day)
+            if counts_after(row, wallet.balance_as_of, stated_day, moments.get(row.id))
         )
     return balances
 

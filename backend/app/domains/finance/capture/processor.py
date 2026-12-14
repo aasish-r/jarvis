@@ -421,9 +421,16 @@ async def resolve(
         and assessment.balance_minor is not None
         and not account.discovered
     ):
-        # Only a confirmed account the body names takes a balance, and only as of
-        # the time the email itself states (never the received time).
-        stated_at = await _stated_at(db, user_id, assessment, extraction)
+        # Only a confirmed account the body names takes a balance: a bank's as of
+        # the time the email itself states (never the received time); a FASTag's
+        # (the toll or recharge its issuer's alert names) as of when that alert
+        # arrived, the moment the wallet read orders its rows by, so the toll the
+        # balance is printed under is already in it.
+        if account.kind == "wallet":
+            fastag_alert = "toll_vehicle" in assessment.extras
+            stated_at = record.received_at if fastag_alert else None
+        else:
+            stated_at = await _stated_at(db, user_id, assessment, extraction)
         if stated_at is not None:
             await accounts.update_balance(db, user_id, account, assessment.balance_minor, stated_at)
 

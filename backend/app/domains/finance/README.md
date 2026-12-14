@@ -387,14 +387,21 @@ overwritten:
 A `wallet` account is any prepaid balance the owner spends from: a FASTag, the Amazon Pay
 balance. `wallets.py` is the read side (`GET /api/finance/wallets`): every live wallet with
 this month's net spend from it and its balance. **The balance is derived on read**: `None`
-until the owner states one (an account PATCH stamps `balance_as_of`), then the stated balance
-moved by every live, non-waiting row on the wallet that came after it (dated after the
-statement's owner-local day, or that day and created after it). Spending, transfers out and
-investments lower it; refunds, income and transfers into it (`counter_account_id`) raise it;
-a row dated before the statement is already in it, so re-reading old mail never moves it.
-Edits, deletes and restores follow with no bookkeeping, and capture never writes a wallet's
-`balance_minor`. The accounts list returns a wallet's current balance, so a re-typed balance
-starts from the number shown. A wallet never counts in Available or money on hand.
+until one is stated — the owner types it (an account PATCH stamps `balance_as_of` now), or
+the issuer's own FASTag toll or recharge alert prints it ("The available Balance is
+1122.00." / "Available balance: ₹ 572.00"), which sets it as of when that mail arrived —
+then the stated balance moved by every live, non-waiting row on the wallet that came after
+it (dated after the statement's owner-local day, or that day with its own moment after it).
+A row's moment is when the mail that booked it arrived (the earliest of several), else its
+creation, so the toll an alert's balance is printed under is already in it and mail read in
+any order (capture reads newest first) never subtracts a toll twice. Spending, transfers out
+and investments lower it; refunds, income and transfers into it (`counter_account_id`) raise
+it; a row dated before the statement is already in it, so re-reading old mail never moves
+it. Edits, deletes and restores follow with no bookkeeping. Capture writes a wallet's
+`balance_minor` only from a FASTag alert on a confirmed tag (never Amazon Pay mail, whose
+"balance" wording names the instrument, not a figure). The accounts list returns a wallet's
+current balance, so a re-typed balance starts from the number shown. A wallet never counts
+in Available or money on hand.
 
 **Amazon Pay capture.** Amazon Pay's own mail (DKIM `amazonpay.in`, `trust.wallet_signer`) may
 book only the Amazon Pay wallet, never a bank or card account; `sender_class` still calls the
@@ -1199,7 +1206,8 @@ is unchanged and shows no Comment. The Pane's review card uses the same amount r
    the same path as "Yes, mine": every row that waited only on it posts) — unless another of the
    owner's accounts has those digits as a different kind or bank (`accounts.conflicts`; a
    wallet's vehicle digits are never compared), which still asks. A proven balance updates a
-   **confirmed** bank account the body names (its last-4, or a masked tail such as ICICI's
+   **confirmed** FASTag wallet the issuer's toll or recharge alert names, as of when the alert
+   arrived (see "Wallets"), and a **confirmed** bank account the body names (its last-4, or a masked tail such as ICICI's
    "Account XX947", see below), as of the time the email states (its date and time, owner-local),
    unless a newer balance is stored; a discovered account takes no balance, and neither does an
    account found only because it is the sender's one account (a body with no digits: the balance

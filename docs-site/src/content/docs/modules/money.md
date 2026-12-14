@@ -102,7 +102,7 @@ A **wallet** is any prepaid balance you spend from, such as a FASTag or your Ama
 
 **Top-ups are moved, not spent.** Adding money to your Amazon Pay balance from a bank or card is **Moved between yours**. The spending is counted when the wallet pays for something.
 
-**Wallet lines.** Once you have a wallet, Today shows a line for it with its balance. Until you tell Jarvis the balance, tap **Set balance** and type it; tap the balance later to correct it. After that, payments, refunds and top-ups move it for you. A quiet line says "Not part of Available".
+**Wallet lines.** Once you have a wallet, Today shows a line for it with its balance. A FASTag's balance comes from your bank's toll alerts, which print it after every toll. Until a balance is known, tap **Set balance** and type it; tap the balance later to correct it. After that, payments, refunds and top-ups move it for you. A quiet line says "Not part of Available".
 
 ### Investments and family
 
