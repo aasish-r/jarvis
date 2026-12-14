@@ -24,9 +24,12 @@ const WINDOWS: { value: WeightWindow; label: string }[] = [
  */
 export function HealthChartDialog({
   card,
+  day,
   onClose,
 }: {
   card: HealthCardData;
+  /** The picked day (ISO); the large chart marks it like the card does. */
+  day?: string;
   onClose: () => void;
 }) {
   const chart = card.chart as HealthCardChart;
@@ -87,6 +90,7 @@ export function HealthChartDialog({
         <HealthCardChartView
           chart={shown}
           title={card.title}
+          day={day}
           large
           hideRangeLabel={isWeight}
         />

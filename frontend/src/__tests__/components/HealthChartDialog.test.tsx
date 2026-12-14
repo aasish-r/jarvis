@@ -47,11 +47,11 @@ const card: HealthCardData = {
   },
 };
 
-function renderCard() {
+function renderCard(day?: string) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
-      <HealthCard card={card} />
+      <HealthCard card={card} day={day} />
     </QueryClientProvider>,
   );
 }
@@ -95,5 +95,18 @@ describe("Health chart dialog", () => {
     renderCard();
     fireEvent.click(screen.getByRole("button", { name: /Weight chart/ }));
     expect(await screen.findByRole("dialog", { name: "Weight" })).toBeVisible();
+  });
+
+  it("marks the picked day in the large chart too", async () => {
+    renderCard("2026-12-12");
+    fireEvent.click(screen.getByRole("button", { name: /Weight chart/ }));
+    const dialog = await screen.findByRole("dialog", { name: "Weight" });
+    await waitFor(() => {
+      const dots = Array.from(dialog.querySelectorAll("circle"));
+      expect(dots.map((c) => c.getAttribute("class"))).toEqual([
+        expect.stringContaining("umber"),
+        expect.stringContaining("gold"),
+      ]);
+    });
   });
 });
