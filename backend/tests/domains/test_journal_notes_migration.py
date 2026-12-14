@@ -7,6 +7,7 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, inspect, text
 
 from alembic import command
+from tests.migration_db import upgrade_cached
 
 PARENT_REVISION = "2026_11_23_widen_card_statement_issuer"
 REVISION = "2026_11_28_journal_notes_and_threads"
@@ -63,7 +64,7 @@ def test_the_migration_follows_the_issuer_width_with_one_head():
 
 def test_upgrade_adds_notes_threads_and_sources_and_downgrade_removes_them(tmp_path):
     config, url = _config(tmp_path)
-    command.upgrade(config, PARENT_REVISION)
+    upgrade_cached(config, PARENT_REVISION)
     active_index = _index_sql(url, "uq_conversations_active_user")
     assert active_index is not None and "status = 'active'" in active_index
     _seed(url)

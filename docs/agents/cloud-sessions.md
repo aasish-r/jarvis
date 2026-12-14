@@ -36,7 +36,7 @@ Once the hook has run, use the normal targets: `make test-backend`, `make test-f
 
 ## Playwright e2e in the cloud
 
-`scripts/cloud-setup.sh` installs Playwright's Chromium (stamped by Playwright version, so a re-run is instant). If the download host is blocked it warns and carries on, since tests and lint don't need it. With the hosts and credentials from [Needs the owner](#needs-the-owner) in place, a cloud session runs the same targets as local: `make e2e-staging` (committed journeys) and `make e2e-explore SPEC=… MISSION=…` (tester exploration). The Playwright config still refuses any host except staging and localhost. No-session alternative: `gh workflow run e2e-staging.yml` (GitHub-hosted runner; uses the repository secrets), which also runs after every green staging deploy.
+`scripts/cloud-setup.sh` installs Playwright's Chromium (stamped by Playwright version, so a re-run is instant). If the download host is blocked it warns and carries on, since tests and lint don't need it. With the hosts and credentials from [Needs the owner](#needs-the-owner) in place, a cloud session runs the same targets as local: `make e2e-staging` (committed journeys) and `make e2e-explore SPEC=… MISSION=…` (tester exploration). The Playwright config still refuses any host except staging and localhost. No-session alternative: `gh workflow run e2e-staging.yml` (GitHub-hosted runner; uses the repository secrets), which also runs as the last job of every green Deploy Staging run.
 
 ## Network access
 

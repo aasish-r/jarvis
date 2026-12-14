@@ -17,6 +17,10 @@ FROM python:3.12-slim AS backend-deps
 WORKDIR /app
 # Pinned: the uv that writes uv.lock installs it. Bump together with the lock.
 RUN pip install --no-cache-dir uv==0.9.18
+# Ship bytecode, not just sources: the container is recreated on every deploy,
+# so without .pyc files each boot byte-compiles every dependency twice
+# (`alembic upgrade head`, then uvicorn) on a small VM before /api/health answers.
+ENV UV_COMPILE_BYTECODE=1
 COPY backend/pyproject.toml backend/uv.lock ./
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev --no-install-project
@@ -27,6 +31,7 @@ COPY --from=backend-deps /app/.venv /app/.venv
 COPY backend/app ./app
 COPY backend/alembic ./alembic
 COPY backend/alembic.ini ./
+RUN /app/.venv/bin/python -m compileall -q -j 0 app alembic
 COPY --from=frontend-build /app/frontend/dist ./static
 COPY mobile ./static/mobile
 

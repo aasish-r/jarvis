@@ -68,10 +68,20 @@ jobs:
               - 'mobile/**'
               - '.github/workflows/ci.yml'
 
+  # The suite runs as 4 parallel shards (the repo is public, so extra runners
+  # cost nothing). tests/conftest.py assigns whole files to shards, weighting
+  # the ~46 files that replay the Alembic history (~13s each, a third of the
+  # suite's CPU) so they spread evenly; the shards cover the suite exactly once.
+  # Ruff takes about a second, so it runs in shard 1 instead of its own job.
   backend:
     needs: changes
     if: needs.changes.outputs.backend == 'true'
+    name: backend (${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     defaults:
       run:
         working-directory: backend
@@ -92,6 +102,7 @@ jobs:
         run: uv sync --extra dev --frozen
 
       - name: Lint
+        if: matrix.shard == 1
         run: |
           uv run ruff check .
           uv run ruff format --check .
@@ -100,9 +111,17 @@ jobs:
         # -n auto parallelizes across the runner's CPUs. Before this the suite
         # ran serially and recreated every table for every test; both fixes
         # together cut CI wall time by roughly an order of magnitude.
+        env:
+          TEST_SHARD_INDEX: ${{ matrix.shard }}
+          TEST_SHARD_TOTAL: 4
         run: uv run pytest -q -n auto --dist loadscope
 
-  frontend:
+  # Lint, typecheck/build and the tests run as parallel jobs (the repo is
+  # public, so extra runners cost nothing); the tests are the long pole and are
+  # split into shards. Each job restores node_modules keyed on the lockfile and
+  # runs `npm ci` only on a miss: `setup-node`'s npm cache only saves the
+  # download, and `npm ci` still spent ~55s extracting and linking every run.
+  frontend-checks:
     needs: changes
     if: needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-latest
@@ -115,20 +134,56 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
-          cache: 'npm'
-          cache-dependency-path: frontend/package-lock.json
+
+      - name: Restore node_modules
+        id: deps
+        uses: actions/cache@v6
+        with:
+          path: frontend/node_modules
+          key: frontend-modules-${{ runner.os }}-${{ hashFiles('.nvmrc', 'frontend/package-lock.json') }}
 
       - name: Install
-        run: npm ci
+        if: steps.deps.outputs.cache-hit != 'true'
+        run: npm ci --prefer-offline --no-audit --fund=false
 
       - name: Lint
         run: npm run lint
 
-      - name: Test
-        run: npm test -- --run
-
       - name: Typecheck + Build
         run: npm run build
+
+  frontend-test:
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
+    name: frontend-test (${{ matrix.shard }}/3)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      - name: Restore node_modules
+        id: deps
+        uses: actions/cache@v6
+        with:
+          path: frontend/node_modules
+          key: frontend-modules-${{ runner.os }}-${{ hashFiles('.nvmrc', 'frontend/package-lock.json') }}
+
+      - name: Install
+        if: steps.deps.outputs.cache-hit != 'true'
+        run: npm ci --prefer-offline --no-audit --fund=false
+
+      - name: Test
+        run: npx vitest run --shard=${{ matrix.shard }}/3
 
   mobile:
     needs: changes
@@ -155,3 +210,83 @@ jobs:
 
       - name: Unit tests
         run: .gradle/gradle-8.11.1/bin/gradle -p . testDebugUnitTest
+
+  # On a main push, build and push the deploy image while the tests run instead
+  # of after them: Deploy Staging then reuses sha-<sha> (mode `ensure` in
+  # _deploy-env.yml) and goes straight to the VM. Every main commit's image is
+  # built, so a release tag on any green commit can promote it. Pull requests
+  # can't authenticate to GCP (the WIF provider only trusts refs/heads/main).
+  image:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      IMAGE_BASE: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/jarvis/jarvis
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Authenticate to GCP via WIF
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_GHA_SA }}
+
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@v3
+
+      - name: Configure Docker for Artifact Registry
+        run: gcloud --quiet auth configure-docker "${{ vars.GCP_REGION }}-docker.pkg.dev"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build and push
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          # Reported by /api/health, so a deploy can prove which commit is live.
+          build-args: |
+            GIT_SHA=${{ github.sha }}
+          tags: ${{ env.IMAGE_BASE }}:sha-${{ github.sha }}
+          cache-from: type=registry,ref=${{ env.IMAGE_BASE }}:buildcache
+          cache-to: type=registry,ref=${{ env.IMAGE_BASE }}:buildcache,mode=max
+
+  # A commit whose checks failed, or whose run was cancelled by a newer push,
+  # never deploys, so its image goes. `always()` makes this run after a failure
+  # or cancellation too. Deleting needs artifactregistry.repoAdmin on the
+  # `jarvis` repository (deploy/terraform/iam.tf); without it this only warns.
+  # If a failed run is re-run green, Deploy Staging rebuilds the missing image.
+  discard-image:
+    needs: [changes, image, backend, frontend-checks, frontend-test, mobile]
+    if: >-
+      always() && needs.image.result != 'skipped' &&
+      (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Authenticate to GCP via WIF
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_GHA_SA }}
+
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@v3
+
+      - name: Delete this commit's image
+        env:
+          IMAGE: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/jarvis/jarvis:sha-${{ github.sha }}
+        run: |
+          if ! gcloud artifacts docker images describe "$IMAGE" >/dev/null 2>&1; then
+            echo "No image at $IMAGE; nothing to delete."
+          elif gcloud artifacts docker images delete "$IMAGE" --delete-tags --quiet; then
+            echo "Deleted $IMAGE: its checks did not pass, so it will never deploy."
+          else
+            echo "::warning::Could not delete $IMAGE (does the CI service account have artifactregistry.repoAdmin on the jarvis repository?). The registry's cleanup policy removes it after 30 days."
+          fi

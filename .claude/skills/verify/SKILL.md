@@ -18,7 +18,7 @@ Mission folder: `.scratch/missions/<issue>-<slug>/`. Change it only with `node s
    - `curl -s https://staging.jarvis-assist.help/api/health` reports that sha.
 
    If either fails, `gh workflow run "Deploy Staging" --ref main` and check again.
-2. **Journey scripts.** Run it off the owner's machine: `gh workflow run e2e-staging.yml` and read its run, or `make e2e-staging` in a cloud session (see `frontend/e2e/README.md` and `docs/agents/cloud-sessions.md`). Run it locally only if neither works. Or read the `E2E Staging` run for the deployed sha. A run that skipped its journeys counts as not run. Each failure becomes a new Build task.
+2. **Journey scripts.** Run it off the owner's machine: `gh workflow run e2e-staging.yml` and read its run, or `make e2e-staging` in a cloud session (see `frontend/e2e/README.md` and `docs/agents/cloud-sessions.md`). Run it locally only if neither works. Or read the `e2e` job of the `Deploy Staging` run for the deployed sha. A run that skipped its journeys counts as not run. Each failure becomes a new Build task.
 3. **Exploration.** Group the `explore` scenarios in `mission.json` and dispatch `tester` agents (`subagent_type: "tester"`, `model: "haiku"`) in parallel, about 4 at once, one per group. Each brief holds:
    - the scenarios verbatim, with their ACs;
    - the staging URL;

@@ -12,6 +12,7 @@ from alembic import command
 from app.domains.finance.capture.models import FinanceLoanReport
 from app.domains.finance.models import ACCOUNT_KINDS
 from app.domains.finance.schemas import LoanResponse, LoansResponse, is_short
+from tests.migration_db import upgrade_cached
 
 PARENT_REVISION = "2026_11_19_finance_dismissed_suggestions"
 REVISION = "2026_11_20_finance_loan_accounts"
@@ -60,7 +61,7 @@ def test_loan_migration_up_and_down(tmp_path):
     config, url = _config(tmp_path)
     engine = create_engine(url)
 
-    command.upgrade(config, PARENT_REVISION)
+    upgrade_cached(config, PARENT_REVISION)
     with pytest.raises(IntegrityError), engine.begin() as conn:
         conn.execute(text(_INSERT), {"id": "a0", "kind": "loan"})
     assert "finance_loan_reports" not in inspect(engine).get_table_names()

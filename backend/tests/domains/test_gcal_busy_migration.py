@@ -12,6 +12,7 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, inspect
 
 from alembic import command
+from tests.migration_db import upgrade_cached
 
 PARENT_REVISION = "2026_10_03_drop_telegram_tables"
 BUSY_REVISION = "2026_10_20_gcal_busy_cache"
@@ -41,7 +42,7 @@ def test_gcal_busy_cache_migration_creates_and_drops(tmp_path):
     engine = create_engine(url)
     inspector = inspect(engine)
 
-    command.upgrade(config, PARENT_REVISION)
+    upgrade_cached(config, PARENT_REVISION)
     assert BUSY_TABLES.isdisjoint(set(inspector.get_table_names()))
     assert CACHE_COLUMNS.isdisjoint(c["name"] for c in inspector.get_columns("gcal_connections"))
 

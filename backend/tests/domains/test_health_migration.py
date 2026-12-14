@@ -6,6 +6,7 @@ from sqlalchemy import create_engine, inspect, text
 
 from alembic import command
 from app.core.models import Base
+from tests.migration_db import upgrade_cached
 
 
 def test_health_tables_and_unique_suggestion_source():
@@ -65,7 +66,7 @@ def test_health_connect_migration_deletes_manual_period_history(tmp_path):
     config = Config(str(backend_dir / "alembic.ini"))
     database_path = tmp_path / "shared-health.db"
     config.set_main_option("sqlalchemy.url", f"sqlite:///{database_path}")
-    command.upgrade(config, "2026_08_29_slot_notification_state")
+    upgrade_cached(config, "2026_08_29_slot_notification_state")
 
     engine = create_engine(f"sqlite:///{database_path}")
     with engine.begin() as connection:

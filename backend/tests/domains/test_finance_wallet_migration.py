@@ -8,6 +8,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.exc import IntegrityError
 
 from alembic import command
+from tests.migration_db import upgrade_cached
 
 PARENT_REVISION = "2026_11_16_finance_places_trips"
 REVISION = "2026_11_16_finance_wallet_accounts"
@@ -26,7 +27,7 @@ def test_wallet_migration_up_and_down(tmp_path):
     config.set_main_option("sqlalchemy.url", url)
     engine = create_engine(url)
 
-    command.upgrade(config, PARENT_REVISION)
+    upgrade_cached(config, PARENT_REVISION)
     with pytest.raises(IntegrityError), engine.begin() as conn:
         conn.execute(text(_INSERT), {"id": "a0"})
 

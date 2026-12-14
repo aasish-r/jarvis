@@ -16,6 +16,7 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, inspect, text
 
 from alembic import command
+from tests.migration_db import upgrade_cached
 
 PARENT_REVISION = "2026_12_01_scoped_memory"
 FOLD_REVISION = "2026_12_01_fold_guidelines_learnings"
@@ -183,7 +184,7 @@ def test_fold_is_the_single_head():
 def test_fold_copies_active_guidelines_and_learnings_then_drops_them(tmp_path):
     config, url = _config(tmp_path)
     engine = create_engine(url)
-    command.upgrade(config, PARENT_REVISION)
+    upgrade_cached(config, PARENT_REVISION)
     with engine.begin() as connection:
         _seed(connection)
 
@@ -270,7 +271,7 @@ def test_fold_copies_active_guidelines_and_learnings_then_drops_them(tmp_path):
 def test_fold_downgrade_recreates_empty_tables_and_keeps_memories(tmp_path):
     config, url = _config(tmp_path)
     engine = create_engine(url)
-    command.upgrade(config, PARENT_REVISION)
+    upgrade_cached(config, PARENT_REVISION)
     with engine.begin() as connection:
         _seed(connection)
     command.upgrade(config, FOLD_REVISION)

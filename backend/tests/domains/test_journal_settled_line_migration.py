@@ -7,6 +7,7 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, inspect
 
 from alembic import command
+from tests.migration_db import upgrade_cached
 
 PARENT_REVISION = "2026_11_28_pending_action_resolution"
 REVISION = "2026_11_28_journal_note_settled_line"
@@ -33,7 +34,7 @@ def test_the_migration_follows_the_resolution_column_with_one_head():
 
 def test_settled_line_is_added_and_removed(tmp_path):
     config, url = _config(tmp_path)
-    command.upgrade(config, PARENT_REVISION)
+    upgrade_cached(config, PARENT_REVISION)
     assert "settled_line" not in _columns(url)
     command.upgrade(config, REVISION)
     assert "settled_line" in _columns(url)

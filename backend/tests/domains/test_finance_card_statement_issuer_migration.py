@@ -7,6 +7,7 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, inspect
 
 from alembic import command
+from tests.migration_db import upgrade_cached
 
 PARENT_REVISION = "2026_11_23_retire_statement_password_bell"
 REVISION = "2026_11_23_widen_card_statement_issuer"
@@ -34,7 +35,7 @@ def test_the_migration_is_the_single_head_on_the_retired_bell():
 
 def test_issuer_widens_to_80_and_back(tmp_path):
     config, url = _config(tmp_path)
-    command.upgrade(config, PARENT_REVISION)
+    upgrade_cached(config, PARENT_REVISION)
     assert _issuer_length(url) == 16
     command.upgrade(config, REVISION)
     assert _issuer_length(url) == 80

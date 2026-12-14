@@ -12,6 +12,7 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, inspect
 
 from alembic import command
+from tests.migration_db import upgrade_cached
 
 PARENT_REVISION = "2026_10_30_comments_note_parent"
 FINANCE_REVISION = "2026_10_30_finance_ledger"
@@ -119,7 +120,7 @@ def test_finance_migration_creates_and_drops_the_ledger(tmp_path):
     engine = create_engine(url)
     inspector = inspect(engine)
 
-    command.upgrade(config, PARENT_REVISION)
+    upgrade_cached(config, PARENT_REVISION)
     assert set(TABLES).isdisjoint(set(inspector.get_table_names()))
 
     command.upgrade(config, "head")

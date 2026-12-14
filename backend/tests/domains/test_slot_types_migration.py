@@ -14,6 +14,7 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, text
 
 from alembic import command
+from tests.migration_db import upgrade_cached
 
 PARENT_REVISION = "2026_10_27_memory_enabled"
 SLOT_TYPES_REVISION = "2026_10_28_slot_types"
@@ -82,7 +83,7 @@ def test_migration_backfills_slot_types_and_downgrades_as_a_noop(tmp_path):
     config, url = _config(tmp_path)
     engine = create_engine(url)
 
-    command.upgrade(config, PARENT_REVISION)
+    upgrade_cached(config, PARENT_REVISION)
     with engine.begin() as connection:
         _seed(connection)
 

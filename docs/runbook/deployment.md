@@ -198,14 +198,23 @@ jarvis/
 
 1. GitHub Actions `ci.yml` runs on `main`: ruff, pytest, vitest. Must pass.
 2. `deploy-staging.yml` triggers on CI success (via `workflow_run`) or manual dispatch.
+   It skips a commit main has already moved past: the newer commit's run deploys
+   and tests everything it carries.
 3. Workflow authenticates to GCP via the branch WIF provider (no stored JSON key).
-4. It builds `sha-<full-sha>` + `staging` tags and pushes to Artifact Registry.
+4. `ci.yml`'s `image` job already built and pushed `sha-<full-sha>` while the tests
+   ran; the deploy reuses it (building it only if missing) and moves the `staging`
+   tag. When a commit's checks fail or its run is cancelled, CI deletes its image
+   (`discard-image`; needs `roles/artifactregistry.repoAdmin` on the `jarvis`
+   repository, granted in `deploy/terraform/artifact_registry.tf`).
 5. It pins `sha-<full-sha>` in `/etc/jarvis-staging/image.env`, pre-pulls and restarts
    `jarvis-staging.service` — all three in a single SSH round-trip via
    `deploy/scripts/remote-deploy.sh` (a separate call per step cost ~9-13s of IAP
    tunnel setup each) — then smoke-tests `https://staging.jarvis-assist.help/api/health`.
    The pull always runs before the restart, so a failed/stalled pull leaves the old
-   container serving its old image.
+   container serving its old image. The same call first prunes images no container
+   uses, which reclaims what earlier deploys left behind.
+   Once the deploy job is green, the same workflow runs the Playwright journeys
+   (`e2e-staging.yml`, called as a job) against staging.
 6. Docs-only pushes still build the image (so a later tag can promote it) but skip
    the VM restart, using the same deploy-path filter as before.
 7. A `v*` release tag push runs `deploy-prod.yml`: it authenticates with the **tag-only**
@@ -216,7 +225,8 @@ jarvis/
 8. Production never rebuilds from source: it promotes the image staging already built.
 
 Both workflows share the `deploy` concurrency group because they share one VM and
-one Docker daemon. Deployment typically takes ~3–4 minutes end-to-end; the image
+one Docker daemon (in `deploy-staging.yml` it is on the deploy job, so the E2E
+journeys don't hold the next deploy behind them). Deployment typically takes ~3–4 minutes end-to-end; the image
 pull and the app's boot dominate, not the build.
 
 Notes on the deploy step's non-obvious behaviours:

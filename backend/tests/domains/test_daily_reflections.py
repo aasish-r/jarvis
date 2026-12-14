@@ -14,6 +14,7 @@ from app.domains.coaching.digest_models import CoachingDigestItem
 from app.domains.daily_reflections.models import DailyReflection
 from app.domains.daily_reflections.service import generate_if_missing
 from app.domains.notifications.models import Notification
+from tests.migration_db import upgrade_cached
 
 
 @pytest.fixture
@@ -126,7 +127,7 @@ def test_daily_reflections_migration_deduplicates_notifications(tmp_path):
     config = Config(str(backend_dir / "alembic.ini"))
     database_path = tmp_path / "daily-reflections.db"
     config.set_main_option("sqlalchemy.url", f"sqlite:///{database_path}")
-    command.upgrade(config, "2026_07_30_whole_health_open_issues")
+    upgrade_cached(config, "2026_07_30_whole_health_open_issues")
 
     engine = create_engine(f"sqlite:///{database_path}")
     with engine.begin() as connection:

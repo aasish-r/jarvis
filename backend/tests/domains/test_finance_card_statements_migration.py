@@ -9,6 +9,7 @@ from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.exc import IntegrityError
 
 from alembic import command
+from tests.migration_db import upgrade_cached
 
 PARENT_REVISION = "2026_11_19_finance_bills_yearly"
 REVISION = "2026_11_19_finance_card_statements"
@@ -32,7 +33,7 @@ def test_the_migration_chains_onto_the_bills_revision():
 def test_up_adds_the_columns_and_table_and_down_reverses(tmp_path):
     config, url = _config(tmp_path)
     engine = create_engine(url)
-    command.upgrade(config, PARENT_REVISION)
+    upgrade_cached(config, PARENT_REVISION)
     command.upgrade(config, REVISION)
 
     inspector = inspect(engine)

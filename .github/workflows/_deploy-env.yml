@@ -1,8 +1,9 @@
 name: Deploy Environment
 
 # Shared deploy path for both the staging container and the production
-# container. Called by deploy-staging.yml (build from main) and
-# deploy-prod.yml (promote an image that staging already built).
+# container. Called by deploy-staging.yml (ensure: use the image ci.yml built
+# while the tests ran, building it only if it is missing) and deploy-prod.yml
+# (promote an image that staging already built).
 #
 # All environment-specific values come from GitHub Environment variables
 # (staging / production), so the same steps target either service.
@@ -14,7 +15,7 @@ on:
         required: true
         type: string
       mode:
-        description: 'build = build from source; promote = use the existing sha image'
+        description: 'build = build from source; ensure = use the sha image, building it if missing; promote = use the existing sha image or fail'
         required: true
         type: string
       sha:
@@ -89,13 +90,30 @@ jobs:
       - name: Configure Docker for Artifact Registry
         run: gcloud --quiet auth configure-docker "${{ vars.GCP_REGION }}-docker.pkg.dev"
 
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
 
+      # ensure: ci.yml's `image` job builds and pushes sha-<sha> while the tests
+      # run, so this normally finds it and skips the build. It is missing when
+      # that job didn't run (a manual dispatch) or when ci.yml discarded it
+      # after a failed attempt that was later re-run green.
       - name: Resolve image
         id: image
+        env:
+          MODE: ${{ inputs.mode }}
         run: |
-          echo "pinned=${IMAGE_BASE}:sha-${{ inputs.sha }}" >> "$GITHUB_OUTPUT"
+          pinned="${IMAGE_BASE}:sha-${{ inputs.sha }}"
+          echo "pinned=$pinned" >> "$GITHUB_OUTPUT"
+          build=false
+          if [ "$MODE" = build ]; then
+            build=true
+          elif [ "$MODE" = ensure ]; then
+            if gcloud artifacts docker images describe "$pinned" >/dev/null 2>&1; then
+              echo "CI already built $pinned; reusing it."
+            else
+              echo "No image for ${{ inputs.sha }} yet; building it here."
+              build=true
+            fi
+          fi
+          echo "build=$build" >> "$GITHUB_OUTPUT"
 
       - name: Verify promoted image exists
         if: inputs.mode == 'promote'
@@ -108,8 +126,12 @@ jobs:
           fi
           echo "Found staging-built image for ${{ inputs.sha }}; promoting it."
 
+      - name: Set up Docker Buildx
+        if: steps.image.outputs.build == 'true'
+        uses: docker/setup-buildx-action@v4
+
       - name: Build and push
-        if: inputs.mode == 'build'
+        if: steps.image.outputs.build == 'true'
         uses: docker/build-push-action@v7
         with:
           context: .
@@ -123,6 +145,14 @@ jobs:
             ${{ env.IMAGE_BASE }}:${{ inputs.env_tag }}
           cache-from: type=registry,ref=${{ env.IMAGE_BASE }}:buildcache
           cache-to: type=registry,ref=${{ env.IMAGE_BASE }}:buildcache,mode=max
+
+      # The environment's mutable tag (staging) follows the newest image, as it
+      # did when this workflow built every image itself.
+      - name: Move the environment tag
+        if: inputs.mode == 'ensure' && steps.image.outputs.build != 'true'
+        run: |
+          gcloud artifacts docker tags add "${{ steps.image.outputs.pinned }}" \
+            "${IMAGE_BASE}:${{ inputs.env_tag }}" --quiet
 
       # Pin, pre-pull and restart run in ONE SSH call (~9-13s of IAP tunnel
       # setup each). remote-deploy.sh streams over that call instead of scp:
@@ -193,12 +223,3 @@ jobs:
           done
           echo "Smoke test failed after ${attempt} attempts (~300s): never saw ${EXPECTED_SHA} served." >&2
           exit 1
-
-      # Reclaim disk by deleting images not in use by a running container.
-      # Both the prod and staging containers are running, so both images stay.
-      # Only runs on smoke-test success — failed deploys keep images for forensics.
-      - name: Post-deploy prune
-        if: inputs.deploy_to_vm && success()
-        run: |
-          gcloud compute ssh "$VM_NAME" --zone="$VM_ZONE" --tunnel-through-iap \
-            --command='sudo docker image prune -af && sudo docker system df'

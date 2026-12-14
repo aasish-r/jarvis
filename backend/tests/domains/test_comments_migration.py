@@ -16,6 +16,7 @@ from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.exc import IntegrityError
 
 from alembic import command
+from tests.migration_db import upgrade_cached
 
 PARENT_REVISION = "2026_10_28_task_quota_count"
 MIGRATION_REVISION = "2026_10_30_comments_note_parent"
@@ -45,7 +46,7 @@ def test_migration_adds_the_note_parent_and_downgrades_cleanly(tmp_path):
     config, url = _config(tmp_path)
     engine = create_engine(url)
 
-    command.upgrade(config, PARENT_REVISION)
+    upgrade_cached(config, PARENT_REVISION)
     before = {column["name"] for column in inspect(engine).get_columns(TABLE)}
     assert "note_id" not in before
 
