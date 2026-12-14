@@ -83,11 +83,6 @@ export interface HealthCardData {
   goal: HealthCardGoal | null;
 }
 
-export interface HealthTodayFigure {
-  text: string;
-  card_key: string | null;
-}
-
 export interface HealthAttentionRow {
   text: string;
   card_key: string | null;
@@ -116,7 +111,6 @@ export interface HealthPage {
   is_owner: boolean;
   generated_at: string;
   needs_attention: HealthAttentionRow[];
-  today: HealthTodayFigure[];
   cards: HealthCardData[];
   hidden: HealthHiddenCard[];
   resolved: HealthResolvedCondition[];

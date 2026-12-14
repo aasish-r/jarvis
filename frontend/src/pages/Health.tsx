@@ -1,12 +1,13 @@
 import { useCallback } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { DayCard } from "../components/health/DayCard";
 import { HealthCard } from "../components/health/HealthCard";
+import { WeekStrip } from "../components/health/WeekStrip";
 import {
   DayOneCard,
   HiddenLine,
   NeedsAttention,
   ResolvedLine,
-  TodayLine,
 } from "../components/health/HealthPageSections";
 import { HealthProfileSelector } from "../components/HealthProfileSelector";
 import { useHealthProfile } from "../contexts/HealthProfileContext";
@@ -16,12 +17,14 @@ import {
   useHealthPage,
   usePlaceHealthCard,
 } from "../hooks/useHealthPage";
+import { useHealthDay } from "../hooks/useHealthDay";
+import { isValidIsoDate } from "../lib/dates";
 import { useSurface } from "../hooks/useSurface";
 import { AddedView } from "../components/home/AddedView";
 import { Banner, Heading, LoadingText, Text } from "../ui";
 import type { HealthFooterLink } from "../types/healthPage";
 
-/** DOM id a Needs-attention or Today row scrolls to. */
+/** DOM id a Needs-attention row scrolls to. */
 const healthCardAnchor = (key: string) => `health-card-${key}`;
 
 /**
@@ -35,6 +38,27 @@ export function Health() {
   const { profile, profileUserId, role } = useHealthProfile();
   const navigate = useNavigate();
   const { data: page, isLoading, isError } = useHealthPage();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const dayParam = searchParams.get("day");
+  const pickedParam =
+    dayParam && isValidIsoDate(dayParam) ? dayParam : undefined;
+  const { data: day } = useHealthDay(pickedParam);
+  // Missing means today; the server says which day that is.
+  const picked = day?.date ?? pickedParam;
+  const pickDay = useCallback(
+    (date: string) => {
+      setSearchParams(
+        (current) => {
+          const next = new URLSearchParams(current);
+          if (day && date === day.today) next.delete("day");
+          else next.set("day", date);
+          return next;
+        },
+        { replace: false },
+      );
+    },
+    [day, setSearchParams],
+  );
   const place = usePlaceHealthCard();
   const conditions = useConditionActions();
   const surface = useSurface("health");
@@ -60,7 +84,6 @@ export function Health() {
       } else if (link.startsWith("goal:")) {
         navigate(`/goals?goal=${encodeURIComponent(link.slice(5))}`);
       }
-      // `day_meals` / `day_workouts` open Day ▾ inside the card itself.
     },
     [navigate, profileQuery],
   );
@@ -89,12 +112,27 @@ export function Health() {
             profileQuery={profileQuery}
             onOpenCard={openCard}
           />
-          <TodayLine figures={page.today} onOpenCard={openCard} />
+          {day ? (
+            <>
+              <WeekStrip
+                week={day.week}
+                picked={day.date}
+                today={day.today}
+                onPick={pickDay}
+              />
+              <DayCard day={day} />
+            </>
+          ) : null}
           {page.cards.length === 0 ? (
             <Text variant="label" tone="muted">
               No cards to show. Tell Jarvis what you ate, how you slept, or
               what’s bothering you.
             </Text>
+          ) : null}
+          {page.cards.length > 0 ? (
+            <Heading as="h2" variant="rail">
+              Trends
+            </Heading>
           ) : null}
           {page.cards.map((card) => (
             <div
@@ -104,6 +142,7 @@ export function Health() {
             >
               <HealthCard
                 card={card}
+                day={picked}
                 onArchive={() =>
                   place.mutate({ key: card.key, placement: { hidden: true } })
                 }

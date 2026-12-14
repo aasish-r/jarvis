@@ -22,6 +22,12 @@ interface Props {
   today?: string;
   /** Optional control rendered next to the heading (e.g. a date picker). */
   headerControl?: ReactNode;
+  /**
+   * One flat list of compact rows — no heading, no meal-type sections, no
+   * "not tracked" slots, nothing to expand — each with its own Delete (and
+   * Undo skip). The Health Day card uses it (#581).
+   */
+  compact?: boolean;
 }
 
 type MandatoryMealType = "breakfast" | "lunch" | "dinner";
@@ -65,6 +71,7 @@ export function DayMealsList({
   selectedDate,
   today,
   headerControl,
+  compact = false,
 }: Props) {
   const [openId, setOpenId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -73,6 +80,34 @@ export function DayMealsList({
   const heading = formatRelativeOrShort(selected, todayResolved);
 
   const buckets = bucketMealsBySection(meals);
+
+  if (compact) {
+    if (meals.length === 0) return null;
+    return (
+      <ul data-testid="day-meals-list" className="space-y-1">
+        {SECTION_ORDER.flatMap((key) => buckets[key]).map((m) =>
+          m.is_skipped ? (
+            <SkippedRow key={m.id} meal={m} />
+          ) : (
+            <li
+              key={m.id}
+              className="flex items-baseline justify-between gap-3 py-1 text-sm"
+            >
+              <span className="min-w-0 text-text-primary">
+                {m.meal_name ?? m.meal_type}
+              </span>
+              <span className="flex shrink-0 items-baseline gap-3">
+                <span className="text-text-muted">
+                  {m.total_kcal ?? "—"} kcal
+                </span>
+                <DeleteMealButton mealId={m.id} />
+              </span>
+            </li>
+          ),
+        )}
+      </ul>
+    );
+  }
 
   return (
     <section data-testid="day-meals-list">

@@ -10,21 +10,27 @@ interface Props {
   heading?: string;
   /** Optional control rendered next to the heading (e.g. step back a day). */
   headerControl?: ReactNode;
+  /** No heading, no empty-state text, no section margin (the Health Day card, #581). */
+  compact?: boolean;
 }
 
 export function DayWorkoutsList({
   workouts,
   heading = "Today's workouts",
   headerControl,
+  compact = false,
 }: Props) {
   const [editingId, setEditingId] = useState<string | null>(null);
+  if (compact && workouts.length === 0) return null;
 
   return (
-    <section className="mb-6">
-      <div className="flex items-center justify-between mb-2 gap-3 flex-wrap">
-        <h2 className="text-xs text-text-dim">{heading}</h2>
-        {headerControl}
-      </div>
+    <section className={compact ? undefined : "mb-6"}>
+      {compact ? null : (
+        <div className="flex items-center justify-between mb-2 gap-3 flex-wrap">
+          <h2 className="text-xs text-text-dim">{heading}</h2>
+          {headerControl}
+        </div>
+      )}
       {workouts.length === 0 ? (
         <p className="italic text-sm text-text-dim py-4">
           Workouts show up here.

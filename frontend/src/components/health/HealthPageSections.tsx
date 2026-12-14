@@ -4,7 +4,6 @@ import type {
   HealthAttentionRow,
   HealthHiddenCard,
   HealthResolvedCondition,
-  HealthTodayFigure,
 } from "../../types/healthPage";
 
 interface NeedsAttentionProps {
@@ -48,45 +47,6 @@ export function NeedsAttention({
         ))}
       </ul>
     </Card>
-  );
-}
-
-/** Up to 4 figures, goal-linked ones first (the server orders them). */
-export function TodayLine({
-  figures,
-  onOpenCard,
-}: {
-  figures: HealthTodayFigure[];
-  onOpenCard: (key: string) => void;
-}) {
-  if (figures.length === 0) return null;
-  return (
-    <p
-      aria-label="Today"
-      className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-body-sm text-text-secondary"
-    >
-      <span className="text-xs font-medium text-text-dim">Today</span>
-      {figures.slice(0, 4).map((figure, index) => (
-        <span key={`${figure.text}-${index}`} className="flex items-baseline">
-          {index > 0 ? (
-            <span aria-hidden className="mr-2 text-text-dim">
-              ·
-            </span>
-          ) : null}
-          {figure.card_key ? (
-            <Button
-              variant="text"
-              className="text-text-secondary"
-              onClick={() => onOpenCard(figure.card_key as string)}
-            >
-              {figure.text}
-            </Button>
-          ) : (
-            figure.text
-          )}
-        </span>
-      ))}
-    </p>
   );
 }
 
