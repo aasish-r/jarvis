@@ -578,6 +578,7 @@ def build_candidate(
         account_last4=resolved.account_last4,
         account_kind=assessment.account_kind,
         reference_id=resolved.reference_id,
+        stated_time=assessment.stated_time,
         trusted=assessment.sender_trusted and assessment.amount_verified,
         title=resolved.title,
         tags=tuple(resolved.tags),

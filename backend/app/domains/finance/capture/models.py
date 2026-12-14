@@ -274,6 +274,10 @@ class FinanceCaptureCandidate(OwnedBase, TimestampMixin):
     account_last4: Mapped[str | None] = mapped_column(String(4), nullable=True)
     account_id: Mapped[str | None] = mapped_column(ForeignKey("finance_accounts.id"), nullable=True)
     reference_id: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    # The time of day the alert states ("10:17:09", 24-hour; ``verify.stated_time``):
+    # two alerts on one account, day and amount that state different times are two
+    # payments, never a repeat. ``None`` (older rows, alerts with no time) tells nothing.
+    stated_time: Mapped[str | None] = mapped_column(String(8), nullable=True)
     parser_version: Mapped[str | None] = mapped_column(String(40), nullable=True)
     suggested_head_id: Mapped[str | None] = mapped_column(
         ForeignKey("finance_heads.id"), nullable=True

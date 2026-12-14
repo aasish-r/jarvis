@@ -43,8 +43,14 @@ owner says otherwise (people and personal VPAs included): a debit waiting only o
 as an expense, unless a payee rule, history or an own-money rule decides otherwise.
 ``requeue-v6`` runs it once more so an Amazon Pay payment waiting on "a separate
 payment?" against a same-amount charge at another named payee posts.
+``requeue-v7`` first moves the rows of a "credit card" that is really the owner's
+debit card onto its bank account (:func:`move_debit_card_rows`), then books again
+each alert merged as "same account, amount, day and merchant" into a row whose alert
+states a different time of day (:func:`split_told_apart`: two ATM withdrawals a
+minute apart are two payments), and then runs the v2 pass.
 
-Never a ``user_edited`` or manual row, never a new row, never an amount change.
+Never a ``user_edited`` or manual row, never an amount change, and never a new row
+except the second payment :func:`split_told_apart` proves.
 Each row runs in its own savepoint: a row it leaves alone leaves nothing behind
 (not even a discovered account), and one bad row is logged and skipped. It runs once
 per owner at the end of an extraction pass (a ``finance_import_cursors`` marker,
@@ -67,10 +73,12 @@ from app.domains.finance.capture.crypto import decrypt_body
 from app.domains.finance.capture.extraction import EmailExtraction
 from app.domains.finance.capture.models import (
     FinanceCaptureCandidate,
+    FinanceCardStatement,
     FinanceImportCursor,
+    FinanceLoanReport,
     FinanceSourceRecord,
 )
-from app.domains.finance.models import FAMILY, FinanceAccount, FinanceTransaction
+from app.domains.finance.models import FAMILY, FinanceAccount, FinanceBill, FinanceTransaction
 
 logger = logging.getLogger(__name__)
 
@@ -83,7 +91,9 @@ REQUEUE_SOURCE = "capture-requeue"
 # doubt is its type is spending, people included (``processor.resolve``). v6: an
 # Amazon Pay payment and a same-amount charge that each name a different payee are
 # two payments, not a possible repeat (``amazon_pay.tells_apart``).
-REQUEUE_VERSION = "requeue-v6"
+# v7: debit-card rows off a credit card onto the bank account; merged alerts that
+# state a different time from their row book on their own.
+REQUEUE_VERSION = "requeue-v7"
 # A row waiting only on these is re-verified and re-resolved from its reading.
 REASSESSED = frozenset(
     {
@@ -696,11 +706,184 @@ async def drop_not_mine(db: AsyncSession, user_id: str) -> int:
     return changed
 
 
+# --- requeue-v7: debit cards are bank accounts; told-apart alerts are two rows --------
+
+
+async def _names_the_account(db: AsyncSession, user_id: str, account_id: str) -> bool:
+    """Something besides captured alerts names the account: a bill, a card statement,
+    a loan report, a transfer leg, or a row that is not an untouched captured one."""
+    checks = (
+        select(FinanceBill.id).where(
+            FinanceBill.user_id == user_id, FinanceBill.account_id == account_id
+        ),
+        select(FinanceCardStatement.id).where(
+            FinanceCardStatement.user_id == user_id, FinanceCardStatement.account_id == account_id
+        ),
+        select(FinanceLoanReport.id).where(
+            FinanceLoanReport.user_id == user_id, FinanceLoanReport.account_id == account_id
+        ),
+        select(FinanceTransaction.id).where(
+            FinanceTransaction.user_id == user_id,
+            FinanceTransaction.counter_account_id == account_id,
+        ),
+        select(FinanceTransaction.id).where(
+            FinanceTransaction.user_id == user_id,
+            FinanceTransaction.account_id == account_id,
+            (FinanceTransaction.source != processor.GMAIL_SOURCE)
+            | FinanceTransaction.user_edited.is_(True)
+            | FinanceTransaction.counter_account_id.is_not(None),
+        ),
+    )
+    for statement in checks:
+        found = await db.execute(statement.limit(1))
+        if found.first() is not None:
+            return True
+    return False
+
+
+async def move_debit_card_rows(db: AsyncSession, user_id: str) -> int:
+    """A "credit card" every alert of which is the owner's debit card: its rows and
+    their candidates move to the owner's one bank account at that bank, and it is
+    archived (never re-discovered; restorable). Returns the cards moved.
+
+    Before the fix a card alert was always a credit card, so "using your HDFC Bank
+    Debit Card ending 2314" discovered "HDFC Bank Credit Card ••2314" (production).
+    Left alone when any alert on it reads otherwise today, when anything else names
+    it, or when the bank has no one confirmed bank account to move onto.
+    """
+    result = await db.execute(
+        select(FinanceAccount).where(
+            FinanceAccount.user_id == user_id,
+            FinanceAccount.kind == "credit_card",
+            FinanceAccount.is_archived.is_(False),
+            FinanceAccount.statement_pattern_id.is_(None),
+        )
+    )
+    moved = 0
+    for card in list(result.scalars().all()):
+        candidates = list(
+            (
+                await db.execute(
+                    select(FinanceCaptureCandidate).where(
+                        FinanceCaptureCandidate.user_id == user_id,
+                        FinanceCaptureCandidate.account_id == card.id,
+                    )
+                )
+            ).scalars()
+        )
+        if not candidates or not card.institution:
+            continue
+        readings = [
+            _stored_reading(await db.get(FinanceSourceRecord, candidate.source_record_id))
+            for candidate in candidates
+        ]
+        if not all(
+            reading is not None
+            and reading[1].kind == "card_alert"
+            and reading[1].account_kind == "bank"
+            for reading in readings
+        ):
+            continue
+        if await _names_the_account(db, user_id, card.id):
+            continue
+        bank = await accounts.sole_account(db, user_id, institution=card.institution, kind="bank")
+        if bank is None:
+            continue
+        rows = await db.execute(
+            select(FinanceTransaction).where(
+                FinanceTransaction.user_id == user_id, FinanceTransaction.account_id == card.id
+            )
+        )
+        for row in rows.scalars().all():
+            row.account_id = bank.id
+        for candidate in candidates:
+            candidate.account_id = bank.id
+            candidate.account_last4 = bank.last4
+        card.is_archived = True
+        card.archived_at = pipeline.utcnow()
+        moved += 1
+    await db.flush()
+    return moved
+
+
+async def _time_of(db: AsyncSession, candidate: FinanceCaptureCandidate) -> str | None:
+    """The candidate's stated time, read from its stored alert when it has none yet."""
+    if candidate.stated_time is None:
+        reading = _stored_reading(await db.get(FinanceSourceRecord, candidate.source_record_id))
+        if reading is not None and reading[1].stated_time:
+            candidate.stated_time = reading[1].stated_time
+    return candidate.stated_time
+
+
+async def split_told_apart(db: AsyncSession, user_id: str) -> int:
+    """Book again each alert merged by amount, day and merchant into a row whose alert
+    states a different time of day: it is a second payment. Returns the rows booked.
+
+    The merged candidate is replaced by a fresh booking of its stored reading, exactly
+    as today's capture books it (the matcher now tells the two apart by
+    ``stated_time``). An alert or a row with no stated time stays merged.
+    """
+    result = await db.execute(
+        select(FinanceCaptureCandidate).where(
+            FinanceCaptureCandidate.user_id == user_id,
+            FinanceCaptureCandidate.status == pipeline.MERGED,
+            FinanceCaptureCandidate.note == pipeline.SAME_PAYMENT_REASON,
+            FinanceCaptureCandidate.transaction_id.is_not(None),
+        )
+    )
+    context = await processor.owner_context(db, user_id, seed=False)
+    booked = 0
+    for merged in list(result.scalars().all()):
+        record = await db.get(FinanceSourceRecord, merged.source_record_id)
+        reading = _stored_reading(record)
+        if record is None or reading is None:
+            continue
+        extraction, assessment = reading
+        if not assessment.stated_time or assessment.action not in (verify.BOOK, verify.STAGE):
+            continue
+        others = (
+            await db.execute(
+                select(FinanceCaptureCandidate).where(
+                    FinanceCaptureCandidate.user_id == user_id,
+                    FinanceCaptureCandidate.transaction_id == merged.transaction_id,
+                    FinanceCaptureCandidate.id != merged.id,
+                )
+            )
+        ).scalars()
+        theirs = [time for other in list(others) if (time := await _time_of(db, other))]
+        if not theirs or any(verify.same_moment(assessment.stated_time, t) for t in theirs):
+            continue
+        savepoint = await db.begin_nested()
+        try:
+            await db.delete(merged)
+            await db.flush()
+            outcome, reasons = await processor._book(  # noqa: SLF001 - capture's own booking
+                db, user_id, record, extraction, assessment, context
+            )
+            status = {
+                pipeline.AUTO_POSTED: "posted",
+                pipeline.STAGED: "staged",
+                pipeline.MERGED: "merged",
+            }.get(outcome.status, outcome.status)
+            record.parse_note = processor._note(assessment, status, tuple(reasons))  # noqa: SLF001
+            await db.flush()
+        except Exception:  # noqa: BLE001 - one bad alert is skipped, never the pass
+            await savepoint.rollback()
+            logger.exception("finance capture split skipped an alert user=%s", user_id)
+            continue
+        await savepoint.commit()
+        booked += outcome.status != pipeline.MERGED
+    return booked
+
+
 async def requeue_v2(db: AsyncSession, user_id: str) -> int:
     """``requeue-v2``: accounts the stored evidence proves, then the waiting rows
     re-applied (``requeue-v1``'s pass, now confirming proven accounts and reading
-    subject-cued tolls), then every captured toll; returns rows/accounts changed."""
-    changed = await confirm_proven_accounts(db, user_id)
+    subject-cued tolls), then every captured toll; returns rows/accounts changed.
+    ``requeue-v7`` moves debit-card rows and splits told-apart alerts first."""
+    changed = await move_debit_card_rows(db, user_id)
+    changed += await split_told_apart(db, user_id)
+    changed += await confirm_proven_accounts(db, user_id)
     changed += await requeue_existing(db, user_id)
     tolls = await fix_tolls(db, user_id)
     changed += tolls + await drop_not_mine(db, user_id)
