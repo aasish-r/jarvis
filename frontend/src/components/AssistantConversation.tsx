@@ -259,6 +259,7 @@ export function AssistantConversation({ onCollapse }: Props) {
             }
           }}
           rows={1}
+          grow
           placeholder={onHealth ? HEALTH_PLACEHOLDER : "Message Jarvis…"}
           aria-label="Message Jarvis"
           id="jarvis-box"

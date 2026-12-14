@@ -15,7 +15,8 @@ See the live reference at `/design-system` (dev only).
    `IconButton`, `ExternalLink` (new-tab link), `ShellIconButton` / `SHELL_ICON_CLASS` (44px top-bar and rail controls) and the `HomeIcon` / `MenuIcon` / `ChevronLeftIcon` / `ChevronRightIcon` set.
 2. **Reach for a primitive, not the raw element.** No intrinsic `<button>`,
    `<input>`, `<select>`, `<textarea>` or `<a>`; use `Button`, `IconButton`, `ExternalLink`,
-   `Input`, `Textarea`, `Select`, `InlineInput`. No native `alert`/`confirm`
+   `Input`, `Textarea` (`grow` sizes it to its text, capped at 40% of the
+   viewport), `Select`, `InlineInput`. No native `alert`/`confirm`
    either — `useConfirm()` returns a promise-backed dialog and `useToast()`
    reports non-blocking errors.
 3. **Never** use Tailwind's default palette (`bg-gray-100`, `text-blue-700`),

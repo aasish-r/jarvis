@@ -1,8 +1,12 @@
-import type {
-  ComponentPropsWithRef,
-  HTMLAttributes,
-  LabelHTMLAttributes,
-  ReactNode,
+import {
+  useCallback,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  type ComponentPropsWithRef,
+  type HTMLAttributes,
+  type LabelHTMLAttributes,
+  type ReactNode,
 } from "react";
 import { cn } from "./cn";
 
@@ -45,19 +49,69 @@ export function Input({ invalid, className, ...rest }: InputProps) {
 
 interface TextareaProps extends ComponentPropsWithRef<"textarea"> {
   invalid?: boolean;
+  /**
+   * Grow with the text instead of scrolling inside a fixed box, up to 40% of
+   * the viewport; past that it scrolls. `rows` sets the starting height.
+   */
+  grow?: boolean;
 }
 
-export function Textarea({ invalid, className, ...rest }: TextareaProps) {
+export function Textarea({
+  invalid,
+  grow,
+  className,
+  ref,
+  value,
+  ...rest
+}: TextareaProps) {
+  const innerRef = useRef<HTMLTextAreaElement>(null);
+  useImperativeHandle(ref, () => innerRef.current as HTMLTextAreaElement, []);
+
+  const fit = useCallback(() => {
+    const el = innerRef.current;
+    if (!grow || !el) return;
+    el.style.height = "auto";
+    const border = el.offsetHeight - el.clientHeight;
+    const full = el.scrollHeight + border;
+    el.style.height = `${full}px`;
+    // Scroll only once the cap is reached; below it a scrollbar would flicker.
+    el.style.overflowY = el.offsetHeight < full ? "auto" : "hidden";
+  }, [grow]);
+
+  // Re-fit on every value change, including a programmatic clear after send.
+  useLayoutEffect(fit, [fit, value]);
+
+  // A narrower box wraps more lines: re-fit when the width changes.
+  useLayoutEffect(() => {
+    const el = innerRef.current;
+    if (!grow || !el || typeof ResizeObserver === "undefined") return;
+    let width = el.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (el.clientWidth === width) return;
+      width = el.clientWidth;
+      fit();
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [grow, fit]);
+
   return (
     <textarea
+      ref={innerRef}
+      value={value}
       className={cn(
         FIELD_BASE,
         "resize-none px-3 py-2 text-prose",
+        grow && "max-h-[40vh]",
         invalid && "border-accent-red",
         className,
       )}
       aria-invalid={invalid || undefined}
       {...rest}
+      onInput={(e) => {
+        rest.onInput?.(e);
+        fit();
+      }}
     />
   );
 }
