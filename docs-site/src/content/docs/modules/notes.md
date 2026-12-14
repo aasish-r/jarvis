@@ -43,7 +43,7 @@ Planner, then **Notes**, at `/notes`. On desktop the conversation opens on the l
 - "Link my Japan trip list to the Japan planning task."
 - "I tried the sourdough today, it was too dense."
 
-The last example adds a comment to the note. Saving, tagging and commenting apply straight away with an **Undo** button. Deleting a note or a whole list through Jarvis shows a **Confirm** card first, and it cannot be undone. A note you delete on its own screen can be brought back with **Undo**; a deleted list cannot. Removing a task link can't be undone either. See [How Jarvis asks before acting](/start/trust-and-privacy/).
+The last example adds a comment to the note. Saving, tagging and commenting apply straight away with an **Undo** button. Deleting a note or a whole list through Jarvis shows a **Confirm** card first. A deleted note can be brought back with **Undo**, in chat or on its own screen; a deleted list cannot. Removing a task link can't be undone. See [How Jarvis asks before acting](/start/trust-and-privacy/).
 
 See [everything the assistant can do](/assistant/capabilities/).
 

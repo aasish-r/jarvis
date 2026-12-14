@@ -155,7 +155,7 @@ _PAST_TENSE = {
 
 
 def _action_words(summary: str) -> str:
-    """A staged action's own words, without the card's question ("…? This cannot be undone")."""
+    """A staged action's own words, without the card's question ("…? You can undo this")."""
     return summary.split("?")[0].strip().rstrip(".")
 
 

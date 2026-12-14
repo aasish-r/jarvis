@@ -282,5 +282,5 @@ Some parts of Jarvis have no assistant access on purpose. You can still use them
 ## Numbers
 
 - 92 actions the assistant can choose from.
-- 29 more are hidden helpers it uses only to undo a change.
+- 31 more are hidden helpers it uses only to undo a change.
 - 20 areas covered, 12 left out on purpose (most of those are internal plumbing).

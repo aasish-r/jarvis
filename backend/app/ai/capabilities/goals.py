@@ -271,12 +271,12 @@ async def _preview_delete(context: CapabilityContext, params: DeleteGoalInput) -
         return CapabilityPreview(
             summary=(
                 f"Delete '{goal.name}'? Its {commitments} {noun} will keep repeating "
-                "as ordinary tasks."
+                "as ordinary tasks until you undo the delete, which links them back."
             ),
             items=[ConfirmationItem(id=goal.id, label=goal.name)],
         )
     return CapabilityPreview(
-        summary=f"Delete '{goal.name}'? This cannot be undone.",
+        summary=f"Delete '{goal.name}'? You can undo this.",
         items=[ConfirmationItem(id=goal.id, label=goal.name)],
     )
 
@@ -289,16 +289,55 @@ async def _run_delete(context: CapabilityContext, params: DeleteGoalInput) -> Ca
     name = goal.name
     detached = await goals_service.delete_goal(context.db, goal)
     output = DeleteGoalOutput(goal_id=params.goal_id, name=name, commitments_detached=detached)
-    return CapabilityResult(output=output.model_dump())
+    # The delete is soft (#576): the goal's habits and progress notes keep their
+    # goal_id, so restoring the goal re-links them with nothing more to record.
+    return CapabilityResult(
+        output=output.model_dump(),
+        undo=UndoSpec(capability="goals.restore_deleted", params={"goal_id": params.goal_id}),
+    )
 
 
 delete_goal_capability = Capability(
     name="goals.delete",
     label="Delete goal",
-    description=("Delete a goal. Destructive: requires confirmation; cannot be undone."),
+    description=("Delete a goal. Destructive: requires confirmation; undoable."),
     input_schema=DeleteGoalInput,
     output_schema=DeleteGoalOutput,
     permission_scope=PermissionScope.destructive,
     preview=_preview_delete,
     run=_run_delete,
+)
+
+
+class RestoreDeletedGoalInput(BaseModel):
+    goal_id: str = Field(description="Id of the soft-deleted goal to restore.")
+
+
+class RestoreDeletedGoalOutput(BaseModel):
+    goal_id: str
+    name: str
+
+
+@typed_runner(RestoreDeletedGoalInput)
+async def _run_restore_deleted(
+    context: CapabilityContext, params: RestoreDeletedGoalInput
+) -> CapabilityResult:
+    goal = await goals_service.restore_goal(context.db, context.user_id, params.goal_id)
+    if goal is None:
+        raise ValueError(f"goal '{params.goal_id}' not found")
+    output = RestoreDeletedGoalOutput(goal_id=goal.id, name=goal.name)
+    return CapabilityResult(output=output.model_dump())
+
+
+restore_deleted_goal_capability = Capability(
+    name="goals.restore_deleted",
+    description=(
+        "Internal: restore a soft-deleted goal with its habits and progress notes. "
+        "Used only to undo a delete and never called directly."
+    ),
+    input_schema=RestoreDeletedGoalInput,
+    output_schema=RestoreDeletedGoalOutput,
+    permission_scope=PermissionScope.write,
+    run=_run_restore_deleted,
+    hidden=True,
 )

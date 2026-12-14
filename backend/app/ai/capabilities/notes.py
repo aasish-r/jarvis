@@ -483,17 +483,54 @@ async def _run_delete(context: CapabilityContext, params: DeleteNoteInput) -> Ca
     title = note.title
     await notes_service.delete_note(context.db, note)
     output = DeleteNoteOutput(note_id=params.note_id, title=title)
-    return CapabilityResult(output=output.model_dump())
+    return CapabilityResult(
+        output=output.model_dump(),
+        undo=UndoSpec(capability="notes.restore_deleted", params={"note_id": params.note_id}),
+    )
 
 
 delete_note_capability = Capability(
     name="notes.delete",
     label="Delete note",
-    description=("Delete a saved note. Destructive: requires confirmation; cannot be undone."),
+    description=("Delete a saved note. Destructive: requires confirmation; undoable."),
     input_schema=DeleteNoteInput,
     output_schema=DeleteNoteOutput,
     permission_scope=PermissionScope.destructive,
     run=_run_delete,
+)
+
+
+class RestoreDeletedNoteInput(BaseModel):
+    note_id: str = Field(description="Id of the soft-deleted note to restore.")
+
+
+class RestoreDeletedNoteOutput(BaseModel):
+    note_id: str
+    title: str
+
+
+@typed_runner(RestoreDeletedNoteInput)
+async def _run_restore_deleted(
+    context: CapabilityContext, params: RestoreDeletedNoteInput
+) -> CapabilityResult:
+    note = await notes_service.restore_note(context.db, context.user_id, params.note_id)
+    if note is None:
+        raise ValueError(f"note '{params.note_id}' not found or its list is gone")
+    output = RestoreDeletedNoteOutput(note_id=note.id, title=note.title)
+    return CapabilityResult(output=output.model_dump())
+
+
+restore_deleted_note_capability = Capability(
+    name="notes.restore_deleted",
+    description=(
+        "Internal: restore a soft-deleted note with its comments. Used only to undo "
+        "a delete and never called directly."
+    ),
+    input_schema=RestoreDeletedNoteInput,
+    output_schema=RestoreDeletedNoteOutput,
+    permission_scope=PermissionScope.write,
+    run=_run_restore_deleted,
+    hidden=True,
 )
 
 

@@ -54,7 +54,7 @@ When you ask the assistant to show your goals, the list opens in the side panel.
 - "Delete the old travel goal."
 - "How was my week on the thesis goal?"
 
-Jarvis can mark a goal as completed. The Goals page itself only toggles between active and inactive. Deleting a goal shows a **Confirm** card that says how many habits will be detached, and it can't be undone. Other changes apply straight away with an **Undo** button. See [How Jarvis asks before acting](/start/trust-and-privacy/).
+Jarvis can mark a goal as completed. The Goals page itself only toggles between active and inactive. Deleting a goal shows a **Confirm** card that says how many habits will keep repeating as ordinary tasks, and it can be undone with **Undo**, which brings back its habits and progress notes. Other changes apply straight away with an **Undo** button. See [How Jarvis asks before acting](/start/trust-and-privacy/).
 
 See [everything the assistant can do](/assistant/capabilities/).
 

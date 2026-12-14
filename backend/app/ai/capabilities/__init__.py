@@ -53,6 +53,7 @@ from app.ai.capabilities.goals import (
     create_goal_capability,
     delete_goal_capability,
     list_goals_capability,
+    restore_deleted_goal_capability,
     update_goal_capability,
 )
 from app.ai.capabilities.health import (
@@ -84,6 +85,7 @@ from app.ai.capabilities.notes import (
     delete_note_list_capability,
     link_note_list_capability,
     list_note_lists_capability,
+    restore_deleted_note_capability,
     search_notes_capability,
     tag_note_capability,
     unlink_note_list_capability,
@@ -242,6 +244,7 @@ def build_default_registry() -> CapabilityRegistry:
         restore_session_capability,
         undo_focus_start_capability,
         list_goals_capability,
+        restore_deleted_goal_capability,
         create_goal_capability,
         update_goal_capability,
         delete_goal_capability,
@@ -252,6 +255,7 @@ def build_default_registry() -> CapabilityRegistry:
         forget_memory_capability,
         restore_memory_capability,
         clear_all_memories_capability,
+        restore_deleted_note_capability,
         search_notes_capability,
         list_note_lists_capability,
         add_note_capability,
