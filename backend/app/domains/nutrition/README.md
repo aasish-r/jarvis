@@ -21,7 +21,7 @@ Owns meal logs (`NutritionLog`) and their ingredients: what was eaten, its macro
 ## Endpoints
 
 - `/api/nutrition`: `POST /logs`, `GET/PATCH/DELETE /logs/{id}` (no list route since #578), `POST /skips`.
-- `/api/fitness` (legacy prefix, kept for wire compatibility): `GET /meals?date=`, `PATCH /meals/{id}`.
+- `/api/fitness` (legacy prefix, kept for wire compatibility): `GET /meals?date=` (confirmed logs of the day, skips included and marked `is_skipped`, so the web shows "Dinner — skipped" with Undo skip), `PATCH /meals/{id}`.
 
 ## Behavior and gotchas
 

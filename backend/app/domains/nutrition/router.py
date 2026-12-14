@@ -93,6 +93,7 @@ async def _serialize_meal(db: AsyncSession, log: NutritionLog) -> NutritionLogWi
         prepared_total_g=log.prepared_total_g,
         consumed_g=log.consumed_g,
         is_cheat_meal=log.is_cheat_meal,
+        is_skipped=log.is_skipped,
         notes=log.notes,
         status=log.status,
         ingredients=[MealIngredientItem.model_validate(r, from_attributes=True) for r in rows],

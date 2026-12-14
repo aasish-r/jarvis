@@ -211,3 +211,28 @@ async def test_zero_kcal_unresolved_excluded_from_totals(db, sample_user):
         log_date=date(2026, 5, 15),
     )
     assert log.total_kcal == 592
+
+
+async def test_meals_read_marks_a_skip_as_skipped(client):
+    """`GET /api/fitness/meals` carries `is_skipped`, so a skip is not shown as a
+    0 kcal meal (#581: the Health Day card's "Dinner — skipped" and Undo skip)."""
+    reg = await client.post(
+        "/api/auth/register",
+        json={
+            "email": "skip-read@example.com",
+            "password": "pass",  # pragma: allowlist secret
+            "name": "S",
+        },
+    )
+    headers = {"Authorization": f"Bearer {reg.json()['token']}"}
+    day = "2026-12-12"
+    skip = await client.post(
+        "/api/nutrition/skips", headers=headers, json={"date": day, "meal_type": "dinner"}
+    )
+    assert skip.status_code == 201, skip.text
+
+    meals = (await client.get("/api/fitness/meals", headers=headers, params={"date": day})).json()[
+        "meals"
+    ]
+
+    assert [(m["meal_type"], m["is_skipped"]) for m in meals] == [("dinner", True)]
