@@ -1,4 +1,4 @@
-import { useCallback } from "react";
+import { useCallback, useEffect } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { DayCard } from "../components/health/DayCard";
 import { HealthCard } from "../components/health/HealthCard";
@@ -42,7 +42,28 @@ export function Health() {
   const dayParam = searchParams.get("day");
   const pickedParam =
     dayParam && isValidIsoDate(dayParam) ? dayParam : undefined;
-  const { data: day, isPlaceholderData } = useHealthDay(pickedParam);
+  const {
+    data: day,
+    isPlaceholderData,
+    error: dayError,
+  } = useHealthDay(pickedParam);
+  // A day the server refuses (422: in the future) falls back to today instead
+  // of leaving the page without its strip and Day card.
+  const dayRefused =
+    (dayError as { response?: { status?: number } } | null)?.response
+      ?.status === 422;
+  useEffect(() => {
+    if (dayRefused && dayParam !== null) {
+      setSearchParams(
+        (current) => {
+          const next = new URLSearchParams(current);
+          next.delete("day");
+          return next;
+        },
+        { replace: true },
+      );
+    }
+  }, [dayRefused, dayParam, setSearchParams]);
   // Missing means today; the server says which day that is. While the next day
   // loads, the address already names it, so the strip and charts follow at once.
   const picked =

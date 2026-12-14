@@ -82,6 +82,39 @@ describe("DayCard", () => {
     expect(screen.getByText("Knee ache · severity 4")).toBeVisible();
   });
 
+  it("puts each row on its own line, an episode and the muted lines included", async () => {
+    renderCard(
+      day({
+        steps: 8420,
+        sleep_minutes: 420,
+        episodes: [
+          {
+            issue_id: "k",
+            title: "Knee ache",
+            severity: 6,
+            card_key: "condition:k",
+          },
+          {
+            issue_id: "k",
+            title: "Knee ache",
+            severity: 3,
+            card_key: "condition:k",
+          },
+        ],
+      }),
+    );
+    // The muted lines appear once the day's meal and workout reads settle.
+    await screen.findByText("No weigh-in");
+    const rows = [
+      screen.getByText("8,420 steps"),
+      screen.getByText("Knee ache · severity 6"),
+      screen.getByText("Knee ache · severity 3"),
+      screen.getByText("No weigh-in"),
+      screen.getByText("No meals"),
+    ];
+    for (const row of rows) expect(row.tagName).toBe("P");
+  });
+
   it("shows a shared viewer only episodes and cycle, with no everyday lines and no own-record reads (AC11)", async () => {
     renderCard(
       day({

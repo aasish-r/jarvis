@@ -102,33 +102,45 @@ export function DayCard({ day }: { day: HealthDay }) {
       </div>
 
       {settled && nothing ? (
-        <Text variant="muted">Nothing logged on {dayTitle(day.date)}.</Text>
+        <Text as="p" variant="muted">
+          Nothing logged on {dayTitle(day.date)}.
+        </Text>
       ) : null}
 
       {settled && own ? <DayMealsList meals={mealList} compact /> : null}
       {day.sleep_minutes !== null ? (
-        <Text variant="body">{sleepText(day.sleep_minutes)}</Text>
+        <Text as="p" variant="body">
+          {sleepText(day.sleep_minutes)}
+        </Text>
       ) : null}
       {day.steps !== null ? (
-        <Text variant="body">{day.steps.toLocaleString("en-US")} steps</Text>
+        <Text as="p" variant="body">
+          {day.steps.toLocaleString("en-US")} steps
+        </Text>
       ) : null}
       {settled && own ? <DayWorkoutsList workouts={workouts} compact /> : null}
       {day.weight_kg !== null ? (
-        <Text variant="body">{day.weight_kg} kg</Text>
+        <Text as="p" variant="body">
+          {day.weight_kg} kg
+        </Text>
       ) : null}
       {day.episodes.map((episode, index) => (
-        <Text key={`${episode.issue_id}-${index}`} variant="body">
+        <Text as="p" key={`${episode.issue_id}-${index}`} variant="body">
           {episode.title}
           {episode.severity !== null ? ` · severity ${episode.severity}` : ""}
         </Text>
       ))}
-      {day.cycle_line ? <Text variant="body">{day.cycle_line}</Text> : null}
+      {day.cycle_line ? (
+        <Text as="p" variant="body">
+          {day.cycle_line}
+        </Text>
+      ) : null}
 
       {settled && !nothing
         ? day.kinds
             .filter((kind) => !present[kind])
             .map((kind) => (
-              <Text key={kind} variant="muted">
+              <Text as="p" key={kind} variant="muted">
                 {KIND_ABSENT[kind]}
               </Text>
             ))

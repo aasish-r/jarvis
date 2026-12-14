@@ -289,6 +289,23 @@ describe("Health page", () => {
     expect(screen.getByRole("heading", { name: "Trends" })).toBeVisible();
   });
 
+  it("falls back to today when the address names a day the server refuses", async () => {
+    mocks.getHealthPage.mockResolvedValue(page());
+    mocks.getHealthDay.mockImplementation(async (day?: string) => {
+      if (day === "2999-01-01") {
+        throw Object.assign(new Error("Unprocessable"), {
+          response: { status: 422 },
+        });
+      }
+      return dayRead({ date: day ?? TODAY });
+    });
+    renderPage(undefined, "/health?day=2999-01-01");
+
+    expect(await screen.findByLabelText("Day Mon 14 Dec")).toBeVisible();
+    expect(screen.getByRole("group", { name: "Week" })).toBeVisible();
+    expect(screen.getByTestId("loc")).not.toHaveTextContent("day=");
+  });
+
   it("opens with the day in the address, and picking a day updates the address (AC10, AC3)", async () => {
     mocks.getHealthPage.mockResolvedValue(page());
     renderPage(undefined, "/health?day=2026-12-05");
