@@ -32,7 +32,7 @@ export function AcceptRejectControls({
       data-testid="accept-reject-controls"
       className={`absolute right-2 top-1/2 -translate-y-1/2 flex ${
         orientation === "horizontal" ? "flex-row" : "flex-col"
-      } gap-1`}
+      } gap-1 pointer-coarse:gap-5`}
       style={{
         opacity: visible ? 1 : 0,
         transition: prefersReducedMotion ? "none" : "opacity 150ms ease",
@@ -50,7 +50,7 @@ export function AcceptRejectControls({
           onAccept();
         }}
         disabled={disabled}
-        className="w-6 h-6 rounded-full bg-bg-card border border-border-default flex items-center justify-center hover:border-accent-umber hover:bg-accent-gold-pale transition-all disabled:cursor-not-allowed disabled:opacity-50"
+        className="relative w-6 h-6 rounded-full bg-bg-card after:absolute after:content-[''] pointer-coarse:after:-inset-[10px] border border-border-default flex items-center justify-center hover:border-accent-umber hover:bg-accent-gold-pale transition-all disabled:cursor-not-allowed disabled:opacity-50"
         style={{
           transition: prefersReducedMotion
             ? "none"
@@ -88,7 +88,7 @@ export function AcceptRejectControls({
           onReject();
         }}
         disabled={disabled}
-        className="w-6 h-6 rounded-full bg-bg-card border border-border-default flex items-center justify-center hover:border-accent-red hover:bg-danger-bg transition-all disabled:cursor-not-allowed disabled:opacity-50"
+        className="relative w-6 h-6 rounded-full bg-bg-card after:absolute after:content-[''] pointer-coarse:after:-inset-[10px] border border-border-default flex items-center justify-center hover:border-accent-red hover:bg-danger-bg transition-all disabled:cursor-not-allowed disabled:opacity-50"
         style={{
           transition: prefersReducedMotion
             ? "none"

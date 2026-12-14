@@ -10,7 +10,6 @@ interface Props {
   suggestedTime?: string | null;
   reasoning?: string | null;
   overdueDays?: number | null;
-  onAccept?: () => void;
   onClick: () => void;
 }
 
@@ -21,7 +20,6 @@ export function DraggableTaskChip({
   suggestedTime,
   reasoning,
   overdueDays,
-  onAccept,
   onClick,
 }: Props) {
   const {
@@ -114,17 +112,6 @@ export function DraggableTaskChip({
             </div>
           )}
         </div>
-        {onAccept && (
-          <button
-            onClick={(e) => {
-              e.stopPropagation();
-              onAccept();
-            }}
-            className="shrink-0 w-6 h-6 rounded bg-accent-umber text-text-oncard-dark text-body-sm flex items-center justify-center hover:opacity-80"
-          >
-            &#10003;
-          </button>
-        )}
       </div>
     </div>
   );

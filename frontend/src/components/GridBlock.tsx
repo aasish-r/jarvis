@@ -442,7 +442,9 @@ export function GridBlock({
                 event.stopPropagation();
                 if (canComplete) onComplete?.(blockId);
               }}
-              className={`relative z-10 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border text-xs ${
+              // 16px visible circle; the invisible ::after gives a 24px hit area
+              // with a mouse and 44px on touch (look A: controls 44px, #580).
+              className={`relative z-10 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border text-xs after:absolute after:-inset-1 after:content-[''] pointer-coarse:after:-inset-[14px] ${
                 isDone
                   ? "border-accent-umber bg-accent-umber text-text-oncard-dark"
                   : isUnansweredBlock
