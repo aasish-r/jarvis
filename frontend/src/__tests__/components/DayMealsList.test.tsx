@@ -560,7 +560,7 @@ describe("DayMealsList compact", () => {
   it("is flat rows with no heading, sections or expander, and keeps Delete (#581)", async () => {
     const { deleteNutritionLog } = await import("../../api/fitness");
     render(withQueryClient(<DayMealsList meals={[meal]} compact />));
-    expect(screen.getByText("paneer bhurji")).toBeVisible();
+    expect(screen.getByText(/— paneer bhurji$/)).toBeVisible();
     expect(screen.getByText("480 kcal")).toBeVisible();
     expect(screen.queryByRole("heading")).not.toBeInTheDocument();
     expect(screen.queryByText(/not tracked/)).not.toBeInTheDocument();
@@ -568,6 +568,26 @@ describe("DayMealsList compact", () => {
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
     fireEvent.click(screen.getByRole("button", { name: "Yes" }));
     await waitFor(() => expect(deleteNutritionLog).toHaveBeenCalledWith("m1"));
+  });
+
+  it("names the meal type, and falls back to the description when there is no name", () => {
+    render(
+      withQueryClient(
+        <DayMealsList
+          meals={[
+            {
+              ...meal,
+              id: "m2",
+              meal_type: "dinner",
+              meal_name: null,
+              description: "paneer tikka",
+            },
+          ]}
+          compact
+        />,
+      ),
+    );
+    expect(screen.getByText("Dinner — paneer tikka")).toBeVisible();
   });
 
   it("renders nothing for a day without meals", () => {

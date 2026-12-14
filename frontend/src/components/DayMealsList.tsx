@@ -94,7 +94,7 @@ export function DayMealsList({
               className="flex items-baseline justify-between gap-3 py-1 text-sm"
             >
               <span className="min-w-0 text-text-primary">
-                {m.meal_name ?? m.meal_type}
+                {compactLabel(m)}
               </span>
               <span className="flex shrink-0 items-baseline gap-3">
                 <span className="text-text-muted">
@@ -211,6 +211,17 @@ function MealSection({
       </ul>
     </section>
   );
+}
+
+/**
+ * A compact row has no section heading, so it names the meal type itself, like
+ * the skipped row: "Dinner — paneer tikka". A meal Jarvis logged often has no
+ * name, only the description the owner gave.
+ */
+function compactLabel(meal: NutritionLogWithIngredients): string {
+  const name = meal.meal_name || meal.description;
+  const type = capitalize(meal.meal_type);
+  return name ? `${type} — ${name}` : type;
 }
 
 function SkippedRow({ meal }: { meal: NutritionLogWithIngredients }) {

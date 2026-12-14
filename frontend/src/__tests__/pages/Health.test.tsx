@@ -280,7 +280,7 @@ describe("Health page", () => {
     renderPage();
 
     const card0 = await screen.findByLabelText("Day Mon 14 Dec");
-    expect(await screen.findByText("Oats")).toBeVisible();
+    expect(await screen.findByText("Breakfast — Oats")).toBeVisible();
     expect(card0).toHaveTextContent("1850 kcal · 92 g protein");
     expect(card0).toHaveTextContent("Slept 7h 20m");
     expect(card0).toHaveTextContent("72.4 kg");

@@ -165,6 +165,8 @@ export interface NutritionLogWithIngredients {
   date: string;
   meal_type: string;
   meal_name: string | null;
+  /** What the owner said they ate; a meal Jarvis logged may have no name. */
+  description?: string | null;
   consumed_at_time: string | null;
   total_kcal: number | null;
   total_protein_g: number | null;
