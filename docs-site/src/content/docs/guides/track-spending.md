@@ -66,7 +66,7 @@ The Money page shows tiles for **Spent**, **Invested**, **Came in**, **Moved bet
 
 Paying back a loan is not spending. A payment from your bank to your lender is counted as **Moved between yours**, and it lowers what you owe. What you owe is a **Loan** line in Today on Money (tap it for the rest) and never changes **Available**. See [Loans](/modules/money/#loans).
 
-If you spend from a prepaid balance, such as a FASTag or your Amazon Pay balance, it has a wallet line in Today with its balance. If Jarvis has not seen the balance yet, tap **Set balance** and type it; after that, payments and top-ups move it for you. A wallet is **not part of Available**. When Amazon Pay emails you a payment, Jarvis books it on your Amazon Pay wallet; if your bank or card also reports the same payment, you still see one row. Topping up your Amazon Pay balance from your bank is **Moved between yours**, not spending.
+If you spend from a prepaid balance, such as a FASTag or your Amazon Pay balance, it has a wallet line in Today with its balance. A FASTag's balance comes from your bank's toll alerts, which print it after every toll. If Jarvis has not seen the balance yet, tap **Set balance** and type it; after that, payments and top-ups move it for you. A wallet is **not part of Available**. When Amazon Pay emails you a payment, Jarvis books it on your Amazon Pay wallet; if your bank or card also reports the same payment, you still see one row. Topping up your Amazon Pay balance from your bank is **Moved between yours**, not spending.
 
 ## 5. Answer "Needs a look"
 
