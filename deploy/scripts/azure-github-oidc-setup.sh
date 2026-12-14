@@ -45,11 +45,11 @@ else
 fi
 az ad sp show --id "$app_id" >/dev/null 2>&1 || az ad sp create --id "$app_id" >/dev/null
 
-echo "==> Federated credentials (production environment + main branch)"
+echo "==> Federated credentials (production environment only)"
 existing_subjects="$(az ad app federated-credential list --id "$app_id" --query '[].subject' -o tsv 2>/dev/null || true)"
-for subject in \
-  "repo:${GITHUB_REPO}:environment:production" \
-  "repo:${GITHUB_REPO}:ref:refs/heads/main"; do
+# Only the production environment may log in: a branch subject would let any job
+# on main take this role.
+for subject in "repo:${GITHUB_REPO}:environment:production"; do
   credential_name="github-$(printf '%s' "$subject" | tr '/:' '--')"
   if grep -Fxq "$subject" <<<"$existing_subjects"; then
     echo "    exists: ${subject}"

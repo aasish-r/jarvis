@@ -297,8 +297,9 @@ One-time setup (requires `az login` + `gh auth login`):
 deploy/scripts/azure-github-oidc-setup.sh
 ```
 
-It creates/reuses a Microsoft Entra app `jarvis-github-deploy`, adds federated
-credentials for this repo's `production` environment and `main` branch, grants
+It creates/reuses a Microsoft Entra app `jarvis-github-deploy`, adds a federated
+credential for this repo's `production` environment only (which GitHub limits to
+`v*` tags), grants
 `Virtual Machine Contributor` on the resource group, and sets the production
 environment variables `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`,
 `AZURE_SUBSCRIPTION_ID`, `AZURE_RESOURCE_GROUP`, `AZURE_VM_NAME` (and removes the

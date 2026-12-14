@@ -48,7 +48,9 @@ export default defineConfig({
   use: {
     baseURL,
     timezoneId: ACCOUNT_TIMEZONE,
-    trace: "on-first-retry",
+    // Traces record the Authorization header, and CI reports are downloadable
+    // by anyone on this public repo.
+    trace: process.env.CI ? "off" : "on-first-retry",
     screenshot: "only-on-failure",
     video: "retain-on-failure",
   },
