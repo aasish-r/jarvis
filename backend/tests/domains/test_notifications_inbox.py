@@ -197,3 +197,20 @@ async def test_dismiss_cannot_remove_another_users_notification(
     response = await client.post(f"/api/notifications/{item.id}/dismiss", headers=auth_headers)
 
     assert response.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_dismissing_an_already_dismissed_notification_succeeds(client, auth_headers, db):
+    """A second tab still showing the item must be able to clear it (prod 2026-12-14)."""
+    from app.domains.notifications.service import create_weekly_ready
+
+    user_id = decode_token(auth_headers["Authorization"].removeprefix("Bearer "))["sub"]
+    item = await create_weekly_ready(db, user_id, date(2026, 7, 27), "summary-id")
+    first = await client.post(f"/api/notifications/{item.id}/dismiss", headers=auth_headers)
+    assert first.status_code == 200, first.text
+
+    again = await client.post(f"/api/notifications/{item.id}/dismiss", headers=auth_headers)
+
+    assert again.status_code == 200, again.text
+    assert again.json()["id"] == item.id
+    assert (await client.get("/api/notifications/inbox", headers=auth_headers)).json() == []

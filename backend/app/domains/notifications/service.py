@@ -236,17 +236,21 @@ async def mark_read(db: AsyncSession, user_id: str, notification_id: str) -> Not
 
 
 async def dismiss(db: AsyncSession, user_id: str, notification_id: str) -> Notification | None:
+    """Dismiss an inbox item; idempotent, so a stale second view can still clear it.
+
+    Returns None only when the item is not the user's or not an inbox kind.
+    """
     notification = await db.scalar(
         select(Notification).where(
             Notification.id == notification_id,
             Notification.user_id == user_id,
             Notification.kind.in_(INBOX_KINDS),
-            Notification.dismissed_at.is_(None),
         )
     )
     if notification is None:
         return None
-    notification.dismissed_at = datetime.now(UTC)
+    if notification.dismissed_at is None:
+        notification.dismissed_at = datetime.now(UTC)
     await db.flush()
     write_effect(EffectResource.notifications)
     return notification
