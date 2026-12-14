@@ -106,7 +106,11 @@ test("S3: Health has no text box, Capture button or pending-meal card", async ({
   await expect(main.getByRole("textbox")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Capture" })).toHaveCount(0);
   await expect(page.getByText(/pending meal/i)).toHaveCount(0);
-  await expect(main.getByRole("heading", { name: "Trends" })).toHaveCount(0);
+  // #581: the Health cards sit under one "Trends" heading (shown when there are
+  // cards), below the Day card. Never more than one section heading of its kind.
+  expect(
+    await main.getByRole("heading", { name: "Trends" }).count(),
+  ).toBeLessThanOrEqual(1);
 
   // One column: no two cards sit side by side.
   const cards = await main.getByRole("article").all();
