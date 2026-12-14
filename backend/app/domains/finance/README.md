@@ -1129,7 +1129,7 @@ is unchanged and shows no Comment. The Pane's review card uses the same amount r
      XX8003"); a toll's tag is the issuer's charge to its holder. Never an add-on / secondary /
      supplementary card, never digits that are only the other leg's ("sent to A/c XX4321",
      "from A/c XX9556 to A/c XX4321" when the model named 4321).
-   - **which kind of account**: a card alert is on a credit card; a bank or UPI alert is on a
+   - **which kind of account**: a card alert is on a credit card (a debit card's is not, below); a bank or UPI alert is on a
      bank account **unless the bank says the money moved on the owner's credit card**
      (`verify.own_card_last4`): a UPI payment made with a RuPay credit card ("debited from
      your HDFC Bank RuPay Credit Card XX1308", a refund "credited to your … Credit Card
@@ -1144,6 +1144,14 @@ is unchanged and shows no Comment. The Pane's review card uses the same amount r
      it never had a balance, every row on it is a captured Gmail expense from a UPI alert
      that the owner never edited, and no transfer leg, bill, card statement or loan report
      names it.
+     **A card alert on the owner's debit card is on a bank account** (`verify.on_debit_card`:
+     "your … Debit Card", and the body names no credit card): a debit card is a way into a
+     bank account, so the card's digits never name the account. Only digits the bank calls the
+     owner's account (`own_last4`) do; with none, the sender's one confirmed bank account is
+     it (`accounts.sole_account`, no balance taken: "available balance on your card" names no
+     account), and with none or several the row asks which. Before this every card alert was a
+     credit card (production: "HDFC Bank Credit Card ••2314", an ATM card's withdrawals and
+     spends); `requeue-v7` moved such rows (below).
    - **FASTag tolls** (`fastag.read`): toll wording **by the amount** (toll plaza / `TollPlaza` /
      toll transaction; a bare plaza / parking only in FASTag mail; never "toll plazas" marketing)
      **and** an Indian registration number (`TG08BG5569`: a 1–3 letter series, spaces allowed; no
@@ -1261,7 +1269,11 @@ is unchanged and shows no Comment. The Pane's review card uses the same amount r
    (`toll:<txn id>` or `toll:<vehicle>:<date>T<time>`): a return trip paying the same plaza the same
    amount the same day is two tolls, never a possible duplicate; the same alert twice merges. A
    toll with no key (`toll:rec:<record>`) is only ever a *possible* repeat of the same tag, plaza,
-   amount and day — asked, never merged.
+   amount and day — asked, never merged. **Alerts that state different times of day are two
+   payments** (`verify.stated_time`, kept on the candidate as `stated_time`: the time the model
+   read, only when the body states it; `verify.same_moment`): two ₹10,000 ATM withdrawals at
+   10:17:09 and 10:18:17 are two rows, never a strong or possible duplicate, while the same
+   alert twice (same time) still merges. A side with no stated time tells nothing apart.
    **Auto-book gate:** amount proven and anchored AND sender proven AND a confirmed account AND (a
    proven spend, or confidence ≥ 0.75) AND a type that agrees with the verb AND no failure language
    AND not a possible duplicate AND a money-moving kind → `posted`;
@@ -1320,12 +1332,20 @@ is unchanged and shows no Comment. The Pane's review card uses the same amount r
    `own-money-v1` runs once more; a failure rolls back and retries next pass);
    `user_edited` rows and rows whose type question the owner answered are never touched.
    **Requeue** (`requeue.py`, once per owner at the end of the next pass; marker source
-   `capture-requeue`, watermark `requeue-v6`; an owner already on `requeue-v1` runs v2 once,
+   `capture-requeue`, watermark `requeue-v7`; an owner already on `requeue-v1` runs v2 once,
    `requeue-v3` runs the same pass again for tolls the footer advice had ruled out, and
    `requeue-v4` runs it again after the review-queue audit — card tag, owner surname, payee
    history, shop-QR debits, differing references, a card bill already answered for its payee, and `requeue-v5` once every plain debit is
    spending, so rows waiting on "spending, family or money moved?" for a debit post as expense,
-   and `requeue-v6` once an Amazon Pay payment and a charge at another named payee stop asking):
+   and `requeue-v6` once an Amazon Pay payment and a charge at another named payee stop asking,
+   and `requeue-v7` for debit cards and told-apart alerts — see below):
+   under `requeue-v7`, first a live credit card (no statement format) every alert of which reads
+   today as the owner's debit card, with no bill, card statement, loan report, transfer leg or
+   owner-edited / non-Gmail row naming it, has its rows and candidates moved to the sender's one
+   confirmed bank account and is archived (`move_debit_card_rows`); then each alert merged as
+   "same account, amount, day and merchant" into a row whose alert states a different time is
+   booked again on its own from its stored reading (`split_told_apart`, the one requeue step that
+   makes a new row). Then,
    first every discovered, unarchived account that a stored alert on its rows proves is the
    owner's (`account_owned`, today's verification, no model call) is confirmed through the "Yes,
    mine" path (one savepoint per account: rows waiting only on it post, the rest ask their next

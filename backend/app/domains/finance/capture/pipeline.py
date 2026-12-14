@@ -33,7 +33,7 @@ from sqlalchemy.sql.elements import ColumnElement
 from app.core.effects import EffectResource, write_effect
 from app.core.time import user_tz
 from app.domains.finance import service as finance_service
-from app.domains.finance.capture import amazon_pay, fastag, hygiene
+from app.domains.finance.capture import amazon_pay, fastag, hygiene, verify
 from app.domains.finance.capture.accounts import at_institution
 from app.domains.finance.capture.candidate import (
     BOOKABLE_KINDS,
@@ -712,6 +712,42 @@ async def _without_distinct_reference(
     return [row for row in rows if not theirs.get(row.id) or mine in theirs[row.id]]
 
 
+# A strong amount-and-day match: the note on the alert merged into the row.
+SAME_PAYMENT_REASON = "same account, amount, day and merchant"
+
+
+async def _without_distinct_time(
+    db: AsyncSession,
+    user_id: str,
+    stated_time: str | None,
+    rows: list[FinanceTransaction],
+) -> list[FinanceTransaction]:
+    """Drop the rows whose alert states a different time of day than the candidate's.
+
+    Two ATM withdrawals a minute apart ("10:17:09", "10:18:17") are the same account,
+    amount, day and place, yet two payments. Only when both sides state a time; a
+    side without one proves nothing (``verify.same_moment``).
+    """
+    if not stated_time or not rows:
+        return rows
+    result = await db.execute(
+        select(FinanceCaptureCandidate.transaction_id, FinanceCaptureCandidate.stated_time).where(
+            FinanceCaptureCandidate.user_id == user_id,
+            FinanceCaptureCandidate.transaction_id.in_([row.id for row in rows]),
+            FinanceCaptureCandidate.stated_time.is_not(None),
+        )
+    )
+    theirs: dict[str, set[str]] = {}
+    for transaction_id, other in result.all():
+        theirs.setdefault(transaction_id, set()).add(other)
+    return [
+        row
+        for row in rows
+        if not theirs.get(row.id)
+        or any(verify.same_moment(stated_time, other) for other in theirs[row.id])
+    ]
+
+
 async def _find_exact_match(
     db: AsyncSession,
     user_id: str,
@@ -794,12 +830,16 @@ async def _find_exact_match(
                     reason="same tag, plaza, amount and day; possible duplicate",
                 )
         return MatchResult(kind="none")
+    # Two alerts that state different times of day are two payments.
+    rows = await _without_distinct_time(db, user_id, candidate.stated_time, rows)
+    if not rows:
+        return MatchResult(kind="none")
     for row in rows:
         if _row_matches_payee(row, candidate.merchant):
             return MatchResult(
                 kind="strong",
                 transaction_id=row.id,
-                reason="same account, amount, day and merchant",
+                reason=SAME_PAYMENT_REASON,
             )
     # Same amount and day, no merchant agreement: a repeat only when nothing
     # proves them two payments. Two different payment references do.
@@ -1146,6 +1186,7 @@ async def book_parsed(
         account_last4=parsed.account_last4,
         account_id=account.id if account is not None else None,
         reference_id=parsed.reference_id,
+        stated_time=parsed.stated_time,
         parser_version=parsed.parser_version,
         suggested_head_id=suggested_head.id if suggested_head is not None else None,
         note=parsed.note,

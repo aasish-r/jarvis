@@ -46,6 +46,8 @@ class ParsedCandidate:
     reference_id: str | None
     trusted: bool
     note: str | None = None
+    # The time of day the bank states ("10:17:09"), from ``verify.stated_time``.
+    stated_time: str | None = None
     title: str | None = None
     tags: tuple[str, ...] = ()
     counterparty: str | None = None

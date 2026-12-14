@@ -93,6 +93,15 @@ _NOT_A_CARD_CHARGE_RE = re.compile(
 
 # A bank alert about a card bill is about the card, not the savings account.
 _CARD_BILL_RE = re.compile(r"\bcredit\s*card\b|\bcard\s*(?:bill|payment|dues?)\b", re.IGNORECASE)
+# The owner's debit card as the instrument, in the bank's words ("using your HDFC Bank
+# Debit Card ending 2314", "debited from your HDFC Bank Debit Card"). A debit card is
+# a way into a bank account: its digits are the card's, never the account's.
+_OWN_DEBIT_CARD_RE = re.compile(r"\byour\b(?:\s+[A-Za-z]+){0,4}?\s+debit\s*card\b", re.IGNORECASE)
+_CREDIT_CARD_RE = re.compile(r"\bcredit\s*card\b", re.IGNORECASE)
+# A time of day as written ("10:17:09", "15:55", "3:55 PM").
+_TIME_OF_DAY_RE = re.compile(
+    r"(?<!\d)([01]?\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?(?!\d)(?:\s*([ap])\.?\s*m\b)?", re.IGNORECASE
+)
 
 AUTO_BOOK_CONFIDENCE = 0.75
 # An extracted date further than this from the received time is not believed;
@@ -266,6 +275,9 @@ class Assessment:
     sender_account_ok: bool = False
     # The masked 3-digit tail the body names ("Account XX947"), never a last-4.
     account_tail: str | None = None
+    # When the bank says the money moved ("10:17" or "10:17:09", 24-hour), only when
+    # the body states that time: two alerts that state different times are two payments.
+    stated_time: str | None = None
     extras: dict = field(default_factory=dict)
 
     def as_json(self) -> dict:
@@ -289,6 +301,7 @@ class Assessment:
             "confidence": self.confidence,
             "account_owned": self.account_owned,
             "account_tail": self.account_tail,
+            "stated_time": self.stated_time,
             **self.extras,
         }
 
@@ -352,6 +365,47 @@ def own_card_last4(body: str, *, direction: str | None = None) -> str | None:
         return None
     card = found.pop()
     return card if own_last4(body, direction=direction) in (None, card) else None
+
+
+def on_debit_card(body: str) -> bool:
+    """The bank says the money moved on the owner's debit card, and names no credit card.
+
+    "Thank you for using your HDFC Bank Debit Card ending 2314 for ATM withdrawal",
+    "Rs.3040.00 is debited from your HDFC Bank Debit Card ending 2314 at …".
+    """
+    return bool(_OWN_DEBIT_CARD_RE.search(body)) and not _CREDIT_CARD_RE.search(body)
+
+
+def _time_of(match: re.Match) -> str:
+    hour, minute, second, meridiem = match.groups()
+    hour_24 = int(hour) % 12 + (12 if meridiem.lower() == "p" else 0) if meridiem else int(hour)
+    stamp = f"{hour_24:02d}:{minute}"
+    return f"{stamp}:{second}" if second else stamp
+
+
+def stated_time(text: str | None, body: str) -> str | None:
+    """The time of day the model read (``"10:17:09"``, 24-hour), as the body states it,
+    else ``None``: a time the body never says proves nothing."""
+    match = _TIME_OF_DAY_RE.search(text or "")
+    if match is None:
+        return None
+    wanted = _time_of(match)
+    in_body = {
+        found
+        for found in (_time_of(each) for each in _TIME_OF_DAY_RE.finditer(body))
+        if found[:5] == wanted[:5] and (len(wanted) < 8 or found == wanted)
+    }
+    return in_body.pop() if len(in_body) == 1 else None
+
+
+def same_moment(left: str | None, right: str | None) -> bool:
+    """Whether two stated times may be one moment: unknown on either side may be,
+    otherwise the same minute, and the same second when both state seconds."""
+    if not left or not right:
+        return True
+    if left[:5] != right[:5]:
+        return False
+    return len(left) < 8 or len(right) < 8 or left == right
 
 
 def owns_last4(
@@ -676,6 +730,12 @@ def assess(
     last4 = last4_in_body(extraction.account_last4, body)
     if last4 is None and anchored_kind:
         last4 = own_last4(body, direction=direction)  # digits the model missed
+    if kind == "card_alert" and on_debit_card(body):
+        # A debit card spends from a bank account: the alert is on that account, and
+        # the card's digits never name it. Only digits the bank calls the owner's
+        # account count; with none, the sender's one bank account is found later.
+        account_kind = "bank"
+        last4 = own_last4(body, direction=direction)
     if account_kind == "bank":
         # The mail kind says bank, but the account kind is what the bank says the
         # money moved on: a UPI payment with a RuPay credit card is on the card.
@@ -779,6 +839,7 @@ def assess(
         "confidence": extraction.confidence,
         "account_owned": bool(owned and trusted),
         "account_tail": account_tail(body),
+        "stated_time": stated_time(extraction.occurred_at_text, body) if anchored_kind else None,
         "sender_account_ok": bool(
             klass == "bank"
             and institution not in NON_BANK_INSTITUTIONS
