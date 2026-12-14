@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useViewActionInvoker } from "../hooks/useViewActionInvoker";
 import { isTerminalStatus, taskStatusLabel } from "../lib/taskStatus";
-import { Button } from "../ui";
+import { Button, TaskRow } from "../ui";
 import type { ViewComponentAction } from "./registry";
 import { useViewActions } from "./ViewActionsContext";
 import type { TaskListViewItem } from "./TaskListView";
@@ -90,86 +90,81 @@ export function TaskSummaryList({
           isTerminalStatus(task.status) ||
           state === "complete" ||
           state === "skip";
+        const showActions =
+          available.length > 0 && state !== "pending" && state !== "delete";
         return (
-          <li
+          <TaskRow
             key={task.id}
-            className="rounded-md border border-border-subtle bg-bg-card px-3 py-2 shadow-sm"
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                {onOpenDetail ? (
-                  <button
-                    type="button"
-                    onClick={() => onOpenDetail(task)}
-                    className="text-left text-sm text-text-primary hover:text-accent-umber"
-                  >
-                    {task.title}
-                  </button>
-                ) : (
-                  <p className="text-sm text-text-primary">{task.title}</p>
+            density="compact"
+            testId="task-summary-row"
+            title={task.title}
+            hideToggle
+            onTitleClick={onOpenDetail ? () => onOpenDetail(task) : undefined}
+            className="rounded-md border-border-subtle bg-bg-card shadow-sm"
+            meta={
+              <div className="flex flex-wrap items-center gap-2">
+                {state && state !== "pending" && state !== "delete" && (
+                  <span className="rounded-pill bg-bg-chip px-2 py-0.5">
+                    {state === "complete" ? "done" : state}
+                  </span>
                 )}
-                <div className="mt-1 flex flex-wrap items-center gap-2 text-body-sm text-text-dim">
-                  {state && state !== "pending" && state !== "delete" && (
-                    <span className="rounded-pill bg-bg-chip px-2 py-0.5">
-                      {state === "complete" ? "done" : state}
-                    </span>
-                  )}
-                  {task.status && !state && (
-                    <span className="rounded-pill bg-bg-chip px-2 py-0.5">
-                      {taskStatusLabel(task.status)}
-                    </span>
-                  )}
-                  {task.life_area && (
-                    <span className="rounded-pill bg-bg-chip px-2 py-0.5">
-                      {task.life_area}
-                    </span>
-                  )}
-                  {typeof task.priority === "number" && (
-                    <span>P{task.priority}</span>
-                  )}
-                  {task.scheduled_date && (
-                    <span>Scheduled {task.scheduled_date}</span>
-                  )}
-                  {task.due_date && <span>Due {task.due_date}</span>}
-                </div>
+                {task.status && !state && (
+                  <span className="rounded-pill bg-bg-chip px-2 py-0.5">
+                    {taskStatusLabel(task.status)}
+                  </span>
+                )}
+                {task.life_area && (
+                  <span className="rounded-pill bg-bg-chip px-2 py-0.5">
+                    {task.life_area}
+                  </span>
+                )}
+                {typeof task.priority === "number" && (
+                  <span>P{task.priority}</span>
+                )}
+                {task.scheduled_date && (
+                  <span>Scheduled {task.scheduled_date}</span>
+                )}
+                {task.due_date && <span>Due {task.due_date}</span>}
               </div>
-              {available.length > 0 &&
-                state !== "pending" &&
-                state !== "delete" && (
-                  <div className="flex shrink-0 items-center gap-1">
-                    {available.map((actionId) => {
-                      const action = actions?.[actionId];
-                      if (!action) return null;
-                      const disabled =
-                        (actionId === "complete" || actionId === "skip") &&
-                        isDone;
-                      return (
-                        <Button
-                          key={actionId}
-                          variant="ghost"
-                          size="sm"
-                          data-testid={`task-action-${actionId}-${task.id}`}
-                          disabled={disabled}
-                          loading={busyKey === `${actionId}:${task.id}`}
-                          onClick={() => runAction(actionId, task.id)}
-                        >
-                          {state === actionId
-                            ? actionId === "complete"
-                              ? "Done"
-                              : ACTION_LABELS[actionId]
-                            : action.label}
-                        </Button>
-                      );
-                    })}
-                  </div>
-                )}
-            </div>
-            {state === "pending" && (
-              <p className="mt-1 text-body-sm text-text-dim">
-                Confirm in the panel.
-              </p>
-            )}
-          </li>
+            }
+            actions={
+              showActions ? (
+                <div className="flex shrink-0 items-center gap-1">
+                  {available.map((actionId) => {
+                    const action = actions?.[actionId];
+                    if (!action) return null;
+                    const disabled =
+                      (actionId === "complete" || actionId === "skip") &&
+                      isDone;
+                    return (
+                      <Button
+                        key={actionId}
+                        variant="ghost"
+                        size="sm"
+                        data-testid={`task-action-${actionId}-${task.id}`}
+                        disabled={disabled}
+                        loading={busyKey === `${actionId}:${task.id}`}
+                        onClick={() => runAction(actionId, task.id)}
+                      >
+                        {state === actionId
+                          ? actionId === "complete"
+                            ? "Done"
+                            : ACTION_LABELS[actionId]
+                          : action.label}
+                      </Button>
+                    );
+                  })}
+                </div>
+              ) : undefined
+            }
+            footer={
+              state === "pending" ? (
+                <p className="text-body-sm text-text-dim">
+                  Confirm in the panel.
+                </p>
+              ) : undefined
+            }
+          />
         );
       })}
     </ul>

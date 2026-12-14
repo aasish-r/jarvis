@@ -61,6 +61,8 @@ export {
   TaskRow,
   TaskRowMenu,
   type TaskRowProps,
+  type TaskRowDensity,
+  type TaskRowRootProps,
   type TaskRowState,
   type TaskRowMenuItem,
 } from "./TaskRow";

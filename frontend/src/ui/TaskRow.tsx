@@ -3,8 +3,11 @@ import {
   useEffect,
   useRef,
   useState,
+  type CSSProperties,
+  type HTMLAttributes,
   type KeyboardEvent,
   type ReactNode,
+  type Ref,
 } from "react";
 import { cn } from "./cn";
 import { IconButton } from "./IconButton";
@@ -33,8 +36,52 @@ export interface TaskRowMenuItem {
   separated?: boolean;
 }
 
+/**
+ * `row` is the full 56px list row (Today). `compact` is the card form used by
+ * the task cards, board cards, task summaries and the whiteboard: same parts,
+ * top-aligned, bordered, sized by its content. The caller adds the surface
+ * (background, border colour, radius) through `className`.
+ */
+export type TaskRowDensity = "row" | "compact";
+
+/** Props a surface may put on the row's root element (drag, click, key, aria). */
+export type TaskRowRootProps = HTMLAttributes<HTMLElement> &
+  Record<`data-${string}`, string | number | boolean | undefined>;
+
 export interface TaskRowProps {
   title: string;
+  density?: TaskRowDensity;
+  /** The root element: a list item by default; cards use `div` or `article`. */
+  as?: "li" | "div" | "article";
+  /** Merged onto the root for drag surfaces, click and key handling, ARIA. */
+  rootProps?: TaskRowRootProps;
+  rootRef?: Ref<HTMLElement>;
+  style?: CSSProperties;
+  /** Extra non-conflicting classes for the surface (colour, cursor, opacity). */
+  className?: string;
+  /** Leading slot, before the circle: a drag handle. */
+  dragHandle?: ReactNode;
+  /** A small line above the title ("#42"). */
+  eyebrow?: ReactNode;
+  /** Draw no circle (a surface whose complete control lives in `actions`). */
+  hideToggle?: boolean;
+  /**
+   * Keep a spacer where the circle would be, so a row with no complete control
+   * (a missed day) still lines up with its neighbours.
+   */
+  toggleSpacer?: boolean;
+  /** Whether pressing the circle on a done row reopens it (`aria-pressed`). */
+  reopenable?: boolean;
+  /** Make the title a button (opens the detail). */
+  onTitleClick?(): void;
+  /** Extra right-hand controls, after the note and before the menu. */
+  actions?: ReactNode;
+  /** Full-width content under the row (a footer strip, a pending hint). */
+  footer?: ReactNode;
+  /** Decoration laid over the row (tape, pin); rendered first, absolutely placed. */
+  decor?: ReactNode;
+  /** Strike style for done: the hand-drawn path, or a plain line-through. */
+  strike?: "drawn" | "line";
   state?: TaskRowState;
   /** The quiet line under the title ("Work · Started"). */
   meta?: ReactNode;
@@ -197,6 +244,22 @@ export function TaskRowMenu({
 
 export function TaskRow({
   title,
+  density = "row",
+  as = "li",
+  rootProps,
+  rootRef,
+  style,
+  className,
+  dragHandle,
+  eyebrow,
+  hideToggle = false,
+  toggleSpacer = false,
+  reopenable = true,
+  onTitleClick,
+  actions,
+  footer,
+  decor,
+  strike = "drawn",
   state = "open",
   meta,
   note,
@@ -210,34 +273,78 @@ export function TaskRow({
   const circleLabel =
     toggleLabel ??
     (state === "done" ? `Mark ${title} not done` : `Complete ${title}`);
+  const compact = density === "compact";
+  const Root = as as "div";
+  const titleText = (
+    <Text
+      as="span"
+      variant="body"
+      tone={state === "open" ? "primary" : "muted"}
+      className={cn(
+        "block wrap-anywhere",
+        state === "done" && strike === "line" && "line-through",
+      )}
+    >
+      {title}
+    </Text>
+  );
   return (
-    <li
+    <Root
+      {...rootProps}
+      ref={rootRef as Ref<HTMLDivElement>}
+      style={style}
       data-testid={testId ?? "task-row"}
       data-state={state}
       className={cn(
-        "group/row flex min-h-14 items-center gap-1 rounded-lg px-2 hover:bg-bg-hover focus-within:bg-bg-hover",
+        compact
+          ? "group/row flex flex-wrap items-start gap-1 border p-2 transition-colors"
+          : "group/row flex min-h-14 items-center gap-1 rounded-lg px-2 hover:bg-bg-hover focus-within:bg-bg-hover",
         state === "skipped" && "opacity-70",
+        className,
       )}
     >
-      <IconButton
-        label={circleLabel}
-        aria-pressed={state === "done"}
-        disabled={busy || !onToggle}
-        onClick={onToggle}
-      >
-        <Circle state={state} />
-      </IconButton>
-      <div className="min-w-0 flex-1 py-2">
-        <span className="relative inline-block max-w-full">
-          <Text
-            as="span"
-            variant="body"
-            tone={state === "open" ? "primary" : "muted"}
-            className="block wrap-anywhere"
-          >
-            {title}
+      {decor}
+      {dragHandle}
+      {hideToggle ? null : toggleSpacer ? (
+        <span aria-hidden="true" className="h-11 w-11 shrink-0" />
+      ) : (
+        <IconButton
+          label={circleLabel}
+          aria-pressed={reopenable ? state === "done" : undefined}
+          disabled={busy || !onToggle}
+          onPointerDown={compact ? (e) => e.stopPropagation() : undefined}
+          onKeyDown={compact ? (e) => e.stopPropagation() : undefined}
+          onClick={
+            compact
+              ? (e) => {
+                  e.stopPropagation();
+                  onToggle?.();
+                }
+              : onToggle
+          }
+        >
+          <Circle state={state} />
+        </IconButton>
+      )}
+      <div className={cn("min-w-0 flex-1", compact ? "py-2.5" : "py-2")}>
+        {eyebrow ? (
+          <Text as="div" variant="muted">
+            {eyebrow}
           </Text>
-          {state === "done" ? <StrikeThrough /> : null}
+        ) : null}
+        <span className="relative inline-block max-w-full">
+          {onTitleClick ? (
+            <button
+              type="button"
+              onClick={onTitleClick}
+              className="block max-w-full text-left hover:text-accent-umber"
+            >
+              {titleText}
+            </button>
+          ) : (
+            titleText
+          )}
+          {state === "done" && strike === "drawn" ? <StrikeThrough /> : null}
         </span>
         {meta ? (
           <Text as="div" variant="muted">
@@ -246,10 +353,15 @@ export function TaskRow({
         ) : null}
       </div>
       {note ? (
-        <Text as="span" variant="muted" className="shrink-0 pr-1">
+        <Text
+          as="span"
+          variant="muted"
+          className={cn("shrink-0 pr-1", compact && "pt-3")}
+        >
           {note}
         </Text>
       ) : null}
+      {actions}
       {menu && menu.length > 0 ? (
         <TaskRowMenu
           items={menu}
@@ -257,6 +369,7 @@ export function TaskRow({
           alwaysVisible={state === "skipped"}
         />
       ) : null}
-    </li>
+      {footer ? <div className="w-full">{footer}</div> : null}
+    </Root>
   );
 }

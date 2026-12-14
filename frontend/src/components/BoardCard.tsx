@@ -7,6 +7,7 @@ import {
   type TaskBadgeId,
 } from "../lib/taskPresentation";
 import type { BoardStatus, TaskResponse } from "../types/tasks";
+import { TaskRow } from "../ui";
 import { LifeAreaChip } from "./LifeAreaChip";
 
 interface Props {
@@ -52,38 +53,8 @@ export function BoardCard({ task, column, onOpen, completing = false }: Props) {
     opacity: isDragging ? 0.4 : 1,
   };
 
-  return (
-    <div
-      ref={setNodeRef}
-      style={style}
-      {...attributes}
-      {...listeners}
-      data-task-id={task.id}
-      className={`group relative bg-bg-card border border-border-default rounded-lg p-2.5 mb-2 transition-colors hover:border-border-focus cursor-grab active:cursor-grabbing ${borderClass} ${completing ? "motion-safe:opacity-0 motion-safe:transition-opacity motion-safe:duration-200" : ""}`}
-      onClick={(e) => {
-        // Only open detail on plain clicks — dnd-kit filters out drags before
-        // firing click, but guard against accidental clicks during drag.
-        if (isDragging) return;
-        // `e.detail` === 0 for synthetic keyboard activations; ignore those.
-        if (e.detail === 0) return;
-        onOpen(task);
-      }}
-      role="button"
-      tabIndex={0}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          onOpen(task);
-        }
-      }}
-    >
-      <div>
-        <p className="text-xs text-text-dim">#{task.reference_number}</p>
-        <p className="text-body-sm leading-snug text-text-primary">
-          {task.title}
-        </p>
-      </div>
-
+  const meta = (
+    <>
       <div className="flex flex-wrap gap-1.5 mt-1.5">
         {badgeFor("priority") && (
           <span className="text-xs px-1.5 py-0.5 rounded-lg bg-bg-chip text-text-muted">
@@ -127,6 +98,42 @@ export function BoardCard({ task, column, onOpen, completing = false }: Props) {
           due {formatDate(task.due_date)}
         </p>
       )}
-    </div>
+    </>
+  );
+
+  return (
+    <TaskRow
+      as="div"
+      density="compact"
+      rootRef={setNodeRef}
+      style={style}
+      rootProps={{
+        ...attributes,
+        ...listeners,
+        "data-task-id": task.id,
+        onClick: (e) => {
+          // Only open detail on plain clicks — dnd-kit filters out drags before
+          // firing click, but guard against accidental clicks during drag.
+          if (isDragging) return;
+          // `e.detail` === 0 for synthetic keyboard activations; ignore those.
+          if (e.detail === 0) return;
+          onOpen(task);
+        },
+        role: "button",
+        tabIndex: 0,
+        onKeyDown: (e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            onOpen(task);
+          }
+        },
+      }}
+      testId="board-card"
+      title={task.title}
+      eyebrow={`#${task.reference_number}`}
+      hideToggle
+      meta={meta}
+      className={`group relative bg-bg-card border-border-default rounded-lg mb-2 hover:border-border-focus cursor-grab active:cursor-grabbing ${borderClass} ${completing ? "motion-safe:opacity-0 motion-safe:transition-opacity motion-safe:duration-200" : ""}`}
+    />
   );
 }

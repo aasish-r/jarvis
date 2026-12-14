@@ -13,6 +13,7 @@ import {
   MenuSeparator,
   Popover,
   SectionLabel,
+  TaskRow,
   Text,
   cn,
 } from "../ui";
@@ -201,212 +202,229 @@ export function WhiteboardCard({
     action();
   }
 
-  return (
-    <article
-      {...dragSurfaceProps}
-      data-testid={`whiteboard-card-${card.task_id}`}
-      data-zone={card.zone}
-      data-note-color={card.note_color ?? "auto"}
-      data-note-tilt={canvas ? tilt : 0}
-      aria-busy={busy || undefined}
-      onClick={
-        handlers?.onOpen
-          ? (event) => {
-              // A control is its own target: only a press on the paper body
-              // opens the card. The menu lives in a portal, so its items still
-              // bubble through this handler — the closest() guard covers them.
-              const target = event.target as HTMLElement;
-              if (target.closest("button, [role='menuitem'], [role='menu']")) {
-                return;
-              }
-              handlers.onOpen?.();
-            }
-          : undefined
-      }
-      onContextMenu={
-        canvas && handlers
-          ? (event) => {
-              event.preventDefault();
-              setMenuPosition({ x: event.clientX, y: event.clientY });
-              setMenuOpen(true);
-            }
-          : undefined
-      }
-      onPointerEnter={() => setHovered(true)}
-      onPointerLeave={() => {
-        setHovered(false);
-        setFocused(false);
-      }}
-      onFocus={() => setFocused(true)}
-      onBlur={() => setFocused(false)}
-      style={noteStyle}
-      className={cn(
-        "relative flex flex-col gap-1.5 rounded-sm border p-3 shadow-sm",
-        canvas && "w-full max-w-[320px] hover:shadow-floating",
-        draggable && "cursor-grab select-none active:cursor-grabbing",
-        effectiveTint,
-        assistant && "border-dashed",
-        dragging && "shadow-floating",
-      )}
-    >
-      {canvas && !crossedOff ? (
-        assistant ? (
-          // Paper tape, not colour, marks provenance — the footer says the rest.
-          <span
-            aria-hidden="true"
-            data-testid="whiteboard-assistant-tape"
-            className="absolute -top-1.5 left-5 z-10 h-2 w-9 -rotate-2 rounded-sm border border-accent-umber/30 bg-accent-gold-pale"
-          />
-        ) : (
-          <span
-            aria-hidden="true"
-            data-testid="whiteboard-card-pin"
-            className="absolute -top-1 left-1/2 z-10 h-2 w-2 -translate-x-1/2 rounded-pill bg-accent-gold-soft shadow-sm ring-1 ring-accent-umber/60"
-          />
-        )
-      ) : null}
-
-      <div className="flex items-center gap-1">
-        {layout === "mobile" ? (
-          <span
-            data-testid={`whiteboard-note-dot-${card.task_id}`}
-            data-note-tint={card.note_color ?? "auto"}
-            aria-hidden="true"
-            className={cn("h-2 w-2 shrink-0 rounded-pill", dotTint)}
-          />
-        ) : null}
-        {dragHandleProps ? (
-          <IconButton
-            label={`Drag ${card.reference}`}
-            className="cursor-grab active:cursor-grabbing"
-            {...dragHandleProps}
-          >
-            ⠿
-          </IconButton>
-        ) : null}
-        <SectionLabel>{card.reference}</SectionLabel>
-        <div className="ml-auto flex items-center gap-1.5">
-          {layout === "canvas" && handlers?.onComplete && !crossedOff ? (
-            <IconButton
-              label={`Complete ${card.title}`}
-              disabled={busy}
-              // A press on a control is a click, never the start of a card drag.
-              onPointerDown={(event) => event.stopPropagation()}
-              onClick={handlers.onComplete}
-              className="rounded-pill border border-border-default"
-            >
-              <span
-                aria-hidden="true"
-                className="h-2.5 w-2.5 rounded-pill border border-text-dim"
-              />
-            </IconButton>
-          ) : null}
-          {layout === "canvas" && handlers?.onRestore && crossedOff ? (
-            <IconButton
-              label={`Restore ${card.title}`}
-              disabled={busy}
-              onClick={handlers.onRestore}
-            >
-              ↺
-            </IconButton>
-          ) : null}
-          {layout === "canvas" && handlers ? (
-            <span
-              ref={menuAnchor}
-              className="inline-flex"
-              onPointerDown={(event) => event.stopPropagation()}
-            >
-              <IconButton
-                label={`Card actions for ${card.reference}`}
-                aria-haspopup="menu"
-                aria-expanded={menuOpen}
-                onClick={openMenu}
-              >
-                ⋯
-              </IconButton>
-            </span>
-          ) : null}
-        </div>
-      </div>
-
-      <Text
-        as="p"
-        variant={crossedOff ? "muted" : "body-strong"}
-        className={cn("leading-snug", crossedOff && "line-through")}
+  const completeButton =
+    handlers?.onComplete && !crossedOff ? (
+      <IconButton
+        label={`Complete ${card.title}`}
+        disabled={busy}
+        // A press on a control is a click, never the start of a card drag.
+        onPointerDown={(event) => event.stopPropagation()}
+        onClick={handlers.onComplete}
+        className="rounded-pill border border-border-default"
       >
-        {card.title}
-      </Text>
+        <span
+          aria-hidden="true"
+          className="h-2.5 w-2.5 rounded-pill border border-text-dim"
+        />
+      </IconButton>
+    ) : null;
+  const restoreButton =
+    handlers?.onRestore && crossedOff ? (
+      <IconButton
+        label={`Restore ${card.title}`}
+        disabled={busy}
+        onClick={handlers.onRestore}
+      >
+        ↺
+      </IconButton>
+    ) : null;
 
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <LifeAreaChip lifeArea={card.life_area} />
-        {repeatBadge ? <Text variant="label">{repeatBadge}</Text> : null}
-        {dayToken ? (
-          <Text variant="label" aria-label={dayToken.ariaLabel}>
-            {dayToken.label}
-          </Text>
+  const actions =
+    layout === "canvas" ? (
+      <div className="ml-auto flex shrink-0 items-center gap-1.5">
+        {completeButton}
+        {restoreButton}
+        {handlers ? (
+          <span
+            ref={menuAnchor}
+            className="inline-flex"
+            onPointerDown={(event) => event.stopPropagation()}
+          >
+            <IconButton
+              label={`Card actions for ${card.reference}`}
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              onClick={openMenu}
+            >
+              ⋯
+            </IconButton>
+          </span>
         ) : null}
-        {card.estimated_minutes !== null ? (
-          <Text variant="micro">{card.estimated_minutes} min</Text>
-        ) : null}
-        {card.carried_days > 0 ? (
-          <Text variant="micro">{carriedLabel(card.carried_days)}</Text>
-        ) : null}
-        {card.deferred_count > 0 ? (
-          <Text variant="micro">moved {card.deferred_count}×</Text>
-        ) : null}
-        {crossedOff && card.completed_at ? (
-          <Text variant="micro">
-            crossed off {formatDoneTime(card.completed_at)}
-          </Text>
-        ) : null}
-        {assistant ? <Text variant="micro">Jarvis added this</Text> : null}
       </div>
+    ) : undefined;
 
-      {layout === "mobile" && handlers ? (
-        <div className="mt-0.5 flex items-center gap-1 border-t border-border-subtle pt-1.5">
-          {card.zone === "today" ? (
-            <>
-              <IconButton
-                label={`Move ${card.title} earlier`}
-                disabled={busy || !handlers.canMoveEarlier}
-                onClick={handlers.onMoveEarlier}
-              >
-                ↑
-              </IconButton>
-              <IconButton
-                label={`Move ${card.title} later`}
-                disabled={busy || !handlers.canMoveLater}
-                onClick={handlers.onMoveLater}
-              >
-                ↓
-              </IconButton>
-            </>
-          ) : null}
-          {!crossedOff && handlers.onComplete ? (
-            <IconButton
-              label={`Complete ${card.title}`}
-              disabled={busy}
-              onClick={handlers.onComplete}
-              className="rounded-pill border border-border-default"
-            >
+  return (
+    <>
+      <TaskRow
+        as="article"
+        density="compact"
+        rootProps={{
+          ...dragSurfaceProps,
+          "data-zone": card.zone,
+          "data-note-color": card.note_color ?? "auto",
+          "data-note-tilt": canvas ? tilt : 0,
+          "aria-busy": busy || undefined,
+          onClick: handlers?.onOpen
+            ? (event) => {
+                // A control is its own target: only a press on the paper body
+                // opens the card. The menu lives in a portal, so its items
+                // still bubble through this handler: the closest() guard
+                // covers them.
+                const target = event.target as HTMLElement;
+                if (
+                  target.closest("button, [role='menuitem'], [role='menu']")
+                ) {
+                  return;
+                }
+                handlers.onOpen?.();
+              }
+            : undefined,
+          onContextMenu:
+            canvas && handlers
+              ? (event) => {
+                  event.preventDefault();
+                  setMenuPosition({ x: event.clientX, y: event.clientY });
+                  setMenuOpen(true);
+                }
+              : undefined,
+          onPointerEnter: () => setHovered(true),
+          onPointerLeave: () => {
+            setHovered(false);
+            setFocused(false);
+          },
+          onFocus: () => setFocused(true),
+          onBlur: () => setFocused(false),
+        }}
+        style={noteStyle}
+        testId={`whiteboard-card-${card.task_id}`}
+        title={card.title}
+        state={crossedOff ? "done" : "open"}
+        strike="line"
+        hideToggle
+        dragHandle={
+          <>
+            {layout === "mobile" ? (
               <span
+                data-testid={`whiteboard-note-dot-${card.task_id}`}
+                data-note-tint={card.note_color ?? "auto"}
                 aria-hidden="true"
-                className="h-2.5 w-2.5 rounded-pill border border-text-dim"
+                className={cn("mt-4 h-2 w-2 shrink-0 rounded-pill", dotTint)}
               />
-            </IconButton>
-          ) : null}
-          {crossedOff && handlers.onRestore ? (
-            <IconButton
-              label={`Restore ${card.title}`}
-              disabled={busy}
-              onClick={handlers.onRestore}
-            >
-              ↺
-            </IconButton>
-          ) : null}
-        </div>
-      ) : null}
-
+            ) : null}
+            {dragHandleProps ? (
+              <IconButton
+                label={`Drag ${card.reference}`}
+                className="cursor-grab active:cursor-grabbing"
+                {...dragHandleProps}
+              >
+                ⠿
+              </IconButton>
+            ) : null}
+          </>
+        }
+        eyebrow={<SectionLabel>{card.reference}</SectionLabel>}
+        decor={
+          <>
+            {canvas && !crossedOff ? (
+              assistant ? (
+                // Paper tape, not colour, marks provenance — the footer says the rest.
+                <span
+                  aria-hidden="true"
+                  data-testid="whiteboard-assistant-tape"
+                  className="absolute -top-1.5 left-5 z-10 h-2 w-9 -rotate-2 rounded-sm border border-accent-umber/30 bg-accent-gold-pale"
+                />
+              ) : (
+                <span
+                  aria-hidden="true"
+                  data-testid="whiteboard-card-pin"
+                  className="absolute -top-1 left-1/2 z-10 h-2 w-2 -translate-x-1/2 rounded-pill bg-accent-gold-soft shadow-sm ring-1 ring-accent-umber/60"
+                />
+              )
+            ) : null}
+          </>
+        }
+        meta={
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <LifeAreaChip lifeArea={card.life_area} />
+            {repeatBadge ? <Text variant="label">{repeatBadge}</Text> : null}
+            {dayToken ? (
+              <Text variant="label" aria-label={dayToken.ariaLabel}>
+                {dayToken.label}
+              </Text>
+            ) : null}
+            {card.estimated_minutes !== null ? (
+              <Text variant="micro">{card.estimated_minutes} min</Text>
+            ) : null}
+            {card.carried_days > 0 ? (
+              <Text variant="micro">{carriedLabel(card.carried_days)}</Text>
+            ) : null}
+            {card.deferred_count > 0 ? (
+              <Text variant="micro">moved {card.deferred_count}×</Text>
+            ) : null}
+            {crossedOff && card.completed_at ? (
+              <Text variant="micro">
+                crossed off {formatDoneTime(card.completed_at)}
+              </Text>
+            ) : null}
+            {assistant ? <Text variant="micro">Jarvis added this</Text> : null}
+          </div>
+        }
+        actions={actions}
+        footer={
+          layout === "mobile" && handlers ? (
+            <div className="mt-0.5 flex items-center gap-1 border-t border-border-subtle pt-1.5">
+              {card.zone === "today" ? (
+                <>
+                  <IconButton
+                    label={`Move ${card.title} earlier`}
+                    disabled={busy || !handlers.canMoveEarlier}
+                    onClick={handlers.onMoveEarlier}
+                  >
+                    ↑
+                  </IconButton>
+                  <IconButton
+                    label={`Move ${card.title} later`}
+                    disabled={busy || !handlers.canMoveLater}
+                    onClick={handlers.onMoveLater}
+                  >
+                    ↓
+                  </IconButton>
+                </>
+              ) : null}
+              {!crossedOff && handlers.onComplete ? (
+                <IconButton
+                  label={`Complete ${card.title}`}
+                  disabled={busy}
+                  onClick={handlers.onComplete}
+                  className="rounded-pill border border-border-default"
+                >
+                  <span
+                    aria-hidden="true"
+                    className="h-2.5 w-2.5 rounded-pill border border-text-dim"
+                  />
+                </IconButton>
+              ) : null}
+              {crossedOff && handlers.onRestore ? (
+                <IconButton
+                  label={`Restore ${card.title}`}
+                  disabled={busy}
+                  onClick={handlers.onRestore}
+                >
+                  ↺
+                </IconButton>
+              ) : null}
+            </div>
+          ) : null
+        }
+        className={cn(
+          "relative rounded-sm shadow-sm",
+          canvas && "w-full max-w-[320px] hover:shadow-floating",
+          draggable && "cursor-grab select-none active:cursor-grabbing",
+          effectiveTint,
+          assistant && "border-dashed",
+          dragging && "shadow-floating",
+        )}
+      />
       {layout === "canvas" && handlers ? (
         <Popover
           open={menuOpen}
@@ -498,6 +516,6 @@ export function WhiteboardCard({
           ) : null}
         </Popover>
       ) : null}
-    </article>
+    </>
   );
 }
