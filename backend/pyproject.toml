@@ -15,7 +15,7 @@ dependencies = [
     "pydantic>=2.0.0",
     "pydantic-settings>=2.0.0",
     "bcrypt>=4.0.0",
-    "pyjwt>=2.8.0",
+    "pyjwt>=2.15.0",
     # Pinned: 1.106.0+ imports litellm's MCP handler whenever tools are sent,
     # which needs the optional `mcp` extra and failed every assistant turn in
     # staging. 1.103.2 is the version production runs.
