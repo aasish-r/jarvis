@@ -17,6 +17,10 @@ permissions:
 jobs:
   changes:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # To cancel an older run's journeys (see "Stop older runs' journeys").
+      actions: write
     # `branches: [main]` above also matches a fork pull request from a branch
     # named main, so require a push from this repository.
     if: >-
@@ -63,6 +67,31 @@ jobs:
           else
             echo "superseded=false" >> "$GITHUB_OUTPUT"
           fi
+
+      # An older run still running its journeys would have them fail against
+      # the restart this run is about to make (seen 2026-12-14: 502s mid-run),
+      # and their result no longer matters: this run tests newer code. Cancel
+      # every older run that isn't deploying right now; one whose deploy job is
+      # in progress is left alone, so the VM is never interrupted mid-deploy
+      # (its own journeys then skip themselves as superseded).
+      - name: Stop older runs' journeys
+        if: github.event_name == 'workflow_run' && steps.current.outputs.superseded != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          gh api "repos/$REPO/actions/workflows/deploy-staging.yml/runs?status=in_progress&per_page=20" \
+            --jq ".workflow_runs[] | select(.id < $RUN_ID) | .id" | while read -r id; do
+            deploying=$(gh api "repos/$REPO/actions/runs/$id/jobs" \
+              --jq '[.jobs[] | select((.name | startswith("deploy")) and .status == "in_progress")] | length')
+            if [ "$deploying" = 0 ]; then
+              gh run cancel "$id" -R "$REPO" >/dev/null 2>&1 \
+                && echo "Cancelled run $id: its journeys would race this deploy." || true
+            else
+              echo "Run $id is deploying; leaving it."
+            fi
+          done
 
       # Compare this commit with what the staging VM actually serves (the sha
       # /api/health reports), not with the previous push. A push's own diff

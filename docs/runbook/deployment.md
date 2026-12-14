@@ -212,8 +212,9 @@ jarvis/
    `deploy/scripts/remote-deploy.sh` (a separate call per step cost ~9-13s of IAP
    tunnel setup each) — then smoke-tests `https://staging.jarvis-assist.help/api/health`.
    The pull always runs before the restart, so a failed/stalled pull leaves the old
-   container serving its old image. The same call first prunes images no container
-   uses, which reclaims what earlier deploys left behind.
+   container serving its old image. The same call schedules a prune of images no
+   container uses for 5 minutes later (`systemd-run`, sparing images built in the
+   last 30 minutes), so reclaiming disk never delays a deploy.
    Once the deploy job is green, the same workflow runs the Playwright journeys
    (`e2e-staging.yml`, called as a job) against staging.
 6. Docs-only pushes still build the image (so a later tag can promote it) but skip
