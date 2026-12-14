@@ -7,6 +7,7 @@ vi.mock("../../hooks/useFitnessMutations", () => ({
 }));
 
 import { DayWorkoutsList } from "../../components/DayWorkoutsList";
+import { useDeleteFitnessLog } from "../../hooks/useFitnessMutations";
 
 describe("DayWorkoutsList", () => {
   it("labels imported workouts and leaves their manual controls hidden", () => {
@@ -36,5 +37,41 @@ describe("DayWorkoutsList", () => {
     expect(
       screen.queryByRole("button", { name: /delete/i }),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe("DayWorkoutsList compact", () => {
+  it("has no heading and renders nothing without workouts (#581)", () => {
+    const { container } = render(<DayWorkoutsList workouts={[]} compact />);
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it("keeps rows and Delete, without the heading (#581)", () => {
+    vi.mocked(useDeleteFitnessLog).mockReturnValue({
+      mutate: vi.fn(),
+      isPending: false,
+    } as never);
+    render(
+      <DayWorkoutsList
+        compact
+        workouts={[
+          {
+            id: "w1",
+            log_type: "workout",
+            exercise_name: "Run",
+            duration_minutes: 30,
+            calories_burned: 250,
+            calorie_source: "user",
+            notes: null,
+            source_kind: "manual",
+            source_label: null,
+            started_at: null,
+          } as never,
+        ]}
+      />,
+    );
+    expect(screen.getByText("Run")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Delete" })).toBeVisible();
+    expect(screen.queryByRole("heading")).not.toBeInTheDocument();
   });
 });

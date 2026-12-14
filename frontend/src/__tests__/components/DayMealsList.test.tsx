@@ -555,3 +555,25 @@ describe("MealIngredientEditForm — portion row", () => {
     expect(body).not.toHaveProperty("total_kcal");
   });
 });
+
+describe("DayMealsList compact", () => {
+  it("is flat rows with no heading, sections or expander, and keeps Delete (#581)", async () => {
+    const { deleteNutritionLog } = await import("../../api/fitness");
+    render(withQueryClient(<DayMealsList meals={[meal]} compact />));
+    expect(screen.getByText("paneer bhurji")).toBeVisible();
+    expect(screen.getByText("480 kcal")).toBeVisible();
+    expect(screen.queryByRole("heading")).not.toBeInTheDocument();
+    expect(screen.queryByText(/not tracked/)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    fireEvent.click(screen.getByRole("button", { name: "Yes" }));
+    await waitFor(() => expect(deleteNutritionLog).toHaveBeenCalledWith("m1"));
+  });
+
+  it("renders nothing for a day without meals", () => {
+    const { container } = render(
+      withQueryClient(<DayMealsList meals={[]} compact />),
+    );
+    expect(container).toBeEmptyDOMElement();
+  });
+});

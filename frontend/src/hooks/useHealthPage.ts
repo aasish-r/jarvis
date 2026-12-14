@@ -95,7 +95,6 @@ export function useConditionActions() {
             needs_attention: page.needs_attention.filter(
               (row) => row.card_key !== card.key,
             ),
-            today: page.today.filter((row) => row.card_key !== card.key),
           }
         : page,
     );

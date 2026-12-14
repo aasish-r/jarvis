@@ -6,11 +6,16 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { Outlet } from "react-router-dom";
+import { useEffect } from "react";
+import { Outlet, useLocation } from "react-router-dom";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ConversationEvent } from "../../types/conversation";
-import type { HealthCardData, HealthPage } from "../../types/healthPage";
+import type {
+  HealthCardData,
+  HealthDay,
+  HealthPage,
+} from "../../types/healthPage";
 
 const mocks = vi.hoisted(() => ({
   surface: {
@@ -21,6 +26,9 @@ const mocks = vi.hoisted(() => ({
     has: () => false,
   },
   getHealthPage: vi.fn(),
+  getHealthDay: vi.fn(),
+  getMeals: vi.fn(),
+  getDashboard: vi.fn(),
   placeHealthCard: vi.fn(),
   streamTurn: vi.fn(),
   healthApi: {
@@ -52,7 +60,12 @@ vi.mock("../../viewComponents", () => ({
 }));
 vi.mock("../../api/healthPage", () => ({
   getHealthPage: mocks.getHealthPage,
+  getHealthDay: mocks.getHealthDay,
   placeHealthCard: mocks.placeHealthCard,
+}));
+vi.mock("../../api/fitness", () => ({
+  getMeals: mocks.getMeals,
+  getDashboard: mocks.getDashboard,
 }));
 vi.mock("../../api/conversation", () => ({
   getConversation: vi.fn(async () => ({
@@ -96,6 +109,7 @@ vi.mock("../../components/health/HealthCard", () => ({
 
 import { Health } from "../../pages/Health";
 import { ToastProvider } from "../../ui";
+import { applyEffects } from "../../lib/effects";
 import { useConversation } from "../../hooks/useConversation";
 import App from "../../App";
 
@@ -146,7 +160,6 @@ function page(extra: Partial<HealthPage> = {}): HealthPage {
     is_owner: true,
     generated_at: "2026-12-02T08:00:00Z",
     needs_attention: [],
-    today: [],
     cards: [],
     hidden: [],
     resolved: [],
@@ -156,19 +169,60 @@ function page(extra: Partial<HealthPage> = {}): HealthPage {
   };
 }
 
+const TODAY = "2026-12-14";
+
+function dayRead(extra: Partial<HealthDay> = {}): HealthDay {
+  const date = extra.date ?? TODAY;
+  // Mirrors `week_of`: the newest pill is today minus whole weeks.
+  const back = Math.floor(
+    (Date.parse(`${TODAY}T12:00:00Z`) - Date.parse(`${date}T12:00:00Z`)) /
+      86_400_000 /
+      7,
+  );
+  const dates = Array.from({ length: 7 }, (_, i) => {
+    const d = new Date(`${TODAY}T12:00:00Z`);
+    d.setUTCDate(d.getUTCDate() - 7 * back - (6 - i));
+    return d.toISOString().slice(0, 10);
+  });
+  return {
+    owner_id: "u1",
+    date,
+    today: TODAY,
+    week: dates.map((d) => ({ date: d, logged: false })),
+    kinds: ["weight", "food", "sleep", "activity"],
+    kcal: null,
+    protein_g: null,
+    sleep_minutes: null,
+    steps: null,
+    weight_kg: null,
+    episodes: [],
+    cycle_line: null,
+    ...extra,
+  };
+}
+
+function LocationProbe() {
+  const location = useLocation();
+  return (
+    <output data-testid="loc">{location.pathname + location.search}</output>
+  );
+}
+
 function renderPage(
   client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   }),
+  entry = "/health",
 ) {
   return render(
     <QueryClientProvider client={client}>
       <ToastProvider>
-        <MemoryRouter initialEntries={["/health"]}>
+        <MemoryRouter initialEntries={[entry]}>
           <Routes>
             <Route path="/health" element={<Health />} />
             <Route path="/health/access" element={<h1>Sharing page</h1>} />
           </Routes>
+          <LocationProbe />
         </MemoryRouter>
       </ToastProvider>
     </QueryClientProvider>,
@@ -184,12 +238,125 @@ describe("Health page", () => {
     mocks.profile.role = "owner";
     mocks.placeHealthCard.mockResolvedValue(undefined);
     mocks.surface.screens = [];
+    mocks.getHealthDay.mockImplementation(async (day?: string) =>
+      dayRead({ date: day ?? TODAY }),
+    );
+    mocks.getMeals.mockResolvedValue({ meals: [] });
+    mocks.getDashboard.mockResolvedValue({ workouts: [] });
+  });
+
+  it("shows a week strip and a Day card under Needs attention, with Trends above the cards (AC1)", async () => {
+    mocks.getHealthPage.mockResolvedValue(
+      page({ cards: [card("weight", "Weight")] }),
+    );
+    mocks.getHealthDay.mockResolvedValue(
+      dayRead({
+        kcal: 1850,
+        protein_g: 92,
+        weight_kg: 72.4,
+        sleep_minutes: 440,
+        episodes: [
+          {
+            issue_id: "k",
+            title: "Knee ache",
+            severity: 3,
+            card_key: "condition:k",
+          },
+        ],
+      }),
+    );
+    mocks.getMeals.mockResolvedValue({
+      meals: [
+        {
+          id: "m1",
+          meal_type: "breakfast",
+          meal_name: "Oats",
+          total_kcal: 350,
+          is_skipped: false,
+          ingredients: [],
+        },
+      ],
+    });
+    renderPage();
+
+    const card0 = await screen.findByLabelText("Day Mon 14 Dec");
+    expect(await screen.findByText("Oats")).toBeVisible();
+    expect(card0).toHaveTextContent("1850 kcal · 92 g protein");
+    expect(card0).toHaveTextContent("Slept 7h 20m");
+    expect(card0).toHaveTextContent("72.4 kg");
+    expect(card0).toHaveTextContent("Knee ache · severity 3");
+    expect(screen.getAllByRole("button", { pressed: true })).toHaveLength(1);
+    expect(screen.getByRole("heading", { name: "Trends" })).toBeVisible();
+  });
+
+  it("opens with the day in the address, and picking a day updates the address (AC10, AC3)", async () => {
+    mocks.getHealthPage.mockResolvedValue(page());
+    renderPage(undefined, "/health?day=2026-12-05");
+
+    expect(await screen.findByLabelText("Day Sat 5 Dec")).toBeVisible();
+    expect(mocks.getHealthDay).toHaveBeenCalledWith("2026-12-05", undefined);
+
+    fireEvent.click(screen.getByRole("button", { name: "Next week" }));
+    await screen.findByLabelText("Day Sat 12 Dec");
+    expect(screen.getByTestId("loc")).toHaveTextContent("day=2026-12-12");
+    // The strip now ends today, so › is unavailable.
+    expect(screen.getByRole("button", { name: "Next week" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Today" }));
+    await screen.findByLabelText("Day Mon 14 Dec");
+    expect(screen.getByTestId("loc")).not.toHaveTextContent("day=");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Friday, December 11" }),
+    );
+    await screen.findByLabelText("Day Fri 11 Dec");
+    expect(screen.getByTestId("loc")).toHaveTextContent("day=2026-12-11");
+    fireEvent.click(screen.getByRole("button", { name: "Today" }));
+    await screen.findByLabelText("Day Mon 14 Dec");
+    expect(
+      screen.queryByRole("button", { name: "Today" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("keeps the profile query parameter when it picks a day (AC10)", async () => {
+    mocks.getHealthPage.mockResolvedValue(page());
+    renderPage(undefined, "/health?profile=u2");
+    await screen.findByLabelText("Day Mon 14 Dec");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Friday, December 11" }),
+    );
+    await screen.findByLabelText("Day Fri 11 Dec");
+    expect(screen.getByTestId("loc")).toHaveTextContent("profile=u2");
+    expect(screen.getByTestId("loc")).toHaveTextContent("day=2026-12-11");
+  });
+
+  it("refreshes the Day card and its dot when a Conversation turn logs something, through the fitness Effect (AC8)", async () => {
+    mocks.getHealthPage.mockResolvedValue(page());
+    let state = dayRead();
+    mocks.getHealthDay.mockImplementation(async () => state);
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    renderPage(client);
+    expect(
+      await screen.findByText("Nothing logged on Mon 14 Dec."),
+    ).toBeVisible();
+    expect(screen.queryByTestId("day-dot")).not.toBeInTheDocument();
+
+    state = dayRead({
+      weight_kg: 72.4,
+      week: dayRead().week.map((p) => ({ ...p, logged: p.date === TODAY })),
+    });
+    await act(async () => {
+      await applyEffects(client, ["fitness"]);
+    });
+
+    expect(await screen.findByText("72.4 kg")).toBeVisible();
+    expect(screen.getByTestId("day-dot")).toBeInTheDocument();
   });
 
   it("is one column with no text box, Capture button or pending-meal card, and omits Needs attention when empty (AC3, AC9)", async () => {
     mocks.getHealthPage.mockResolvedValue(
       page({
-        today: [{ text: "72.4 kg", card_key: "weight" }],
         cards: [card("weight", "Weight")],
       }),
     );
@@ -198,13 +365,13 @@ describe("Health page", () => {
     expect(
       await screen.findByRole("article", { name: "Weight" }),
     ).toBeVisible();
-    expect(screen.getByLabelText("Today")).toHaveTextContent("72.4 kg");
+    expect(screen.queryByLabelText("Today")).not.toBeInTheDocument();
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: /capture/i }),
     ).not.toBeInTheDocument();
     expect(screen.queryByText(/log concern/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/trends/i)).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Trends" })).toBeVisible();
     expect(screen.queryByText("Needs attention")).not.toBeInTheDocument();
   });
 
@@ -448,15 +615,17 @@ describe("Health page", () => {
         // The turn logs a first weigh-in and declares the `fitness` Effect.
         state = page({
           cards: [card("weight", "Weight")],
-          today: [{ text: "72.4 kg", card_key: "weight" }],
         });
         onEvent({ type: "data_changed", effects: ["fitness"] });
       },
     );
 
-    let send!: (message: string) => Promise<boolean>;
+    const turn = {} as { send: (message: string) => Promise<boolean> };
     function Harness() {
-      send = useConversation().send;
+      const { send } = useConversation();
+      useEffect(() => {
+        turn.send = send;
+      }, [send]);
       return <Health />;
     }
     const client = new QueryClient({
@@ -475,7 +644,7 @@ describe("Health page", () => {
     const pageRoot = container.firstElementChild;
 
     await act(async () => {
-      await send("weighed 72.4 kg this morning");
+      await turn.send("weighed 72.4 kg this morning");
     });
 
     expect(
