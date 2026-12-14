@@ -375,7 +375,15 @@ async function seedMeal(
     data,
   });
   expect(res.ok(), await res.text()).toBeTruthy();
-  return ((await res.json()) as { id: string }).id;
+  const id = ((await res.json()) as { id: string }).id;
+  // A created log starts as pending_review; the Day card lists confirmed meals
+  // only (as the day's meals read does), so confirm it like a reviewed meal.
+  const confirm = await page.request.patch(`/api/nutrition/logs/${id}`, {
+    headers,
+    data: { status: "confirmed" },
+  });
+  expect(confirm.ok(), await confirm.text()).toBeTruthy();
+  return id;
 }
 
 async function removeLogs(page: Page, headers: Headers, ids: string[]) {
