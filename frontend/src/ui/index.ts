@@ -64,3 +64,4 @@ export {
   type TaskRowState,
   type TaskRowMenuItem,
 } from "./TaskRow";
+export { GoalRow, type GoalRowProps } from "./GoalRow";

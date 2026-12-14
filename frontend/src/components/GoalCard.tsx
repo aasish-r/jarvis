@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Button } from "../ui";
+import { Button, GoalRow } from "../ui";
 import { LifeAreaChip } from "./LifeAreaChip";
 import type { GoalResponse } from "../types/goals";
 
@@ -190,16 +190,6 @@ export function GoalCard({
   onCollapse,
   onSave,
 }: Props) {
-  const started = new Date(goal.created_at).toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric",
-  });
-  const deadline = goal.deadline
-    ? new Date(goal.deadline).toLocaleDateString("en-US", {
-        month: "short",
-        day: "numeric",
-      })
-    : null;
   const lifeArea = goal.life_area ?? "personal";
   const parentLifeArea = parentGoal?.life_area ?? "personal";
   const isCrossArea = parentGoal && parentLifeArea !== lifeArea;
@@ -217,42 +207,31 @@ export function GoalCard({
   }
 
   return (
-    <button
-      type="button"
-      onClick={onExpand}
-      className="w-full text-left bg-bg-card border border-border-default rounded-lg px-4 py-3.5 hover:border-border-focus transition-colors"
-    >
-      <div className="mb-2 flex items-start justify-between gap-3">
-        <h3 className="text-sm font-medium text-text-primary">{goal.name}</h3>
-        <LifeAreaChip lifeArea={lifeArea} />
-      </div>
-      {parentGoal && (
-        <p className="text-body-sm text-text-dim mb-2">
-          Sub-goal of {parentGoal.name}
-          {isCrossArea && (
-            <>
-              {" "}
-              <span className="inline-flex items-center gap-1">
-                · parent area <LifeAreaChip lifeArea={parentLifeArea} />
-              </span>
-            </>
-          )}
-        </p>
-      )}
-      {goal.description && (
-        <p className="text-xs text-text-secondary mb-2">{goal.description}</p>
-      )}
-      {goal.why ? (
-        <p className="text-xs italic text-text-muted mb-2">— {goal.why}</p>
-      ) : (
-        <p className="text-xs italic text-text-dim mb-2">
-          Why does this matter?
-        </p>
-      )}
-      <p className="text-body-sm text-text-dim">
-        Started: {started}
-        {deadline && <> · Target: {deadline}</>}
-      </p>
-    </button>
+    <GoalRow
+      className="border border-border-default bg-bg-card py-2 hover:border-border-focus"
+      name={goal.name}
+      onOpen={onExpand}
+      parentCue={
+        parentGoal ? (
+          <>
+            Sub-goal of {parentGoal.name}
+            {isCrossArea && (
+              <>
+                {" "}
+                <span className="inline-flex items-center gap-1">
+                  · parent area <LifeAreaChip lifeArea={parentLifeArea} />
+                </span>
+              </>
+            )}
+          </>
+        ) : null
+      }
+      description={goal.description}
+      why={goal.why}
+      whyPrompt="Why does this matter?"
+      lifeArea={lifeArea}
+      startedAt={goal.created_at}
+      deadline={goal.deadline}
+    />
   );
 }

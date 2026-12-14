@@ -112,7 +112,7 @@ export function formatRelative(iso: string | null): string {
  */
 export function formatMonthDay(value: string): string {
   const parsed = new Date(
-    /^d{4}-d{2}-d{2}$/.test(value) ? `${value}T12:00:00` : value,
+    /^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T12:00:00` : value,
   );
   if (Number.isNaN(parsed.getTime())) return value;
   return parsed.toLocaleDateString("en-US", { month: "short", day: "numeric" });

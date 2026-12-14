@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import type { GoalCommitment, GoalResponse } from "../types/goals";
 import { goalTree } from "../lib/goalTree";
-import { Button, Chip, LifeAreaChip, OptionRow, cn } from "../ui";
+import { Button, GoalRow } from "../ui";
 
 /** The REST list carries the additive commitments read (#263). */
 export type WorkspaceGoal = GoalResponse & { commitments?: GoalCommitment[] };
@@ -48,31 +48,16 @@ export function GoalWorkspaceList({
     const selected = goal.id === selectedId;
     return (
       <li key={goal.id}>
-        <OptionRow
-          variant="flush"
+        <GoalRow
+          testId={`goal-row-${goal.id}`}
+          name={goal.name}
           selected={selected}
-          data-testid={`goal-row-${goal.id}`}
-          aria-current={selected ? "true" : undefined}
-          onClick={() => onSelect(goal.id)}
-          className={cn(goal.status !== "active" && "opacity-70")}
-        >
-          <span className="flex w-full items-center justify-between gap-2">
-            <span className="min-w-0 truncate text-sm text-text-primary">
-              {goal.name}
-            </span>
-            {goal.life_area && <LifeAreaChip lifeArea={goal.life_area} />}
-          </span>
-          {goal.status !== "active" && (
-            <Chip size="sm" className="mt-1">
-              {goal.status.replace(/_/g, " ")}
-            </Chip>
-          )}
-          {summary && (
-            <span className="mt-0.5 block truncate text-body-sm text-text-dim">
-              {summary}
-            </span>
-          )}
-        </OptionRow>
+          onOpen={() => onSelect(goal.id)}
+          status={goal.status}
+          hideActiveStatus
+          lifeArea={goal.life_area}
+          summary={summary}
+        />
         {children.length > 0 && (
           <ul
             data-testid={`goal-children-${goal.id}`}

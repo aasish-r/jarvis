@@ -2,13 +2,19 @@ import { useMemo, useState } from "react";
 import { useInRouterContext, useNavigate } from "react-router-dom";
 import { GoalDeleteButton } from "../components/GoalDeleteButton";
 import { useViewActionInvoker } from "../hooks/useViewActionInvoker";
-import { addDays, formatMonthDay, mondayOf, todayLocalIso } from "../lib/dates";
+import {
+  addDays,
+  formatMonthDay,
+  formatShortDay,
+  mondayOf,
+  todayLocalIso,
+} from "../lib/dates";
 import type {
   CommitmentDayState,
   CommitmentState,
   GoalCommitment,
 } from "../types/goals";
-import { Button, SectionLabel, cn } from "../ui";
+import { Button, GoalRow, SectionLabel, cn } from "../ui";
 import type { ViewComponentProps } from "./registry";
 import { useViewActions } from "./ViewActionsContext";
 
@@ -152,14 +158,7 @@ const TODAY_RING_STATES: readonly CommitmentDayState[] = [
 ];
 
 function formatMarkLabel(iso: string, isToday: boolean, word: string): string {
-  const parsed = new Date(`${iso}T12:00:00`);
-  const date = Number.isNaN(parsed.getTime())
-    ? iso
-    : parsed.toLocaleDateString("en-US", {
-        weekday: "short",
-        month: "short",
-        day: "numeric",
-      });
+  const date = formatShortDay(iso);
   return `${date} · ${word}${isToday ? " · today" : ""}`;
 }
 
@@ -416,46 +415,15 @@ function GoalCommitments({
   );
 }
 
-const GOAL_NAME_CLASS =
-  "block max-w-full text-left text-sm text-text-primary hover:underline";
-
 function goalHref(goal: GoalListViewItem): string {
   return `/goals?goal=${encodeURIComponent(goal.id)}`;
 }
 
-/** In-app navigation: the Goals page opens the goal and the Conversation stays open. */
-function RoutedGoalName({ goal }: { goal: GoalListViewItem }) {
-  const navigate = useNavigate();
-  return (
-    <button
-      type="button"
-      className={GOAL_NAME_CLASS}
-      onClick={() => navigate(goalHref(goal))}
-    >
-      {goal.name}
-    </button>
-  );
+function plainOpen(goal: GoalListViewItem) {
+  window.location.assign(goalHref(goal));
 }
 
-/**
- * A goal's name opens that goal on the Goals page. A host outside a router
- * (isolated renders) falls back to a plain location change.
- */
-function GoalNameLink({ goal }: { goal: GoalListViewItem }) {
-  const inRouter = useInRouterContext();
-  if (inRouter) return <RoutedGoalName goal={goal} />;
-  return (
-    <button
-      type="button"
-      className={GOAL_NAME_CLASS}
-      onClick={() => window.location.assign(goalHref(goal))}
-    >
-      {goal.name}
-    </button>
-  );
-}
-
-export function GoalListView({
+function GoalListViewBody({
   payload,
   componentId,
   actions,
@@ -465,7 +433,10 @@ export function GoalListView({
   onStopCommitment,
   onActionComplete,
   nested = false,
-}: GoalListViewProps) {
+  openGoal,
+}: GoalListViewProps & {
+  openGoal: (goal: GoalListViewItem) => void;
+}) {
   const viewActions = useViewActions();
   const { run, busyKey, pendingById } = useViewActionInvoker(
     componentId,
@@ -542,89 +513,71 @@ export function GoalListView({
     return (
       <li
         key={goal.id}
-        className="rounded-md border border-border-subtle bg-bg-card px-3 py-2 shadow-sm"
+        className="rounded-md border border-border-subtle bg-bg-card shadow-sm"
       >
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <GoalNameLink goal={goal} />
-            {goal.why && (
-              <p className="mt-0.5 text-xs italic text-text-muted">
-                — {goal.why}
-              </p>
-            )}
-            <div className="mt-1 flex flex-wrap items-center gap-2 text-body-sm text-text-dim">
-              {status && (
-                <span className="rounded-pill bg-bg-chip px-2 py-0.5">
-                  {status.replace(/_/g, " ")}
-                </span>
-              )}
-              {goal.life_area && (
-                <span className="rounded-pill bg-bg-chip px-2 py-0.5">
-                  {goal.life_area}
-                </span>
-              )}
-              {progress && <span>{progress}</span>}
-              {goal.deadline && (
-                <span>Target {formatMonthDay(goal.deadline)}</span>
-              )}
-            </div>
-          </div>
-          {(onEdit || statusAction || deleteAction) && (
-            <div className="flex shrink-0 items-center gap-1">
-              {onEdit && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  data-testid={`goal-action-edit-${goal.id}`}
-                  onClick={() => onEdit(goal)}
-                >
-                  Edit
-                </Button>
-              )}
-              {statusAction && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  data-testid={`goal-action-status-${goal.id}`}
-                  loading={busyKey === `status:${goal.id}`}
-                  onClick={() => setGoalStatus(goal, nextStatus)}
-                >
-                  {nextStatus === "inactive" ? "Deactivate" : "Activate"}
-                </Button>
-              )}
-              {deleteAction && (
-                <GoalDeleteButton
-                  goal={goal}
-                  testId={`goal-action-delete-${goal.id}`}
-                  onChanged={onActionComplete}
-                  onRemoved={() =>
-                    setRemovedIds((ids) => new Set(ids).add(goal.id))
-                  }
-                  onRestored={() =>
-                    setRemovedIds((ids) => {
-                      const next = new Set(ids);
-                      next.delete(goal.id);
-                      return next;
-                    })
-                  }
-                />
-              )}
-            </div>
-          )}
-        </div>
-        {pendingById[goal.id] && (
-          <p className="mt-1 text-body-sm text-text-dim">
-            Confirm in the panel.
-          </p>
-        )}
-        <GoalCommitments
-          goal={goal}
+        <GoalRow
+          name={goal.name}
+          onOpen={() => openGoal(goal)}
+          why={goal.why}
           status={status}
-          childCommitmentCount={childCommitmentCountById.get(goal.id) ?? 0}
-          onAddCommitment={onAddCommitment}
-          onEditCommitment={onEditCommitment}
-          onStopCommitment={onStopCommitment}
-        />
+          lifeArea={goal.life_area}
+          summary={progress}
+          deadline={goal.deadline}
+          actions={
+            onEdit || statusAction || deleteAction ? (
+              <>
+                {onEdit && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    data-testid={`goal-action-edit-${goal.id}`}
+                    onClick={() => onEdit(goal)}
+                  >
+                    Edit
+                  </Button>
+                )}
+                {statusAction && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    data-testid={`goal-action-status-${goal.id}`}
+                    loading={busyKey === `status:${goal.id}`}
+                    onClick={() => setGoalStatus(goal, nextStatus)}
+                  >
+                    {nextStatus === "inactive" ? "Deactivate" : "Activate"}
+                  </Button>
+                )}
+                {deleteAction && (
+                  <GoalDeleteButton
+                    goal={goal}
+                    testId={`goal-action-delete-${goal.id}`}
+                    onChanged={onActionComplete}
+                    onRemoved={() =>
+                      setRemovedIds((ids) => new Set(ids).add(goal.id))
+                    }
+                    onRestored={() =>
+                      setRemovedIds((ids) => {
+                        const next = new Set(ids);
+                        next.delete(goal.id);
+                        return next;
+                      })
+                    }
+                  />
+                )}
+              </>
+            ) : undefined
+          }
+          note={pendingById[goal.id] ? "Confirm in the panel." : undefined}
+        >
+          <GoalCommitments
+            goal={goal}
+            status={status}
+            childCommitmentCount={childCommitmentCountById.get(goal.id) ?? 0}
+            onAddCommitment={onAddCommitment}
+            onEditCommitment={onEditCommitment}
+            onStopCommitment={onStopCommitment}
+          />
+        </GoalRow>
         {children.length > 0 && (
           <ul
             data-testid={`goal-children-${goal.id}`}
@@ -643,4 +596,25 @@ export function GoalListView({
       {rendered.map(renderGoal)}
     </ul>
   );
+}
+
+function RoutedGoalListView(props: GoalListViewProps) {
+  const navigate = useNavigate();
+  return (
+    <GoalListViewBody
+      {...props}
+      openGoal={(goal) => navigate(goalHref(goal))}
+    />
+  );
+}
+
+/**
+ * A goal's name opens that goal on the Goals page and the Conversation stays
+ * open. A host outside a router (isolated renders) falls back to a plain
+ * location change.
+ */
+export function GoalListView(props: GoalListViewProps) {
+  const inRouter = useInRouterContext();
+  if (inRouter) return <RoutedGoalListView {...props} />;
+  return <GoalListViewBody {...props} openGoal={plainOpen} />;
 }
