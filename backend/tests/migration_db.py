@@ -11,8 +11,9 @@ real through ``alembic.command``; only the replay of the earlier history is
 cached.
 
 Cache safety:
-- The cache directory is keyed by a hash of every revision file, ``env.py`` and
-  the app code, so editing a migration never serves a stale database.
+- The cache directory is keyed by a hash of every revision file, ``env.py``,
+  ``alembic.ini``, ``uv.lock`` and the app code, so editing a migration or
+  bumping a dependency never serves a stale database.
 - Files are written under a temp name and moved in with ``os.replace``, so
   parallel xdist workers never see a half-written file. Two workers may build
   the same revision at once; both results are identical and the last one wins.
@@ -44,14 +45,20 @@ def _fast_sqlite(dbapi_connection, _record) -> None:
 
     Alembic runs each DDL statement as its own autocommit on SQLite, so every
     statement otherwise waits for a disk sync. These files are throwaway scratch
-    databases; losing them on a crash costs nothing. Applies to every engine in
-    a process that imports this module (the migration tests, which also run
-    ``command.downgrade`` and ``command.upgrade`` for real).
+    databases; losing them on a crash costs nothing. Only on-disk databases are
+    touched (the migration tests' files, including their real ``command.upgrade``
+    and ``downgrade`` runs); the in-memory engines the rest of the suite uses
+    keep their defaults whichever xdist worker imported this module.
     """
-    if type(dbapi_connection).__module__.startswith("sqlite3"):
-        cursor = dbapi_connection.cursor()
-        cursor.execute("PRAGMA synchronous=OFF")
-        cursor.execute("PRAGMA journal_mode=MEMORY")
+    if not type(dbapi_connection).__module__.startswith("sqlite3"):
+        return
+    cursor = dbapi_connection.cursor()
+    try:
+        on_disk = any(row[2] for row in cursor.execute("PRAGMA database_list"))
+        if on_disk:
+            cursor.execute("PRAGMA synchronous=OFF")
+            cursor.execute("PRAGMA journal_mode=MEMORY")
+    finally:
         cursor.close()
 
 
@@ -62,6 +69,8 @@ def _cache_root() -> Path:
         # Some migrations import app constants, so app code is part of the key.
         files = sorted((_BACKEND_DIR / "alembic" / "versions").glob("*.py"))
         files.append(_BACKEND_DIR / "alembic" / "env.py")
+        files.append(_BACKEND_DIR / "alembic.ini")
+        files.append(_BACKEND_DIR / "uv.lock")  # SQLAlchemy / Alembic versions
         files.extend(sorted((_BACKEND_DIR / "app").rglob("*.py")))
         for path in files:
             digest.update(str(path.relative_to(_BACKEND_DIR)).encode())

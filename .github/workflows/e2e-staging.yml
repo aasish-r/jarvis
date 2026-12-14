@@ -24,6 +24,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   # When deploy-staging.yml calls this for a commit main has already moved
@@ -49,8 +50,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ inputs.sha }}
         run: |
+          # Superseded only if main's head will deploy: its CI run is queued,
+          # running or green. A head whose CI already failed or was cancelled
+          # deploys nothing, so this commit must not stand down for it.
+          head_will_run() {
+            gh api "repos/${{ github.repository }}/actions/workflows/ci.yml/runs?head_sha=$1&event=push&per_page=5" \
+              --jq '[.workflow_runs[] | select(.status != "completed" or .conclusion == "success")] | length > 0' \
+              2>/dev/null | grep -qx true
+          }
           head=$(gh api "repos/${{ github.repository }}/commits/main" --jq .sha) || head=""
-          if [ -n "$SHA" ] && [ -n "$head" ] && [ "$head" != "$SHA" ]; then
+          if [ -n "$SHA" ] && [ -n "$head" ] && [ "$head" != "$SHA" ] && head_will_run "$head"; then
             echo "::notice::Superseded: main is at $head, newer than $SHA; its deploy runs the journeys."
             echo "run=false" >> "$GITHUB_OUTPUT"
           else
