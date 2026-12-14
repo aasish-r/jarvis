@@ -25,12 +25,12 @@ from app.health_page.contract import (
     FooterItem,
     HealthCard,
     PageScope,
-    TodayFigure,
 )
 
 FOOD_DAYS = 14
 SLEEP_NIGHTS = 14
 ACTIVITY_WEEKS = 12
+ACTIVITY_DAYS = ACTIVITY_WEEKS * 7
 #: No profile target exists for these yet; reference values the card compares against.
 SLEEP_TARGET_MINUTES = 450  # 7h30m
 FIBER_TARGET_G = 25.0
@@ -55,11 +55,9 @@ async def build_everyday_cards(db: AsyncSession, scope: PageScope) -> BuiltCards
         return BuiltCards.empty()
     built = BuiltCards.empty()
     for builder in (_weight, _food, _sleep, _activity):
-        card, figure = await builder(db, scope.owner_id, scope.today)
+        card = await builder(db, scope.owner_id, scope.today)
         if card is not None:
             built.cards.append(card)
-        if figure is not None:
-            built.today.append(figure)
     return built
 
 
@@ -76,7 +74,7 @@ async def _weight(db: AsyncSession, uid: str, today: date):
         )
     ).scalar_one_or_none()
     if latest is None:
-        return None, None
+        return None
     series = (await weight_chart(db, uid, "30d", today))["points"]
     points = [ChartPoint(x=p["date"], y=p["weight_kg"]) for p in series]
     if points:
@@ -95,7 +93,6 @@ async def _weight(db: AsyncSession, uid: str, today: date):
         sentence = "One weigh-in in the last 30 days."
     else:
         sentence = f"No weigh-in in the last 30 days; the last was {latest.date.isoformat()}."
-    logged_today = latest.date == today
     card = HealthCard(
         key="weight",
         kind="weight",
@@ -105,11 +102,9 @@ async def _weight(db: AsyncSession, uid: str, today: date):
         chart=CardChart(form="line", range_label="30 days", points=points, unit="kg"),
         # The chart date axis and readout say when; no footer repeats it.
         footer=[],
-        empty_line=None if logged_today else "Nothing logged today. Tell Jarvis your weight.",
         last_activity=latest.date,
     )
-    figure = TodayFigure(text=f"Weight {value}", card_key="weight") if logged_today else None
-    return card, figure
+    return card
 
 
 # --- Food ---------------------------------------------------------------------
@@ -140,7 +135,7 @@ async def _food(db: AsyncSession, uid: str, today: date):
             )
         )
         if ever is None:
-            return None, None
+            return None
     series = (await kcal_chart(db, uid, "30d", today))["points"][-FOOD_DAYS:]
     target = series[-1]["target"] if series else None
     points = [ChartPoint(x=p["date"], y=p["kcal"] if p["kcal"] > 0 else None) for p in series]
@@ -153,7 +148,6 @@ async def _food(db: AsyncSession, uid: str, today: date):
         d["protein"] += m.total_protein_g or 0
         d["fiber"] += m.total_fiber_g or 0
     logged = [p for p in series if p["kcal"] > 0]
-    today_kcal = next((p["kcal"] for p in series if p["date"] == today.isoformat()), 0)
     last_activity = max((m.date for m in meals), default=None)
 
     sentence = None
@@ -177,7 +171,6 @@ async def _food(db: AsyncSession, uid: str, today: date):
         footer.append(
             FooterItem(
                 text=f"{protein_txt} · Fiber {fiber_avg:.0f} of {FIBER_TARGET_G:.0f} g (daily avg)",
-                link="day_meals",
             )
         )
         if target is not None:
@@ -193,10 +186,10 @@ async def _food(db: AsyncSession, uid: str, today: date):
             avg = sum(p["kcal"] for p in logged) / len(logged)
             sentence = f"About {avg:,.0f} kcal a day over {_logged_days(len(logged))}."
     else:
-        footer.append(FooterItem(text="Nothing logged in the last 14 days", link="day_meals"))
+        footer.append(FooterItem(text="Nothing logged in the last 14 days"))
         sentence = "No meals logged in the last 14 days."
 
-    value = f"{today_kcal:,.0f} kcal" if today_kcal else None
+    value = f"avg {sum(p['kcal'] for p in logged) / len(logged):,.0f} kcal" if logged else None
     card = HealthCard(
         key="food",
         kind="food",
@@ -211,16 +204,9 @@ async def _food(db: AsyncSession, uid: str, today: date):
             unit="kcal",
         ),
         footer=footer,
-        empty_line=None if today_kcal else "Nothing logged today. Tell Jarvis what you ate.",
         last_activity=last_activity,
     )
-    figure = None
-    if today_kcal:
-        text = f"{today_kcal:,.0f}"
-        if target:
-            text += f" of {target:,.0f}"
-        figure = TodayFigure(text=f"{text} kcal", card_key="food")
-    return card, figure
+    return card
 
 
 # --- Sleep --------------------------------------------------------------------
@@ -230,20 +216,18 @@ async def _sleep(db: AsyncSession, uid: str, today: date):
     inference = await read_sleep_inference(db, uid, days=SLEEP_NIGHTS)
     nights = [(n.local_date, n.resolved) for n in inference.nights if n.resolved is not None]
     if not nights:
-        return None, None
+        return None
     hours = [(d, (w.ends_at - w.starts_at).total_seconds() / 60) for d, w in nights]
     points = [ChartPoint(x=d.isoformat(), y=round(m / 60, 2)) for d, m in hours]
     points[-1].highlight = True
-    last_date, last_min = hours[-1]
+    last_date = hours[-1][0]
     avg = sum(m for _, m in hours) / len(hours)
     short = sum(1 for _, m in hours if m < SLEEP_TARGET_MINUTES)
     sentence = (
         f"Averaging {_hm(avg)}; short of {_hm(SLEEP_TARGET_MINUTES)} on {short} of "
         f"{len(hours)} nights."
     )
-    last_night = inference.nights[-1].local_date if inference.nights else None
-    slept_last = last_night == last_date
-    value = _hm(last_min)
+    value = f"avg {_hm(avg)}"
     card = HealthCard(
         key="sleep",
         kind="sleep",
@@ -259,11 +243,9 @@ async def _sleep(db: AsyncSession, uid: str, today: date):
         ),
         # The chart labels the target line; a footer would say it twice.
         footer=[],
-        empty_line=None if slept_last else "No sleep for last night. Tell Jarvis when you slept.",
         last_activity=last_date,
     )
-    figure = TodayFigure(text=f"Slept {value}", card_key="sleep") if slept_last else None
-    return card, figure
+    return card
 
 
 # --- Steps & workouts ---------------------------------------------------------
@@ -294,7 +276,7 @@ async def _activity(db: AsyncSession, uid: str, today: date):
             .where(PhysicalFitnessLog.user_id == uid, PhysicalFitnessLog.status == "confirmed")
         )
         if not ever:
-            return None, None
+            return None
 
     points: list[ChartPoint] = []
     active_days = 0
@@ -308,7 +290,8 @@ async def _activity(db: AsyncSession, uid: str, today: date):
             if not minutes and steps.get(d):
                 minutes = round(steps[d] / STEPS_PER_MINUTE)
             if minutes:
-                active_days += 1
+                if d > today - timedelta(days=ACTIVITY_DAYS):
+                    active_days += 1
                 last_activity = d
             points.append(
                 ChartPoint(
@@ -327,11 +310,8 @@ async def _activity(db: AsyncSession, uid: str, today: date):
     ]
     if workout_dates:
         last_activity = max(last_activity or workout_dates[0], max(workout_dates))
-    today_workouts = await count_workouts(db, uid, today, today)
-    today_steps = steps.get(today)
-    total_days = len(points)
-    sentence = f"Active on {active_days} of the last {total_days} days."
-    value = f"{workouts_week} this week"
+    sentence = f"Active on {active_days} of the last {ACTIVITY_DAYS} days."
+    value = f"{active_days} of {ACTIVITY_DAYS} days"
     card = HealthCard(
         key="activity",
         kind="activity",
@@ -344,22 +324,8 @@ async def _activity(db: AsyncSession, uid: str, today: date):
         footer=[
             FooterItem(
                 text=f"{workouts_week} workout{'s' if workouts_week != 1 else ''} this week",
-                link="day_workouts",
             )
         ],
-        empty_line=(
-            None
-            if today_workouts or today_steps
-            else "Nothing logged today. Tell Jarvis about your workout."
-        ),
         last_activity=last_activity,
     )
-    figure = None
-    if today_steps:
-        figure = TodayFigure(text=f"{today_steps:,} steps", card_key="activity")
-    elif today_workouts:
-        figure = TodayFigure(
-            text=f"{today_workouts} workout{'s' if today_workouts != 1 else ''} today",
-            card_key="activity",
-        )
-    return card, figure
+    return card

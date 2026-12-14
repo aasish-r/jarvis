@@ -4,7 +4,7 @@ from datetime import date
 
 from app.domains.health.access import grant_active_health_access
 from app.health_page import assemble
-from app.health_page.contract import BuiltCards, HealthCard, PageScope, TodayFigure
+from app.health_page.contract import BuiltCards, HealthCard, PageScope
 
 
 async def _register(client, email: str) -> tuple[dict[str, str], str]:
@@ -31,7 +31,6 @@ async def _fake_builder(db, scope: PageScope) -> BuiltCards:
             _card("sleep", "Sleep", date(2026, 12, 2)),
             _card("condition:abc-123", "Lower-back pain", date(2026, 11, 20), attention=True),
         ],
-        today=[TodayFigure(text=f"figure {n}") for n in range(6)],
         attention=[],
         resolved=[],
     )
@@ -63,7 +62,7 @@ async def test_pin_and_hide_persist_per_viewer(client, monkeypatch):
     assert keys == ["weight", "condition:abc-123"]
     assert body["cards"][0]["pinned"] is True
     assert body["hidden"] == [{"key": "sleep", "title": "Sleep"}]
-    assert len(body["today"]) == 4
+    assert "today" not in body
     assert body["day_one"] is False
 
     show = await client.put("/api/health/page/cards/sleep", headers=headers, json={"hidden": False})

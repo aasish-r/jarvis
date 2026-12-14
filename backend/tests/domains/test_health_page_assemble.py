@@ -18,7 +18,6 @@ from app.health_page.contract import (
     CardChart,
     HealthCard,
     PageScope,
-    TodayFigure,
 )
 
 
@@ -32,13 +31,12 @@ async def _register(client, email: str) -> tuple[dict[str, str], str]:
     return {"Authorization": f"Bearer {body['token']}"}, body["user"]["id"]
 
 
-def _use_cards(monkeypatch, cards_for, today_figures=()):
+def _use_cards(monkeypatch, cards_for):
     """Replace the registry with one builder returning ``cards_for(scope)``."""
 
     async def builder(db, scope: PageScope) -> BuiltCards:
         return BuiltCards(
             cards=[card.model_copy(deep=True) for card in cards_for(scope)],
-            today=list(today_figures),
             attention=[],
             resolved=[],
         )
@@ -97,7 +95,7 @@ async def test_day_one_only_when_there_is_no_health_data_at_all(client, db):
     headers, user_id = await _register(client, "assemble-day-one@example.com")
     body = await _page(client, headers)
     assert body["day_one"] is True
-    assert body["cards"] == body["today"] == body["needs_attention"] == body["hidden"] == []
+    assert body["cards"] == body["needs_attention"] == body["hidden"] == []
 
     # A health goal is something to show: its card appears instead (AC23).
     await _goal(db, user_id, name="Get to 70 kg", target_value=70, measure="weight")
@@ -151,11 +149,6 @@ async def test_a_weight_goal_card_leads_with_target_progress_pace_and_habits(
                 chart=CardChart(form="line", range_label="30 days"),
             ),
         ],
-        today_figures=[
-            TodayFigure(text="7 h 10 m", card_key="sleep"),
-            TodayFigure(text="1,640 kcal", card_key="food"),
-            TodayFigure(text="72.4 kg", card_key="weight"),
-        ],
     )
     goal = await _goal(
         db,
@@ -206,7 +199,7 @@ async def test_a_weight_goal_card_leads_with_target_progress_pace_and_habits(
     goals = (await client.get("/api/goals", headers=headers)).json()
     [commitment] = next(g for g in goals if g["id"] == goal.id)["commitments"]
     assert habit["planned"] == commitment["planned_this_week"]
-    assert body["today"][0]["card_key"] == "weight"
+    assert "today" not in body
 
     # Pinned still wins over the goal (AC7, AC20).
     await client.put("/api/health/page/cards/food", headers=headers, json={"pinned": True})
@@ -219,7 +212,6 @@ async def test_a_weight_goal_card_leads_with_target_progress_pace_and_habits(
     body = await _page(client, headers)
     assert [c["key"] for c in body["cards"]] == ["food", "sleep"]
     assert body["hidden"] == [{"key": "weight", "title": "Weight"}]
-    assert all(fig["card_key"] != "weight" for fig in body["today"])
 
 
 async def test_a_goal_behind_its_deadline_pace_needs_attention(client, db):
@@ -323,14 +315,3 @@ async def test_needs_attention_caps_at_three_and_is_absent_when_nothing_qualifie
     body = await _page(client, calm_headers)
     assert body["needs_attention"] == []
     assert body["cards"][0]["needs_attention"] is False
-
-
-async def test_today_line_caps_at_four(client, db, monkeypatch):
-    headers, _ = await _register(client, "assemble-today@example.com")
-    _use_cards(
-        monkeypatch,
-        lambda scope: [_card("sleep", "Sleep")],
-        today_figures=[TodayFigure(text=f"figure {n}", card_key="sleep") for n in range(6)],
-    )
-    body = await _page(client, headers)
-    assert len(body["today"]) == 4

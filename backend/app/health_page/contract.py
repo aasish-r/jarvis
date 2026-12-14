@@ -21,9 +21,7 @@ CardKind = Literal["weight", "food", "sleep", "activity", "cycle", "condition"]
 ChartForm = Literal["line", "bars", "heatmap", "weekly_bars", "cycle_lengths"]
 #: Where a footer item leads. ``visit_brief:<id>``, ``goal:<id>`` and ``episodes:<id>``
 #: (a condition's Episodes ▾, opened in place) carry an id.
-FooterLink = (
-    str  # "day_meals" | "day_workouts" | "visit_brief:<id>" | "goal:<id>" | "episodes:<id>"
-)
+FooterLink = str  # "visit_brief:<id>" | "goal:<id>" | "episodes:<id>"
 
 
 class ChartPoint(BaseModel):
@@ -73,13 +71,14 @@ class HealthCard(BaseModel):
     key: str
     kind: CardKind
     title: str
-    #: The latest value, already formatted ("72.4 kg", "1,640 kcal", "3 this week").
+    #: The trend headline, already formatted ("72.4 kg", "avg 1,920 kcal", "avg 7h 02m",
+    #: "61 of 84 days", "3 this week").
     value: str | None = None
     #: One sentence computed from the card's data (never a model call in loop 1).
     sentence: str | None = None
     chart: CardChart | None = None
     footer: list[FooterItem] = Field(default_factory=list)
-    #: Shown when the card has nothing for today: what to tell Jarvis (AC17, AC23).
+    #: What to tell Jarvis when the card has no data yet (a goal's, AC23; a condition's).
     empty_line: str | None = None
     #: Conditions only: "Body" (physical) or "Mind" (mental).
     chip: Literal["Body", "Mind"] | None = None
@@ -87,11 +86,6 @@ class HealthCard(BaseModel):
     needs_attention: bool = False
     last_activity: date | None = None
     goal: CardGoal | None = None
-
-
-class TodayFigure(BaseModel):
-    text: str
-    card_key: str | None = None
 
 
 class AttentionRow(BaseModel):
@@ -126,8 +120,6 @@ class HealthPageResponse(BaseModel):
     generated_at: datetime
     #: At most 3; absent (empty) when nothing needs attention.
     needs_attention: list[AttentionRow] = Field(default_factory=list)
-    #: At most 4 figures, goal-linked first.
-    today: list[TodayFigure] = Field(default_factory=list)
     cards: list[HealthCard] = Field(default_factory=list)
     hidden: list[HiddenCard] = Field(default_factory=list)
     #: Resolved conditions (id + title), for the one "Resolved: …" line with Reopen.
@@ -218,13 +210,12 @@ class BuiltCards:
     """What one builder contributes. Builders never order, pin or hide."""
 
     cards: list[HealthCard]
-    today: list[TodayFigure]
     attention: list[AttentionRow]
     resolved: list[ResolvedCondition]
 
     @classmethod
     def empty(cls) -> BuiltCards:
-        return cls(cards=[], today=[], attention=[], resolved=[])
+        return cls(cards=[], attention=[], resolved=[])
 
 
 class CardBuilder(Protocol):

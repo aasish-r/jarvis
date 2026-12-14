@@ -76,15 +76,14 @@ async def test_weight_card(client, db):
     assert card["chart"]["range_label"] == "30 days"
     assert len(card["chart"]["points"]) == 3
     assert "Down 1.6 kg" in card["sentence"]
-    assert card["empty_line"] == "Nothing logged today. Tell Jarvis your weight."
-    assert page["today"] == []
+    assert card["empty_line"] is None
+    assert "today" not in page
 
     db.add(WeightLog(user_id=uid, date=today, weight_kg=72.0, status="confirmed"))
     await db.flush()
     page = await _page(client, headers)
-    assert _by_key(page)["weight"]["empty_line"] is None
-    assert page["today"][0]["text"] == "Weight 72.0 kg"
-    assert page["today"][0]["card_key"] == "weight"
+    # The headline is the latest weigh-in, whichever day it was.
+    assert _by_key(page)["weight"]["value"] == "72.0 kg"
 
 
 async def test_food_card(client, db):
@@ -99,17 +98,17 @@ async def test_food_card(client, db):
     assert card["chart"]["range_label"] == "14 days"
     assert len(card["chart"]["points"]) == 14
     assert card["sentence"]
-    assert any(f["link"] == "day_meals" and "Protein" in f["text"] for f in card["footer"])
-    assert card["empty_line"] == "Nothing logged today. Tell Jarvis what you ate."
-    assert card["value"] is None
+    assert any("Protein" in f["text"] and f["link"] is None for f in card["footer"])
+    assert card["empty_line"] is None
+    # The headline is the average over the logged days, not today's figure.
+    assert card["value"] == "avg 1,500 kcal"
 
     db.add(_meal(uid, today, 1640, 90))
     await db.flush()
     page = await _page(client, headers)
     card = _by_key(page)["food"]
-    assert card["value"] == "1,640 kcal"
-    assert card["empty_line"] is None
-    assert page["today"][0]["text"].startswith("1,640")
+    # 4 days of 1,500 and today's 1,640: the average moves with the logged days.
+    assert card["value"] == "avg 1,528 kcal"
 
 
 async def test_food_card_without_target_still_has_a_sentence(client, db):
@@ -144,7 +143,7 @@ async def test_sleep_card_from_logs(client, db):
     assert card["kind"] == "sleep"
     assert card["chart"]["range_label"] == "14 nights"
     assert card["chart"]["target"] == 7.5
-    assert card["value"] == "7h 30m"
+    assert card["value"] == "avg 7h 30m"
     assert card["sentence"]
     assert card["chart"]["points"]
 
@@ -170,13 +169,10 @@ async def test_activity_card_from_steps_and_workouts(client, db):
     assert card["title"] == "Steps & workouts"
     assert card["chart"]["form"] == "heatmap"
     assert card["chart"]["range_label"] == "12 weeks"
-    assert card["value"] == "1 this week"
-    assert {"text": "1 workout this week", "link": "day_workouts"} in card["footer"]
-    # The workout sits on the owner's Monday: when that is today, today is not empty.
-    expected_empty = (
-        None if monday == today else "Nothing logged today. Tell Jarvis about your workout."
-    )
-    assert card["empty_line"] == expected_empty
+    # Active days of the last 84: the Monday workout and the 8,000-step day.
+    assert card["value"] == "2 of 84 days"
+    assert {"text": "1 workout this week", "link": None} in card["footer"]
+    assert card["empty_line"] is None
     cells = card["chart"]["points"]
     assert all(p["row"] is not None and p["col"] is not None for p in cells)
     assert any(p["y"] == 80.0 for p in cells)  # 8000 steps shown as walking minutes
@@ -184,8 +180,9 @@ async def test_activity_card_from_steps_and_workouts(client, db):
     db.add(HealthConnectDailyActivity(user_id=uid, date=today, steps=5200))
     await db.flush()
     page = await _page(client, headers)
-    assert _by_key(page)["activity"]["empty_line"] is None
-    assert page["today"][0]["text"] == "5,200 steps"
+    # Steps today add a day, unless today is the Monday that already had the workout.
+    expected = 2 if monday == today else 3
+    assert _by_key(page)["activity"]["value"] == f"{expected} of 84 days"
 
 
 async def test_shared_viewer_sees_no_everyday_cards(client, db):
