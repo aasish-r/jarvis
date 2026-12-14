@@ -15,6 +15,7 @@ import {
   movingAverage7,
   niceTicks,
 } from "../../lib/healthChart";
+import { todayLocalIso } from "../../lib/dates";
 import { Text } from "../../ui";
 import type { HealthCardChart, HealthChartPoint } from "../../types/healthPage";
 
@@ -199,14 +200,33 @@ function XAxis({
   );
 }
 
+/**
+ * The index of the point the picked day falls on: the point whose `x` is the
+ * day, or for weekly bars the week (x = its first day) containing it. Cycle
+ * lengths are never marked. -1 when the range does not cover the day.
+ */
+function markedIndex(chart: HealthCardChart, day: string): number {
+  const { form, points } = chart;
+  if (form === "cycle_lengths") return -1;
+  if (form === "weekly_bars") {
+    const d = dayNumber(day);
+    return points.findIndex((p) => {
+      const start = dayNumber(p.x);
+      return d >= start && d < start + 7;
+    });
+  }
+  return points.findIndex((p) => p.x === day);
+}
+
 interface PlotProps {
   chart: HealthCardChart;
   box: Layout;
   active: number | null;
+  marked: number;
   ma: (number | null)[];
 }
 
-function LinePlot({ chart, box, active, ma }: PlotProps) {
+function LinePlot({ chart, box, active, marked, ma }: PlotProps) {
   const { points } = chart;
   const { ticks, y } = yScale(points, chart.target, false, box);
   const first = dayNumber(points[0].x);
@@ -237,8 +257,12 @@ function LinePlot({ chart, box, active, ma }: PlotProps) {
             key={`${p.x}-${i}`}
             cx={xAt(i)}
             cy={y(p.y)}
-            r={i === active ? 4 : 2}
-            className={i === active ? "fill-accent-umber" : "fill-accent-gold"}
+            r={i === active || i === marked ? 4 : 2}
+            className={
+              i === active || i === marked
+                ? "fill-accent-umber"
+                : "fill-accent-gold"
+            }
           />
         ),
       )}
@@ -271,6 +295,7 @@ function BarsPlot({
   chart,
   box,
   active,
+  marked,
   labels,
 }: Omit<PlotProps, "ma"> & { labels: boolean }) {
   const { points } = chart;
@@ -296,11 +321,9 @@ function BarsPlot({
               height={Math.max(Math.abs(base - top), 1)}
               rx={1}
               className={
-                i === active
+                i === active || i === marked
                   ? "fill-accent-umber"
-                  : p.highlight
-                    ? "fill-accent-gold"
-                    : "fill-accent-gold-soft"
+                  : "fill-accent-gold"
               }
             />
             {labels ? (
@@ -344,11 +367,13 @@ function HeatPlot({
   chart,
   cell,
   active,
+  marked,
   onHover,
 }: {
   chart: HealthCardChart;
   cell: number;
   active: number | null;
+  marked: number;
   onHover: (index: number | null) => void;
 }) {
   const max = Math.max(...values(chart.points), 1);
@@ -379,15 +404,15 @@ function HeatPlot({
             height={cell - 2}
             rx={2}
             className={
-              i === active
+              i === active || i === marked
                 ? "fill-accent-umber"
                 : empty
                   ? "fill-bg-chip"
-                  : p.highlight
-                    ? "fill-accent-gold"
-                    : "fill-accent-gold-soft"
+                  : "fill-accent-gold"
             }
-            opacity={empty || i === active ? 1 : 0.35 + 0.65 * level}
+            opacity={
+              empty || i === active || i === marked ? 1 : 0.35 + 0.65 * level
+            }
             onPointerEnter={() => onHover(i)}
             onPointerLeave={() => onHover(null)}
           />
@@ -403,6 +428,8 @@ export interface HealthCardChartProps {
   title: string;
   /** On a card: click or Enter opens the chart large. Absent in the dialog. */
   onOpen?: () => void;
+  /** The picked day (ISO) to mark in umber; today when absent. */
+  day?: string;
   /** The dialog's taller drawing. */
   large?: boolean;
   /** Replaces the range label (the dialog shows its own range control). */
@@ -412,6 +439,7 @@ export interface HealthCardChartProps {
 export function HealthCardChartView({
   chart,
   title,
+  day,
   onOpen,
   large = false,
   hideRangeLabel = false,
@@ -421,6 +449,7 @@ export function HealthCardChartView({
   const { form, points } = chart;
   const isHeat = form === "heatmap";
   const isLine = form === "line";
+  const marked = markedIndex(chart, day ?? todayLocalIso());
 
   const ma = useMemo(
     () =>
@@ -544,12 +573,19 @@ export function HealthCardChartView({
           onPointerMove={isHeat ? undefined : onPointerMove}
         >
           {points.length === 0 ? null : isLine ? (
-            <LinePlot chart={chart} box={box} active={active} ma={ma} />
+            <LinePlot
+              chart={chart}
+              box={box}
+              active={active}
+              marked={marked}
+              ma={ma}
+            />
           ) : isHeat && heat ? (
             <HeatPlot
               chart={chart}
               cell={heat.cell}
               active={active}
+              marked={marked}
               onHover={setActive}
             />
           ) : (
@@ -557,6 +593,7 @@ export function HealthCardChartView({
               chart={chart}
               box={box}
               active={active}
+              marked={marked}
               labels={form === "cycle_lengths"}
             />
           )}

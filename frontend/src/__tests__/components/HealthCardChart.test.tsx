@@ -149,4 +149,98 @@ describe("HealthCardChartView", () => {
       "Wed 4 Nov: 45 min",
     );
   });
+
+  describe("the picked day", () => {
+    const fills = (container: HTMLElement, sel: string) =>
+      Array.from(container.querySelectorAll(sel)).map(
+        (e) => e.getAttribute("class") ?? "",
+      );
+
+    it("marks the line point whose x is the day in umber, the rest gold", () => {
+      const { container } = render(
+        <HealthCardChartView
+          chart={weight()}
+          title="Weight"
+          day="2026-12-05"
+        />,
+      );
+      const c = fills(container, "circle");
+      expect(c.map((x) => x.includes("umber"))).toEqual([
+        false,
+        true,
+        false,
+        false,
+      ]);
+      expect(c[0]).toContain("fill-accent-gold");
+    });
+
+    it("marks today when no day is given", () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2026-12-09T10:00:00"));
+      const { container } = render(
+        <HealthCardChartView chart={weight()} title="Weight" />,
+      );
+      vi.useRealTimers();
+      expect(
+        fills(container, "circle").map((x) => x.includes("umber")),
+      ).toEqual([false, false, true, false]);
+    });
+
+    it("marks nothing when the range does not cover the day", () => {
+      const { container } = render(
+        <HealthCardChartView
+          chart={weight()}
+          title="Weight"
+          day="2026-11-01"
+        />,
+      );
+      expect(fills(container, "circle").some((x) => x.includes("umber"))).toBe(
+        false,
+      );
+    });
+
+    it("marks a heatmap cell, a daily bar and the week containing the day; never cycle lengths", () => {
+      const mk = (form: HealthCardChart["form"], xs: string[]) => ({
+        form,
+        range_label: "r",
+        points: xs.map((x, i) => ({ ...pt(x, 5), row: i % 7, col: 0 })),
+        target: null,
+        unit: null,
+      });
+      const heat = render(
+        <HealthCardChartView
+          chart={mk("heatmap", ["2026-12-01", "2026-12-02"])}
+          title="H"
+          day="2026-12-02"
+        />,
+      );
+      expect(
+        fills(heat.container, "rect[data-testid=heat-cell]").map((x) =>
+          x.includes("umber"),
+        ),
+      ).toEqual([false, true]);
+      heat.unmount();
+      const weeks = render(
+        <HealthCardChartView
+          chart={mk("weekly_bars", ["2026-11-30", "2026-12-07"])}
+          title="W"
+          day="2026-12-09"
+        />,
+      );
+      expect(
+        fills(weeks.container, "rect").map((x) => x.includes("umber")),
+      ).toEqual([false, true]);
+      weeks.unmount();
+      const cycles = render(
+        <HealthCardChartView
+          chart={mk("cycle_lengths", ["2026-11-02", "2026-12-01"])}
+          title="C"
+          day="2026-12-01"
+        />,
+      );
+      expect(
+        fills(cycles.container, "rect").some((x) => x.includes("umber")),
+      ).toBe(false);
+    });
+  });
 });

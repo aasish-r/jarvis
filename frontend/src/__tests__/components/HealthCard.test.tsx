@@ -1,9 +1,8 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement } from "react";
 import { HealthCard } from "../../components/health/HealthCard";
-import { addDays, todayLocalIso } from "../../lib/dates";
 import type { AxiosAdapter } from "axios";
 import api from "../../api/client";
 import { getDashboard, getMeals } from "../../api/fitness";
@@ -289,23 +288,7 @@ describe("HealthCard", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("Food's Day ▾ lists meals with edit controls and steps back a day", async () => {
-    const today = todayLocalIso();
-    vi.mocked(getMeals).mockResolvedValue({
-      meals: [
-        {
-          id: "m1",
-          date: today,
-          meal_type: "lunch",
-          meal_name: "dal",
-          consumed_at_time: null,
-          total_kcal: 300,
-          is_cheat_meal: false,
-          is_skipped: false,
-          ingredients: [],
-        },
-      ],
-    } as never);
+  it("has no Day ▾, stepper or meals/workouts panel, and ignores day_meals / day_workouts links", () => {
     render(
       wrap(
         <HealthCard
@@ -313,45 +296,29 @@ describe("HealthCard", () => {
             key: "food",
             kind: "food",
             title: "Food",
-            footer: [{ text: "Protein 80 g", link: "day_meals" }],
+            footer: [
+              { text: "Protein 80 g", link: "day_meals" },
+              { text: "2 workouts this week", link: "day_workouts" },
+            ],
           })}
         />,
       ),
     );
-    fireEvent.click(screen.getByRole("button", { name: "Day ▾" }));
-    fireEvent.click(await screen.findByRole("button", { name: /dal/ }));
-    expect(screen.getByRole("button", { name: "Edit" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Delete" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Earlier day" }));
-    await waitFor(() =>
-      expect(getMeals).toHaveBeenCalledWith(addDays(today, -1)),
-    );
-    expect(await screen.findByText(/Meals · Yesterday/)).toBeInTheDocument();
+    expect(screen.getByText("Protein 80 g")).toBeInTheDocument();
+    expect(screen.getByText("2 workouts this week")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Day ▾" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Earlier day" })).toBeNull();
+    expect(getMeals).not.toHaveBeenCalled();
+    expect(getDashboard).not.toHaveBeenCalled();
   });
 
-  it("Steps & workouts' Day ▾ keeps Health Connect rows read-only", async () => {
-    render(
-      wrap(
-        <HealthCard
-          card={card({
-            key: "activity",
-            kind: "activity",
-            title: "Steps & workouts",
-            footer: [{ text: "2 workouts this week", link: "day_workouts" }],
-          })}
-        />,
-      ),
+  it("marks the picked day in its chart and the rest in gold", () => {
+    const { container } = render(
+      wrap(<HealthCard card={card()} day="2026-11-01" />),
     );
-    fireEvent.click(screen.getByRole("button", { name: "Day ▾" }));
-    await screen.findByText("Squats");
-    expect(screen.getByText("Run")).toBeInTheDocument();
-    // One editable workout (Edit + Delete), the imported one has neither.
-    expect(screen.getAllByRole("button", { name: "Edit" })).toHaveLength(1);
-    expect(screen.getAllByRole("button", { name: "Delete" })).toHaveLength(1);
-    fireEvent.click(screen.getByRole("button", { name: "Earlier day" }));
-    await waitFor(() =>
-      expect(getDashboard).toHaveBeenCalledWith(addDays(todayLocalIso(), -1)),
-    );
+    const dots = container.querySelectorAll("circle");
+    expect(dots[0].getAttribute("class")).toContain("fill-accent-umber");
+    expect(dots[1].getAttribute("class")).toContain("fill-accent-gold");
   });
 
   it("opens Episodes ▾ in place for a condition card and closes it again", async () => {

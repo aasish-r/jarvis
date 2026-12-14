@@ -1,11 +1,6 @@
 import { useState } from "react";
-import { Button, Card, Heading, LoadingText, Text } from "../../ui";
-import { useFitnessDashboard } from "../../hooks/useFitnessDashboard";
-import { useMealsByDate } from "../../hooks/useMealsByDate";
-import { addDays, todayLocalIso } from "../../lib/dates";
+import { Button, Card, Heading, Text } from "../../ui";
 import type { HealthCardData, HealthFooterLink } from "../../types/healthPage";
-import { DayMealsList } from "../DayMealsList";
-import { DayWorkoutsList } from "../DayWorkoutsList";
 import { HealthCardChartView } from "./HealthCardChart";
 import { ConditionEpisodes } from "./ConditionEpisodes";
 import { ConditionNotes } from "./ConditionNotes";
@@ -17,9 +12,7 @@ import { HealthCardMenu } from "./HealthCardMenu";
  * + ⋯ menu, one sentence, one chart with its range named, a footer.
  *
  * The Health page passes `card` and the callbacks (`onArchive`, and for a
- * condition `onDone` and `onDelete`). `day_meals` and
- * `day_workouts` footer links open Day ▾ inside the card, and `episodes:<id>`
- * opens Episodes ▾ (a condition's episodes, with edit, delete and merge);
+ * condition `onDone` and `onDelete`). `episodes:<id>` opens Episodes ▾ (a condition's episodes, with edit, delete and merge);
  * other links (visit brief, goal) go to `onFooterLink`.
  */
 export interface HealthCardProps {
@@ -32,95 +25,14 @@ export interface HealthCardProps {
   /** A footer item with a link was chosen (visit brief, goal). */
   onFooterLink?: (link: HealthFooterLink) => void;
   /**
-   * The day picked in the week strip (ISO, #581). Charts mark it; until #581 T5
-   * lands it is accepted and not yet used.
+   * The day picked in the week strip (ISO, #581). Every chart whose range covers
+   * it marks it; without it, today is marked. A `day_meals` / `day_workouts`
+   * footer link is plain text: the Day card lists those.
    */
   day?: string;
 }
 
-type DayPanel = "day_meals" | "day_workouts";
-
 const EPISODES_PREFIX = "episodes:";
-
-function dayLabel(date: string, today: string): string {
-  if (date === today) return "Today";
-  if (date === addDays(today, -1)) return "Yesterday";
-  return new Date(date + "T12:00:00").toLocaleDateString("en-US", {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-  });
-}
-
-function DayStepper({
-  date,
-  today,
-  onChange,
-}: {
-  date: string;
-  today: string;
-  onChange: (date: string) => void;
-}) {
-  return (
-    <span className="flex items-center gap-2">
-      <Button
-        variant="text"
-        aria-label="Earlier day"
-        onClick={() => onChange(addDays(date, -1))}
-      >
-        ‹ Earlier
-      </Button>
-      <Button
-        variant="text"
-        aria-label="Later day"
-        disabled={date >= today}
-        onClick={() => onChange(addDays(date, 1))}
-      >
-        Later ›
-      </Button>
-    </span>
-  );
-}
-
-function MealsDay({ today }: { today: string }) {
-  const [date, setDate] = useState(today);
-  const { data, isLoading } = useMealsByDate(date);
-  if (isLoading)
-    return (
-      <div>
-        <DayStepper date={date} today={today} onChange={setDate} />
-        <LoadingText />
-      </div>
-    );
-  return (
-    <DayMealsList
-      meals={data?.meals ?? []}
-      selectedDate={date}
-      today={today}
-      headerControl={
-        <DayStepper date={date} today={today} onChange={setDate} />
-      }
-    />
-  );
-}
-
-function WorkoutsDay({ today }: { today: string }) {
-  const [date, setDate] = useState(today);
-  const { data } = useFitnessDashboard(date);
-  return (
-    <DayWorkoutsList
-      workouts={data?.workouts ?? []}
-      heading={
-        date === today
-          ? "Today's workouts"
-          : `Workouts · ${dayLabel(date, today)}`
-      }
-      headerControl={
-        <DayStepper date={date} today={today} onChange={setDate} />
-      }
-    />
-  );
-}
 
 function GoalFooter({ goal }: { goal: NonNullable<HealthCardData["goal"]> }) {
   const parts = [
@@ -146,25 +58,21 @@ export function HealthCard({
   onDone,
   onDelete,
   onFooterLink,
+  day,
 }: HealthCardProps) {
-  const [panel, setPanel] = useState<DayPanel | null>(null);
   const [episodesOpen, setEpisodesOpen] = useState(false);
   const [chartOpen, setChartOpen] = useState(false);
-  const today = todayLocalIso();
 
   const openLink = (link: HealthFooterLink) => {
     if (link === "day_meals" || link === "day_workouts") {
-      setPanel((p) => (p === link ? null : link));
-    } else if (link.startsWith(EPISODES_PREFIX)) {
+      return;
+    }
+    if (link.startsWith(EPISODES_PREFIX)) {
       setEpisodesOpen((open) => !open);
     } else {
       onFooterLink?.(link);
     }
   };
-
-  const dayLink = card.footer.find(
-    (f) => f.link === "day_meals" || f.link === "day_workouts",
-  )?.link;
 
   const episodesItem = card.footer.find((f) =>
     f.link?.startsWith(EPISODES_PREFIX),
@@ -198,6 +106,7 @@ export function HealthCard({
         <HealthCardChartView
           chart={card.chart}
           title={card.title}
+          day={day}
           onOpen={() => setChartOpen(true)}
         />
       ) : null}
@@ -209,7 +118,7 @@ export function HealthCard({
           {card.empty_line}
         </Text>
       ) : null}
-      {card.footer.length > 0 || dayLink ? (
+      {card.footer.length > 0 ? (
         <div className="flex flex-wrap items-center gap-x-1 text-body-sm text-text-muted">
           {card.footer.map((item, i) => {
             const isDay =
@@ -235,28 +144,18 @@ export function HealthCard({
               </span>
             );
           })}
-          {dayLink ? (
-            <span className="inline-flex gap-1">
-              {card.footer.length > 0 ? <span aria-hidden> · </span> : null}
-              <Button
-                variant="text"
-                aria-expanded={panel === dayLink}
-                onClick={() => openLink(dayLink)}
-              >
-                Day ▾
-              </Button>
-            </span>
-          ) : null}
         </div>
       ) : null}
       {card.goal ? <GoalFooter goal={card.goal} /> : null}
-      {panel === "day_meals" ? <MealsDay today={today} /> : null}
-      {panel === "day_workouts" ? <WorkoutsDay today={today} /> : null}
       {episodesOpen && episodesIssueId ? (
         <ConditionEpisodes issueId={episodesIssueId} />
       ) : null}
       {chartOpen && card.chart ? (
-        <HealthChartDialog card={card} onClose={() => setChartOpen(false)} />
+        <HealthChartDialog
+          card={card}
+          day={day}
+          onClose={() => setChartOpen(false)}
+        />
       ) : null}
     </Card>
   );
