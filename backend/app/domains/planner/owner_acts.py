@@ -11,8 +11,8 @@ they record nothing here: their call is already in the history.
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.owner_acts import record_owner_act
 from app.core.time import user_tz
-from app.domains.conversation.service import append_owner_act, get_active
 from app.domains.planner.models import TimeBlock
 
 
@@ -31,9 +31,6 @@ async def record_focus_act(db: AsyncSession, user_id: str, block: TimeBlock, ver
     """
     if block.block_type != "focus":
         return
-    conversation = await get_active(db, user_id)
-    if conversation is None:
-        return
     tz = await user_tz(db, user_id)
 
     def clock(value) -> str:
@@ -50,4 +47,4 @@ async def record_focus_act(db: AsyncSession, user_id: str, block: TimeBlock, ver
         )
     else:
         act = f"I cancelled the planned focus session{what} at {clock(block.starts_at)}."
-    await append_owner_act(db, conversation.id, act)
+    await record_owner_act(db, user_id, act)

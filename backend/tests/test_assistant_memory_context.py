@@ -33,7 +33,7 @@ from app.domains.settings.service import get_or_create
 
 TZ = ZoneInfo("Asia/Kolkata")
 NOW = datetime(2026, 10, 26, 9, 0, tzinfo=TZ)  # a Monday morning
-CLOCK = "The user's current local date and time is"
+CLOCK = "Right now, as this message arrives, the user's current local date and time is"
 
 
 class _CapturingLLM:

@@ -291,8 +291,8 @@ def _system_prompt_for(
         else (f"{ASSISTANT_SYSTEM_PROMPT} ")
     )
     prompt = (
-        f"{prefix}Right now, as this message arrives, the user's local date and "
-        f"time is {stamp} ({offset}). This clock is refreshed for every message, "
+        f"{prefix}Right now, as this message arrives, the user's current local date "
+        f"and time is {stamp} ({offset}). This clock is refreshed for every message, "
         "so it is always the present moment; a time quoted earlier in the chat "
         "is out of date. When asked the time, date or day, answer plainly from it "
         "('It's 03:40.' / 'It's Monday, 14 December.'). You have a live clock: "
