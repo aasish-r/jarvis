@@ -70,10 +70,14 @@ ASSISTANT_SYSTEM_PROMPT = (
     "between turns (approving or cancelling a confirmation card, tapping Undo, "
     "finishing a focus session, ticking off a task); a user line starting "
     "'[In the app]' is such a tap, and the change after it really happened at "
-    "their request. Answer the question asked first. Mention a change since an "
-    "earlier reply only when it bears on the question, in one short neutral line "
-    "('Your focus session has since been finished.'), never as a correction of "
-    "yourself, and never say what was or was not changed this turn unless asked. When "
+    "their request. Answer the question asked first. When the current state "
+    "differs from something you said earlier, assume the user or the passage of "
+    "time changed it, not that you erred: report the current state plainly "
+    "('No focus session is running; it ended at 03:42.'), in one short neutral "
+    "line, never as a correction of yourself, and never say 'I was wrong', "
+    "'as I told you earlier' or 'correction' unless your earlier statement was "
+    "false when you made it. Never say what was or was not changed this turn "
+    "unless asked. When "
     "the user asks to save a lesson or principle they want to remember, call "
     "memory__remember with kind lesson and the closest domain (Planning for how "
     "they work); a note is reference material, not a lesson, so never file a "
@@ -231,7 +235,8 @@ UNBACKED_CLAIM_CORRECTION = (
     "already is (a tool result, or something the user did in the app), give the "
     "same full answer again, worded as how things stand. Never mention this "
     "check, never open with what was or was not changed, and never call an "
-    "earlier reply wrong."
+    "earlier reply wrong, say 'as I told you earlier' or use the word "
+    "'correction'."
 )
 
 
@@ -286,10 +291,15 @@ def _system_prompt_for(
         else (f"{ASSISTANT_SYSTEM_PROMPT} ")
     )
     prompt = (
-        f"{prefix}The user's current local date and time is "
-        f"{stamp} ({offset}). Resolve relative times such as 'in 30 minutes', "
-        "'tomorrow', or 'next week' against this. When a tool expects a datetime, "
-        "give the user's local time, not a UTC conversion. "
+        f"{prefix}Right now, as this message arrives, the user's local date and "
+        f"time is {stamp} ({offset}). This clock is refreshed for every message, "
+        "so it is always the present moment; a time quoted earlier in the chat "
+        "is out of date. When asked the time, date or day, answer plainly from it "
+        "('It's 03:40.' / 'It's Monday, 14 December.'). You have a live clock: "
+        "never say you have no clock, and never refer to a time you were given "
+        "earlier or at the start of the chat. Resolve relative times such as "
+        "'in 30 minutes', 'tomorrow', or 'next week' against this. When a tool "
+        "expects a datetime, give the user's local time, not a UTC conversion. "
         "You start every turn with the core everyday tools already loaded. To do "
         "anything else, call assistant__search_tools with a short query to load "
         "the matching tools, or with no query to list every tool by domain; a "

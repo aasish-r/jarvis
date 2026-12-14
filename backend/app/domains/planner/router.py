@@ -17,6 +17,7 @@ from app.core.db import get_db
 from app.core.models import User
 from app.core.time import today, user_tz
 from app.domains.planner.compute_day import compute_day
+from app.domains.planner.owner_acts import record_focus_act
 from app.domains.planner.schemas import (
     CompletionOut,
     DayPlan,
@@ -145,6 +146,8 @@ async def start_focus_session_route(
     db: AsyncSession = Depends(get_db),
 ):
     block, created = await start_focus_session(db, current_user.id)
+    if created:
+        await record_focus_act(db, current_user.id, block, "started")
     await db.commit()
     payload = (await _slot_out(db, current_user.id, block)).model_dump(mode="json")
     if not created:
@@ -165,6 +168,7 @@ async def finish_focus_session_route(
         updated = await finish_focus_session(db, current_user.id, block)
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e)) from e
+    await record_focus_act(db, current_user.id, updated, "finished")
     await db.commit()
     return await _slot_out(db, current_user.id, updated)
 
@@ -318,6 +322,7 @@ async def _cancel_or_raise(
             await delete_slot(db, user_id, block, scope=scope, reason=reason)
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e)) from e
+    await record_focus_act(db, user_id, block, "cancelled")
     return await _slot_out(db, user_id, block)
 
 
