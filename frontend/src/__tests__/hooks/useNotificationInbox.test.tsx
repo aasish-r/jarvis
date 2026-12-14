@@ -70,4 +70,33 @@ describe("useNotificationInbox", () => {
       expect(client.getQueryData(["notificationInbox"])).toEqual(inbox()),
     );
   });
+
+  it("keeps an item gone the server no longer has, and resyncs the inbox", async () => {
+    // Prod 2026-12-14: a stale view's dismiss got 404 and the rollback put the
+    // item back for good, since nothing refetched the inbox.
+    dismissMock.mockRejectedValueOnce(
+      Object.assign(new Error("Not found"), {
+        isAxiosError: true,
+        response: { status: 404 },
+      }),
+    );
+    listInboxMock.mockResolvedValue([]);
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, staleTime: Infinity },
+        mutations: { retry: false },
+      },
+    });
+    client.setQueryData(["notificationInbox"], inbox());
+    const { result } = renderHook(() => useNotificationInbox(), {
+      wrapper: wrapper(client),
+    });
+
+    await act(async () => {
+      await result.current.dismiss("weekly-1").catch(() => {});
+    });
+
+    expect(client.getQueryData(["notificationInbox"])).toEqual([]);
+    await waitFor(() => expect(listInboxMock).toHaveBeenCalled());
+  });
 });

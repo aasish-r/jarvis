@@ -22,7 +22,7 @@ Owns scheduled notification records, the delivery channels that carry them (Web 
 ## Endpoints (`/api/notifications`)
 
 - `GET /inbox` — undismissed in-app notifications, newest first.
-- `POST /{notification_id}/read` and `/dismiss` — mark read/dismiss; 404 when not one of the two inbox kinds. Both emit the `notifications` effect.
+- `POST /{notification_id}/read` and `/dismiss` — mark read/dismiss; 404 when not the caller's or not one of the two inbox kinds. Both emit the `notifications` effect. Dismiss is idempotent: an already-dismissed item returns 200 (and the effect), so a stale second view can still clear it. The web bell keeps an item removed on a 404 and refetches the inbox after any failed dismiss.
 - `POST /enroll`, `GET /channels`, `DELETE /channels/{channel_id}`, `GET /vapid-public-key` — channel management. Enroll/remove emit `notifications`.
 - `POST /device/enroll` — FCM-only (422 for `web_push`), authed by device token via wellbeing's `get_device_from_token`.
 

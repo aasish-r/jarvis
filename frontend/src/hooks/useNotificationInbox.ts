@@ -5,6 +5,7 @@ import {
   markRead,
   type InAppNotification,
 } from "../api/notifications";
+import { apiErrorOf } from "../api/errors";
 import { queryKeys } from "../lib/queryKeys";
 
 export function useNotificationInbox() {
@@ -31,11 +32,19 @@ export function useNotificationInbox() {
       );
       return { previous };
     },
-    onError: (_error, _id, context) => {
-      queryClient.setQueryData(
-        queryKeys.notifications.inbox(),
-        context?.previous,
-      );
+    onError: (error, _id, context) => {
+      // 404: the server no longer holds it (an older "Plan tomorrow" is
+      // deleted when a new one arrives), so keep it removed. Either way the
+      // list may be stale, so resync rather than trust the rollback copy.
+      if (apiErrorOf(error).status !== 404) {
+        queryClient.setQueryData(
+          queryKeys.notifications.inbox(),
+          context?.previous,
+        );
+      }
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.notifications.inbox(),
+      });
     },
   });
 
