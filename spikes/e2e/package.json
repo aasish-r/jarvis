@@ -1,0 +1,11 @@
+{
+  "name": "e2e",
+  "private": true,
+  "type": "module",
+  "description": "T8 spike (#623): S5/S8 against the deployed jarvis-spike-vault Worker. Throwaway. No dependencies.",
+  "scripts": {
+    "s5": "node s5.mjs",
+    "s8": "node s8.mjs",
+    "e2e": "node s5.mjs && node s8.mjs"
+  }
+}

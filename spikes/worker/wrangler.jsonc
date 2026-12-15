@@ -4,6 +4,8 @@
   "name": "jarvis-spike-vault",
   "main": "src/index.ts",
   "compatibility_date": "2026-08-15",
+  // Native MLKEM768-X25519 and ChaCha20-Poly1305 in WebCrypto (else crypto falls back to noble).
+  "compatibility_flags": ["webcrypto_modern_algorithms"],
   // workers.dev only: no routes, no custom domains, no preview URLs.
   "workers_dev": true,
   "preview_urls": false,
