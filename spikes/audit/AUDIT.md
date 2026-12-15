@@ -1,6 +1,6 @@
 # Design audit of the current code (issue #623, task T9, AC8)
 
-**Status:** read-only audit of `main` at `02c7b7c3` (2026-12-15). No code outside `spikes/audit/` was changed. Nothing here is marked for removal. Anything that looks unused or redundant is listed under [Ask the owner](#ask-the-owner).
+**Status:** read-only audit of `main` at `38de38c7` (2026-12-15). No code outside `spikes/audit/` was changed. Nothing here is marked for removal. Anything that looks unused or redundant is listed under [Ask the owner](#ask-the-owner).
 
 **Method.** Six parallel reviewers each read one area's code, not just its docs. The lead integrated their reports and re-checked the highest-impact claims against the source: seeds 2, 3, 6, 12, the CORS regex, the `cycle_context` crash, the Health Connect global ids and the Dockerfile/SPA exposure. Each area's full report, with every `path:line`, is under [`areas/`](areas/):
 
