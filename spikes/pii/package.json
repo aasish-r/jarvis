@@ -1,0 +1,17 @@
+{
+  "name": "pii",
+  "private": true,
+  "version": "0.0.0",
+  "description": "T5 spike (#623): keep identifiers out of Claude requests and restore them exactly. Throwaway.",
+  "type": "module",
+  "main": "src/index.ts",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "fast-check": "4.3.0",
+    "typescript": "5.9.3",
+    "vitest": "3.2.4"
+  }
+}
