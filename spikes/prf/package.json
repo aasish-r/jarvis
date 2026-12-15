@@ -1,0 +1,26 @@
+{
+  "name": "prf",
+  "private": true,
+  "type": "module",
+  "description": "T4 spike (#623): passkey PRF unwraps the account master key, server stays blind. Throwaway.",
+  "scripts": {
+    "build": "esbuild src/client.ts --bundle --format=esm --target=chrome120 --outfile=public/app.js",
+    "dev": "npm run build && wrangler dev --port 8787",
+    "deploy": "npm run build && wrangler deploy",
+    "test": "npm run test:unit && npm run test:e2e",
+    "test:unit": "vitest run",
+    "test:e2e": "npm run build && playwright test --trace off"
+  },
+  "dependencies": {
+    "@simplewebauthn/server": "14.2.0"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261214.1",
+    "@playwright/test": "1.63.0",
+    "@types/node": "24.19.5",
+    "esbuild": "0.28.2",
+    "typescript": "5.9.3",
+    "vitest": "5.1.2",
+    "wrangler": "4.173.1"
+  }
+}

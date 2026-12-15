@@ -1,0 +1,22 @@
+# T4 PRF spike (#623). Throwaway. Free plan; no secrets needed.
+name = "jarvis-prf-spike"
+main = "src/worker.ts"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+# Never log request bodies: they carry wrapped keys and WebAuthn responses.
+[observability]
+enabled = false
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = true
+
+[[durable_objects.bindings]]
+name = "STORE"
+class_name = "PrfStore"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["PrfStore"]

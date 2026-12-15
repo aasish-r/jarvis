@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Passkey PRF spike</title>
+    <link rel="stylesheet" href="/app.css" />
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <main>
+      <h1>Passkey PRF unlock spike</h1>
+      <p class="note">Throwaway test page for Jarvis issue #623 (T4). Use a made-up user name.</p>
+      <p id="support" class="note">Checking support…</p>
+      <p id="unsupported" class="warn" hidden>PRF not supported by this authenticator. This passkey cannot unlock the master key.</p>
+
+      <section>
+        <h2>First device</h2>
+        <label for="username">User name</label>
+        <input id="username" name="username" autocomplete="username" spellcheck="false" />
+        <button id="register" type="button">Create passkey</button>
+      </section>
+
+      <section>
+        <h2>Any device</h2>
+        <button id="unlock" type="button">Sign in with passkey and unlock</button>
+        <button id="forget" type="button" class="secondary">Forget key on this device</button>
+      </section>
+
+      <section aria-live="polite">
+        <h2>Result</h2>
+        <p id="status">Ready.</p>
+        <dl>
+          <dt>AMK fingerprint</dt><dd id="amk-fp" class="fp">—</dd>
+          <dt>PRF fingerprint</dt><dd id="prf-fp" class="fp">—</dd>
+          <dt>PRF from</dt><dd id="prf-source">—</dd>
+          <dt>User</dt><dd id="user">—</dd>
+          <dt>Credential</dt><dd id="cred" class="mono">—</dd>
+          <dt>Key on this device</dt><dd id="held">—</dd>
+          <dt>Timings</dt><dd id="timings">—</dd>
+        </dl>
+      </section>
+    </main>
+  </body>
+</html>
