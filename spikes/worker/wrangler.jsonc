@@ -1,0 +1,14 @@
+{
+  // Phase 0 spike Worker (#623 T2). Deployed by T8, not here.
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "jarvis-spike-vault",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-08-15",
+  // Never log requests: AC6 checks the logs too.
+  "observability": { "enabled": false },
+  "durable_objects": {
+    "bindings": [{ "name": "USER_VAULT", "class_name": "UserVault" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["UserVault"] }]
+  // Secrets (wrangler secret put / .dev.vars): SPIKE_TOKEN, FCM_SERVICE_ACCOUNT, ANTHROPIC_API_KEY
+}
