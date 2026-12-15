@@ -1,6 +1,5 @@
-// The nightly-summary LLM step behind a small interface. T8 wraps a PII layer (spikes/pii) around
-// this: it can pseudonymise `tasks` before calling `summarize` and restore placeholders in the
-// returned text, or replace `summarizer` on the vault with its own Summarizer.
+// The nightly-summary LLM step behind a small interface. `summarize` here is the raw T2 call; the
+// vault uses the PII-wrapped one from ./pii-summarize.ts (T8).
 export interface PlainTask {
   id: string;
   title: string;
@@ -14,6 +13,8 @@ export interface SummarizeDeps {
   fetch: typeof fetch;
   apiKey: string;
   model: string;
+  /** Receives one content-free record per LLM call (T8 spike measurement). */
+  record?: (r: { detectorHitsAfterMask: number; unresolvedPlaceholders: number; requestBytes: number; latencyMs: number }) => void;
 }
 
 export type Summarizer = (tasks: PlainTask[], deps: SummarizeDeps) => Promise<string>;

@@ -1,5 +1,5 @@
 # T4 PRF spike (#623). Throwaway. Free plan; no secrets needed.
-name = "jarvis-prf-spike"
+name = "jarvis-spike-prf"
 main = "src/worker.ts"
 compatibility_date = "2026-12-01"
 workers_dev = true

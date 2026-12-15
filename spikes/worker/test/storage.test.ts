@@ -13,6 +13,7 @@ const ALLOWED_PLAINTEXT: Record<string, string[]> = {
   grants: ["id", "deviceId", "status", "results", "createdAt", "doneAt"],
   wake_stats: ["id", "deviceId", "jobId", "wakeSentAt", "pushReceivedAt", "grantSentAt", "deviceIdleState",
     "networkType", "createdAt"],
+  llm_calls: ["id", "jobId", "detectorHitsAfterMask", "unresolvedPlaceholders", "requestBytes", "latencyMs", "createdAt"], // T8: counts only
   __drizzle_migrations: ["id", "hash", "created_at"],
 };
 

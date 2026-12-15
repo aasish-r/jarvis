@@ -1,9 +1,12 @@
 {
-  // Phase 0 spike Worker (#623 T2). Deployed by T8, not here.
+  // Phase 0 spike Worker (#623 T2). Deployed by T8 to <name>.swara-sadhana.workers.dev only.
   "$schema": "../node_modules/wrangler/config-schema.json",
   "name": "jarvis-spike-vault",
   "main": "src/index.ts",
   "compatibility_date": "2026-08-15",
+  // workers.dev only: no routes, no custom domains, no preview URLs.
+  "workers_dev": true,
+  "preview_urls": false,
   // Never log requests: AC6 checks the logs too.
   "observability": { "enabled": false },
   "durable_objects": {
