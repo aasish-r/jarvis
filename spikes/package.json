@@ -1,0 +1,11 @@
+{
+  "name": "jarvis-phase0-spikes",
+  "private": true,
+  "description": "Throwaway Phase 0 spikes for issue #623. Deleted after the ADR.",
+  "workspaces": [
+    "*"
+  ],
+  "engines": {
+    "node": ">=24"
+  }
+}

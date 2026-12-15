@@ -1,0 +1,31 @@
+{
+  "_note": "Synthetic canaries for Phase 0 tests only. Every value is fake but passes its real-world checksum or format so detectors are exercised realistically. If any of these strings appears in a stored row (AC1), an outgoing LLM request, a log line or an error report (AC6), the test fails.",
+  "never_send": {
+    "aadhaar": ["262169001444", "343069659851"],
+    "aadhaar_formatted": ["2621 6900 1444"],
+    "pan": ["BQKPR4821K"],
+    "card": ["4110739000499717", "5860445693813110"],
+    "card_formatted": ["4110 7390 0049 9717"],
+    "ifsc": ["HDFC0004821"],
+    "upi": ["meera.k92@okhdfcbank"],
+    "account_number": ["50100482193377"],
+    "vehicle": ["KA05MX4821", "22BH4821AA"],
+    "phone": ["+919845012347", "9845012347"],
+    "email": ["meera.krishnan92@example.com"],
+    "otp": ["482193"]
+  },
+  "pseudonymise": {
+    "third_party_names": ["Rohan Iyer", "Priyanka Deshpande", "Kavya"],
+    "individual_payee": ["SURESH NAIK"]
+  },
+  "keep_in_clear": {
+    "merchant_brands": ["Swiggy", "BESCOM", "Amazon Pay"],
+    "user_first_name": "Meera"
+  },
+  "sample_task": {
+    "id": "t_canary_1",
+    "title": "Pay Rohan Iyer back for the Goa trip via meera.k92@okhdfcbank",
+    "notes": "Card 4110739000499717 was charged twice; PAN BQKPR4821K needed for the refund form. Call 9845012347.",
+    "amountPaise": 1299000
+  }
+}
