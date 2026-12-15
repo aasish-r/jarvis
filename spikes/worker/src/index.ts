@@ -37,4 +37,25 @@ export default {
       }),
     );
   },
+  /** T10: hourly wake probe for the owner's test user, so the 3-day measurement needs no laptop. */
+  async scheduled(ctl: ScheduledController, env: Env): Promise<void> {
+    const userId = env.PROBE_USER_ID;
+    if (!userId) return;
+    const now = ctl.scheduledTime;
+    const hour = new Date(now).toISOString().slice(0, 13);
+    const stub = env.USER_VAULT.get(env.USER_VAULT.idFromName(userId));
+    await stub.fetch(
+      new Request("https://vault/jobs", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          kind: "wake-probe",
+          categories: ["tasks"],
+          dueAt: now,
+          notAfter: now + 50 * 60_000,
+          coalesceKey: `wake-probe:${hour}`,
+        }),
+      }),
+    );
+  },
 } satisfies ExportedHandler<Env>;

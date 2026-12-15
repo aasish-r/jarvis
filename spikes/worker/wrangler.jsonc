@@ -14,6 +14,9 @@
   "durable_objects": {
     "bindings": [{ "name": "USER_VAULT", "class_name": "UserVault" }]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["UserVault"] }]
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["UserVault"] }],
+  // T10: hourly wake probe for the owner's test user (3-day measurement). Remove with the spike.
+  "triggers": { "crons": ["17 * * * *"] },
+  "vars": { "PROBE_USER_ID": "owner-spike" }
   // Secrets (wrangler secret put / .dev.vars): SPIKE_TOKEN, FCM_SERVICE_ACCOUNT, ANTHROPIC_API_KEY
 }

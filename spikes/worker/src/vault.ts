@@ -26,6 +26,7 @@ export interface Env {
   SPIKE_TOKEN: string;
   FCM_SERVICE_ACCOUNT?: string;
   ANTHROPIC_API_KEY?: string;
+  PROBE_USER_ID?: string;
 }
 
 type KeyMap = Map<Category, CryptoKey>;
@@ -514,6 +515,10 @@ export class UserVault extends DurableObject<Env> {
     switch (j.kind) {
       case "nightly-summary":
         return this.nightlySummary(j, keys);
+      case "wake-probe":
+        // T10: measures device wake reliability. Proves the granted key is present, then drops it; no LLM call.
+        this.key(keys, "tasks");
+        return "ok";
       default:
         throw new HttpError(400, "unknown-kind");
     }
