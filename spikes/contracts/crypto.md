@@ -13,7 +13,8 @@ The crypto follows Modern Web Guidance's `client-side-encryption` guide: AEAD, f
 | Key | What it is | Where it lives |
 | --- | --- | --- |
 | **AMK**: account master key | 32 random bytes per user | Only on devices, as a non-extractable key where the platform allows it. The server stores it only wrapped. |
-| **DEK[c]**: data key per category | 32 random bytes. `c` ∈ `tasks`, `journal`, `health`, `finance`, `memory` | The server stores it wrapped by the AMK. A device sends it in plaintext **only inside a grant** (see `api.md`). |
+| **DEK[c]**: data key per category | 32 random bytes. `c` ∈ `tasks`, `journal`, `health`, `finance`, `memory` | Only on devices. The server stores it wrapped by the AMK. **It never leaves a device unwrapped, not even in a grant.** |
+| **RK**: record key | 32 random bytes per record (row). `wrappedKeyId` = `rk:<table>:<rowId>` | Stored next to its row, wrapped by DEK[c] (`w1.`). A record the server creates while running a job has its RK sealed to the user's public key instead (`s1.`, §3) until a device re-wraps it. The only key a server ever holds, and only inside a grant (§5). |
 | **Sealing key pair** | One `MLKEM768-X25519` KEM key pair per user | Private key only on devices. The public key is on the server, so writer-only devices and the server can seal to the user. |
 
 `keyId` is the string `<kind>:<category or "amk">:<version>`, for example `dek:tasks:1`.
@@ -34,7 +35,8 @@ Wrapping uses AES-256-GCM. The KEK is the AMK, a PRF-derived key, or the recover
 
 ## 2. Field encryption at rest (Durable Object rows)
 
-- Algorithm: AES-256-GCM with DEK[c], where c is the column's category.
+- Algorithm (Phase 0 v1): AES-256-GCM with DEK[c], where c is the column's category.
+- **Phase 1 (v2):** AES-256-GCM with the row's RK, `keyId` = `rk:<table>:<rowId>:1`. Rows never share a data key, so a key that opens one row opens nothing else.
 - IV: 12 random bytes, fresh for every write.
 - AAD: `utf8("jarvis-field-v1|" + table + "|" + rowId + "|" + column + "|" + keyId)`. A ciphertext moved to another row or column fails to decrypt.
 - Stored as TEXT: `"f1." + keyId + "." + b64u(iv) + "." + b64u(ciphertext||tag)`.
@@ -65,6 +67,21 @@ No classical-only suite is allowed: **never downgrade silently.**
 6. Wire JSON: `{"h": b64u(header), "c": b64u(capsule), "iv": b64u(iv), "ct": b64u(ct)}`.
 
 **Open:** parse the header, check `version`, `suite` and `keyId` against the allowlist and the pinned recipient record, then decapsulate. Rebuild the same `aad`, derive the key and decrypt. Any mismatch throws.
+
+## 5. Scoped grants (Phase 1 design, owner decision 2026-12-15)
+
+The owner's rule: **a device never sends a real key (AMK or DEK) to the server.** To run a job, it sends only short-lived keys that open the records that one job needs.
+
+1. **Interactive use sends no keys.** Devices fetch ciphertext and decrypt locally; writes are encrypted on the device. The v1 `grant` field on `/tasks` and `/tasks/list` goes away.
+2. **A job asks for records, not categories.** `GET /jobs/:id/manifest` lists the record refs the job wants (`<table>/<rowId>`), chosen from plaintext metadata, with each record's wrapped RK.
+3. **The device is the policy check.** Each job kind has a fixed policy compiled into the clients: allowed tables, a time window and a maximum record count (for example, `nightly-summary`: `tasks` due or updated in the last 48 hours, at most 500). A manifest outside the policy is refused and logged; the server can't widen its own access by asking for more.
+4. **The device unwraps locally** and sends only those RKs, with `expiresAt` no later than 10 minutes ahead and never past the job's `notAfter`.
+5. **The server holds RKs only in memory**, keyed by grant. It drops them when the job ends or at `expiresAt`, whichever comes first (an alarm backs this up), refuses any use after expiry, and never writes them to storage or logs.
+6. **Writes need no grant.** New records the server creates (summaries, ledger rows) get a fresh RK sealed to the user's public key, so the server can't read them back once the job ends.
+
+What this buys: a leaked or kept grant opens only the records it named, never other or future data, and dies within minutes under an honest server. What it can't do: stop a malicious operator from copying keys during a grant. TTL is enforced by the server's code, not by cryptography; the scope is what limits the damage. That matches the accepted threat model (leaks and casual operator access, no TEE).
+
+Known residual: Gmail ingestion stays as-is in v1, so a `gmail-sync` grant opens the record holding the Google refresh token, a long-lived credential. A later slice should have the Android helper mint a one-hour Google access token instead.
 
 ## 4. Test vectors (`contracts/vectors/`)
 

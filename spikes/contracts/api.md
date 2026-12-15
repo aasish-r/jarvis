@@ -9,6 +9,7 @@ There is one spike Worker (`spikes/worker`, T2) with one Durable Object per user
   - Keys and plaintext travel **only in JSON request bodies**, never in the URL, query or headers.
   - The Worker never logs a body. `observability` stays off in `wrangler.toml`.
   - The object holds granted keys only in memory, only while it runs the jobs of that grant, and then drops them.
+  - **v1 (Phase 0) grants carry category DEKs. v2 grants carry only record keys with an expiry (`crypto.md` §5); Phase 1 uses v2 only.**
 - **Base path:** all routes are under `/v1/spike/u/:userId`.
 - **Time:** epoch milliseconds (UTC).
 - **Errors:** `{"error": "<code>"}` with a 4xx or 5xx status.
@@ -91,3 +92,24 @@ The `jobs` row is `id`, `kind`, `categories` (JSON array), `dueAt`, `notAfter`, 
 ```
 
 `GET /wake-stats` returns per-device counts plus p50, p90 and max of `pushReceivedAt - wakeSentAt` and `grantSentAt - wakeSentAt`, along with missed wakes: jobs that were `ready` for more than 30 minutes with no grant.
+
+## Scoped grants (v2, `crypto.md` §5)
+
+v2 runs beside v1 so the 3-day wake measurement keeps working; Phase 1 drops v1.
+
+**Records.** `POST /v2/tasks` stores a task the device already encrypted: `{ "id", "status", "dueAt", "title", "notes", "amountPaise", "rk" }`. Content fields are `f1.` ciphertexts under the row's RK, and `rk` is the RK wrapped by DEK[tasks] (`w1.`). The server never sees plaintext or an unwrapped key. `GET /v2/tasks` returns the rows as stored.
+
+`GET /jobs/:id/manifest` returns `{ "jobId", "kind", "records": [{ "ref": "tasks/t_1", "rk": "w1.…" }] }`, chosen by the job kind's server-side query.
+
+`POST /v2/jobs/grant`:
+
+```json
+{ "grantId": "<uuid>", "deviceId": "pixel7-1", "jobId": "…", "expiresAt": 0,
+  "recordKeys": { "tasks/t_1": "<b64u RK>" } }
+```
+
+- `expiresAt` must be in the future, at most 10 minutes ahead, and no later than the job's `notAfter`; otherwise 400 `bad-expiry`.
+- Every ref must be in the job's manifest; otherwise 400 `ref-not-in-manifest`. A ref the device left out is simply unreadable: the job sees only what it was given.
+- The object drops the keys when the job ends or at `expiresAt`, whichever is first. A job still running at expiry fails with `resultCode` `grant-expired`.
+- Idempotent on `grantId`, as in v1.
+- Output records get a fresh RK sealed to the user's public key (`s1.`).
