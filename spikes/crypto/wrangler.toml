@@ -1,0 +1,7 @@
+# Local-only probe Worker for T3 (never deployed). Latest workerd compatibility
+# date bundled with wrangler 4.173.1, plus the opt-in flag that turns on
+# ML-KEM / MLKEM768-X25519 / ChaCha20-Poly1305 in WebCrypto.
+name = "t3-crypto-probe"
+main = "harness/worker.ts"
+compatibility_date = "2026-12-08"
+compatibility_flags = ["webcrypto_modern_algorithms"]

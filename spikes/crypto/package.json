@@ -1,0 +1,30 @@
+{
+  "name": "crypto",
+  "private": true,
+  "type": "module",
+  "description": "T3 spike: crypto contract (wrap, field, seal) + native support probe + shared vectors. Throwaway.",
+  "scripts": {
+    "test": "npm run test:node && npm run test:workerd",
+    "test:node": "vitest run --config vitest.node.config.ts",
+    "test:workerd": "vitest run --config vitest.workerd.config.ts",
+    "vectors": "node --no-warnings scripts/gen-vectors.ts",
+    "bundle-size": "node --no-warnings scripts/bundle-size.ts",
+    "bench": "node --no-warnings scripts/bench.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@noble/ciphers": "2.5.0",
+    "@noble/hashes": "2.5.0",
+    "@noble/post-quantum": "0.8.0"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "1.11.3",
+    "@cloudflare/workers-types": "5.20261214.1",
+    "@types/node": "24.19.5",
+    "esbuild": "0.28.2",
+    "playwright": "1.66.0",
+    "typescript": "5.9.3",
+    "vitest": "4.1.12",
+    "wrangler": "4.173.1"
+  }
+}
