@@ -100,3 +100,12 @@ The owner's rule: **a device never sends a real key (AMK or DEK) to the server.*
 What this buys: a leaked or kept grant opens only the records it named, never other or future data, and dies within minutes under an honest server. What it can't do: stop a malicious operator from copying keys during a grant. TTL is enforced by the server's code, not by cryptography; the scope is what limits the damage. That matches the accepted threat model (leaks and casual operator access, no TEE).
 
 Known residual: Gmail ingestion stays as-is in v1, so a `gmail-sync` grant opens the record holding the Google refresh token, a long-lived credential. A later slice should have the Android helper mint a one-hour Google access token instead.
+
+### Formats settled by T12
+
+- **Stored sealed key:** `"s1." + h + "." + c + "." + iv + "." + ct`: §3's wire fields in order, all b64u. Suite `mlkem768-x25519-hkdf-sha384-aes256gcm` when writing; openers accept both allowlisted suites.
+- **Seal binding for a record key:** `extraAad = utf8("jarvis-seal-v1|" + userId + "|rk:<table>:<rowId>")`, so a sealed RK can't be moved to another row. Recipient keyId is `seal:user:1` in Phase 1 (the spike and vectors use `seal:amk:1`).
+- **keyId grammar v2:** `^(dek|seal|amk|prf|recovery):[a-z]+:[0-9]+$` for account keys, and `^rk:[a-z_]+:[A-Za-z0-9_-]{1,100}(:[0-9]+)?$` for record keys. Row ids are therefore limited to `[A-Za-z0-9_-]{1,100}`. T3's `checkKeyId` and the Android and extension parsers must accept both forms.
+- **Time window is soft:** a record's `dueAt`/`updatedAt` in the manifest are server-kept plaintext, so the device's window check trusts the server. The table allowlist and the record count are the hard limits.
+- **Helpers need the sealing private key** to read server-made records (and the wake probe). A helper whose DEK sits in StrongBox (about 35 ms per operation) must unwrap RKs from an in-memory or TEE copy, or a 500-record job costs about 17 s.
+- **Open:** a route for a device to re-wrap `s1.` RKs as `w1.` under DEK[c].

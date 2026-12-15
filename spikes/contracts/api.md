@@ -99,7 +99,7 @@ v2 runs beside v1 so the 3-day wake measurement keeps working; Phase 1 drops v1.
 
 **Records.** `POST /v2/tasks` stores a task the device already encrypted: `{ "id", "status", "dueAt", "title", "notes", "amountPaise", "rk" }`. Content fields are `f1.` ciphertexts under the row's RK, and `rk` is the RK wrapped by DEK[tasks] (`w1.`). The server never sees plaintext or an unwrapped key. `GET /v2/tasks` returns the rows as stored.
 
-`GET /jobs/:id/manifest` returns `{ "jobId", "kind", "records": [{ "ref": "tasks/t_1", "rk": "w1.…" }] }`, chosen by the job kind's server-side query.
+`GET /jobs/:id/manifest` returns `{ "jobId", "kind", "records": [{ "ref": "tasks/t_1", "rk": "w1.…", "dueAt": 0, "updatedAt": 0 }] }`, chosen by the job kind's server-side query and **frozen at the first fetch**, so a grant is checked against the same list the device checked. Jobs are still created with `POST /jobs`.
 
 `POST /v2/jobs/grant`:
 
@@ -113,3 +113,5 @@ v2 runs beside v1 so the 3-day wake measurement keeps working; Phase 1 drops v1.
 - The object drops the keys when the job ends or at `expiresAt`, whichever is first. A job still running at expiry fails with `resultCode` `grant-expired`.
 - Idempotent on `grantId`, as in v1.
 - Output records get a fresh RK sealed to the user's public key (`s1.`).
+- Response: `{ "id", "status", "resultCode" }` for the one job. Extra error codes: `job-not-ready`, `no-manifest`, `no-sealing-key`.
+- Spike-only helpers: `POST /v2/sealing-key` (the user's public key; Phase 1 registers it with the account) and `GET /v2/summaries`.
