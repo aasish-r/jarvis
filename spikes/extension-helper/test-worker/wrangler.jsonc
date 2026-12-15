@@ -1,0 +1,10 @@
+{
+  // Test harness only: the unchanged T2 spike Worker with Anthropic mocked (the vault's fetchImpl seam),
+  // so `wrangler dev` can run the nightly-summary job offline. Not deployed.
+  "name": "jarvis-spike-vault-t7-test",
+  "main": "entry.ts",
+  "compatibility_date": "2026-08-15",
+  "observability": { "enabled": false },
+  "durable_objects": { "bindings": [{ "name": "USER_VAULT", "class_name": "UserVault" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["UserVault"] }]
+}

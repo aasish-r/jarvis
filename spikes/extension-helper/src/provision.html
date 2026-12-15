@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Jarvis helper provisioning</title>
+</head>
+<body>
+  <h1>Provision a data key (spike, one time)</h1>
+  <form id="f">
+    <p><label>Category
+      <select id="category"><option>tasks</option><option>journal</option><option>health</option><option>memory</option></select>
+    </label></p>
+    <p><label>DEK (base64url, 32 bytes) <input id="dek" type="password" autocomplete="off" required /></label></p>
+    <p><button type="submit" id="import">Wrap and store</button></p>
+  </form>
+  <p id="msg" role="status"></p>
+  <script type="module" src="provision.js"></script>
+</body>
+</html>
