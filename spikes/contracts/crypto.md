@@ -68,21 +68,6 @@ No classical-only suite is allowed: **never downgrade silently.**
 
 **Open:** parse the header, check `version`, `suite` and `keyId` against the allowlist and the pinned recipient record, then decapsulate. Rebuild the same `aad`, derive the key and decrypt. Any mismatch throws.
 
-## 5. Scoped grants (Phase 1 design, owner decision 2026-12-15)
-
-The owner's rule: **a device never sends a real key (AMK or DEK) to the server.** To run a job, it sends only short-lived keys that open the records that one job needs.
-
-1. **Interactive use sends no keys.** Devices fetch ciphertext and decrypt locally; writes are encrypted on the device. The v1 `grant` field on `/tasks` and `/tasks/list` goes away.
-2. **A job asks for records, not categories.** `GET /jobs/:id/manifest` lists the record refs the job wants (`<table>/<rowId>`), chosen from plaintext metadata, with each record's wrapped RK.
-3. **The device is the policy check.** Each job kind has a fixed policy compiled into the clients: allowed tables, a time window and a maximum record count (for example, `nightly-summary`: `tasks` due or updated in the last 48 hours, at most 500). A manifest outside the policy is refused and logged; the server can't widen its own access by asking for more.
-4. **The device unwraps locally** and sends only those RKs, with `expiresAt` no later than 10 minutes ahead and never past the job's `notAfter`.
-5. **The server holds RKs only in memory**, keyed by grant. It drops them when the job ends or at `expiresAt`, whichever comes first (an alarm backs this up), refuses any use after expiry, and never writes them to storage or logs.
-6. **Writes need no grant.** New records the server creates (summaries, ledger rows) get a fresh RK sealed to the user's public key, so the server can't read them back once the job ends.
-
-What this buys: a leaked or kept grant opens only the records it named, never other or future data, and dies within minutes under an honest server. What it can't do: stop a malicious operator from copying keys during a grant. TTL is enforced by the server's code, not by cryptography; the scope is what limits the damage. That matches the accepted threat model (leaks and casual operator access, no TEE).
-
-Known residual: Gmail ingestion stays as-is in v1, so a `gmail-sync` grant opens the record holding the Google refresh token, a long-lived credential. A later slice should have the Android helper mint a one-hour Google access token instead.
-
 ## 4. Test vectors (`contracts/vectors/`)
 
 Shared vectors prove that TypeScript (workerd, Chrome) and Kotlin (Android) agree. They are JSON files, one array per file.
@@ -100,3 +85,18 @@ Shared vectors prove that TypeScript (workerd, Chrome) and Kotlin (Android) agre
   "extraAad": "<b64u>", "plaintext": "<utf8>", "sealedBy": "workerd|chromium|android", "envelope": { "h": "", "c": "", "iv": "", "ct": "" } }
 ```
 T3 generates the first vectors. Every implementation must pass all of them in CI or on the device.
+
+## 5. Scoped grants (Phase 1 design, owner decision 2026-12-15)
+
+The owner's rule: **a device never sends a real key (AMK or DEK) to the server.** To run a job, it sends only short-lived keys that open the records that one job needs.
+
+1. **Interactive use sends no keys.** Devices fetch ciphertext and decrypt locally; writes are encrypted on the device. The v1 `grant` field on `/tasks` and `/tasks/list` goes away.
+2. **A job asks for records, not categories.** `GET /jobs/:id/manifest` lists the record refs the job wants (`<table>/<rowId>`), chosen from plaintext metadata, with each record's wrapped RK.
+3. **The device is the policy check.** Each job kind has a fixed policy compiled into the clients: allowed tables, a time window and a maximum record count (for example, `nightly-summary`: `tasks` due or updated in the last 48 hours, at most 500). A manifest outside the policy is refused and logged; the server can't widen its own access by asking for more.
+4. **The device unwraps locally** and sends only those RKs, with `expiresAt` no later than 10 minutes ahead and never past the job's `notAfter`.
+5. **The server holds RKs only in memory**, keyed by grant. It drops them when the job ends or at `expiresAt`, whichever comes first (an alarm backs this up), refuses any use after expiry, and never writes them to storage or logs.
+6. **Writes need no grant.** New records the server creates (summaries, ledger rows) get a fresh RK sealed to the user's public key, so the server can't read them back once the job ends.
+
+What this buys: a leaked or kept grant opens only the records it named, never other or future data, and dies within minutes under an honest server. What it can't do: stop a malicious operator from copying keys during a grant. TTL is enforced by the server's code, not by cryptography; the scope is what limits the damage. That matches the accepted threat model (leaks and casual operator access, no TEE).
+
+Known residual: Gmail ingestion stays as-is in v1, so a `gmail-sync` grant opens the record holding the Google refresh token, a long-lived credential. A later slice should have the Android helper mint a one-hour Google access token instead.
