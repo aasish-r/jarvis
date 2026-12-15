@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Jarvis helper options</title>
+</head>
+<body>
+  <h1>Jarvis helper</h1>
+  <form id="f">
+    <p><label>Worker URL <input id="workerUrl" type="url" required /></label></p>
+    <p><label>Spike token <input id="token" type="password" autocomplete="off" required /></label></p>
+    <p><label>User id <input id="userId" required /></label></p>
+    <p><label>Device id <input id="deviceId" required /></label></p>
+    <p><button type="submit" id="save">Save and allow this origin</button></p>
+  </form>
+  <p id="msg" role="status"></p>
+  <p><a href="provision.html">Provision keys</a></p>
+  <script type="module" src="options.js"></script>
+</body>
+</html>

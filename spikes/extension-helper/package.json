@@ -1,0 +1,21 @@
+{
+  "name": "extension-helper",
+  "private": true,
+  "type": "module",
+  "description": "T7 spike (#623): a Chrome MV3 extension as a background helper that grants only the needed categories. Throwaway.",
+  "scripts": {
+    "build": "node build.mjs",
+    "build:test": "node build.mjs --test",
+    "test": "npm run build && npm run build:test && playwright test --trace off",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261214.1",
+    "@playwright/test": "1.63.0",
+    "@types/chrome": "0.3.10",
+    "@types/node": "24.19.5",
+    "esbuild": "0.28.2",
+    "typescript": "5.9.3",
+    "wrangler": "4.124.0"
+  }
+}
