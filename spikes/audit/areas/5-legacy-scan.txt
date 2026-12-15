@@ -1,0 +1,78 @@
+Modern Web Guidance legacy-scan — frontend/src
+Found 38 modernization opportunities across 5 guides (scanned 38 guides with deterministic rules; ~20% of the guidance corpus):
+Note: Static analysis results are provisional — verify against the Keep/Drop criteria below.
+
+* autofill-sign-in-form (2 findings)
+  Password input in sign-in or credential form should specify autocomplete="current-password" or autocomplete="new-password".
+  Keep when: The password input is part of a user-facing authentication, current-password verification, or sign-in form; T…
+  Drop when: The password input is disabled, readonly, hidden, or a non-interactive display widget; The password input alr…
+  - components/MemoryPanel.tsx:135
+    <Input id={inputId} type="password" autoComplete="off" value={value} onChange={…
+  - pages/Login.tsx:42
+    <input type="password" value={password} onChange={(e) => setPassword(e.target.v…
+
+* autofill-sign-up-form (1 finding)
+  Password inputs in sign-up and account registration forms should specify autocomplete="new-password".
+  Keep when: The password input creates or confirms a new account password in a user sign-up, registration, or new-account…
+  Drop when: The password input is disabled, readonly, hidden, or a non-interactive display widget; The password input alr…
+  - pages/Register.tsx:51
+    <input type="password" value={password} onChange={(e) => setPassword(e.target.v…
+
+* form-fields-automatically-fit-contents (1 finding)
+  Imperative JavaScript auto-resizing of textareas and inputs using scrollHeight or autosize() should be replaced with CSS field-sizing: content.
+  Keep when: A keyup, input, change, or keydown event listener dynamically recalculates a textarea or text input height/wi…
+  Drop when: The code is guarded by a feature query checking CSS.supports("field-sizing", "content") or field-sizing suppo…
+  - ui/Field.tsx:76
+    el.style.height = `${full}px`;
+
+* ime-safe-enter-submit (11 findings)
+  Flag keydown event listeners on inputs or textareas intercepting Enter (event.key or event.code "Enter") to submit forms, send messages, or trigger actions without checking event.isComposing or event.keyCode === 229, breaking IME input in CJK languages.
+  Keep when: Keydown event listeners on inputs or textareas checking event.key === "Enter" or event.code === "Enter" to tr…
+  Drop when: Keyup or keypress event listeners (composition has already ended by keyup); Handlers that check event.isCompo…
+  - components/NoteEditor.tsx:210
+    if (event.key === "Enter" || event.key === ",") {
+  - components/pills/EstimatePill.tsx:33
+    if (e.key === "Enter") commit();
+  - components/ProposedBlock.tsx:240
+    if (e.key === "Enter" && status === "pending") {
+  - components/QuickAddModal.tsx:702
+    if (e.key === "Enter" && !preview) handleParse();
+  - components/SkipReasonPopover.tsx:34
+    if (e.key === "Enter") onConfirm(reason.trim() || null);
+  ... and 6 more findings
+
+* js (23 findings across 2 rules)
+
+  js/copying-array-methods (15 findings)
+    Replace shallow-copy array sorting, reversing, and reverse search with toSorted(), toReversed(), findLast(), and findLastIndex().
+    Keep when: Array (or TypedArray via .slice()) copied via [...arr], arr.slice(), arr.slice(0), or arr.concat()
+    Drop when: Spread [...x] on non-Array iterable (Set, Map, NodeList, HTMLCollection, DOMTokenList, FileList, arguments, s…
+    - components/BacklogDrawer.tsx:42
+      return [...cards].sort((a, b) => {
+    - components/finance/BillsCard.tsx:68
+      const accountOptions = [...accounts].sort(
+    - components/GoalProgressNotes.tsx:49
+      const notes = [...(data?.notes ?? [])].sort((a, b) =>
+    - components/health/ConditionEpisodes.tsx:40
+      const episodes = [...data.occurrences]
+    - hooks/useConversation.ts:55
+      const lastViewTurn = conversation?.messages
+    ... and 10 more findings
+
+  js/promise-with-resolvers (8 findings)
+    Replace deferred new Promise() executors that assign resolve/reject externally with Promise.withResolvers().
+    Keep when: new Promise((resolve[, reject]) => { ... }) is used to expose resolve and/or reject outside the promise const…
+    Drop when: Visible project configuration in the snippet targets an environment before ES2024 (explicit engines.node < 22…
+    - __tests__/api/client.test.ts:70
+      const settled = new Promise<void>((resolve) => {
+    - __tests__/BacklogDrawer.test.tsx:253
+      new Promise<BoardRankResponse>((resolve) => {
+    - __tests__/components/HealthAccessPanel.test.tsx:84
+      new Promise<void>((resolve) => {
+    - __tests__/components/ProposedBlock.test.tsx:35
+      const promise = new Promise<T>((resolvePromise) => {
+    - __tests__/hooks/useNotificationInbox.test.tsx:43
+      new Promise((_, fail) => {
+    ... and 3 more findings
+
+Retrieve a guide: npx modern-web-guidance retrieve <guide-id>
