@@ -1,0 +1,16 @@
+:root { color-scheme: light dark; --fg: #1b1b1f; --bg: #fafafa; --muted: #5f6368; --warn: #a50e0e; --accent: #1a56db; }
+@media (prefers-color-scheme: dark) { :root { --fg: #e8eaed; --bg: #17181b; --muted: #9aa0a6; --warn: #f28b82; --accent: #8ab4f8; } }
+body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: var(--fg); background: var(--bg); }
+main { max-width: 40rem; margin: 0 auto; padding: 1rem; }
+h1 { font-size: 1.4rem; } h2 { font-size: 1.1rem; margin-top: 1.5rem; }
+.note { color: var(--muted); font-size: 0.9rem; }
+.warn { color: var(--warn); font-weight: 600; }
+label { display: block; margin-bottom: 0.25rem; }
+input { font: inherit; padding: 0.5rem; width: 100%; box-sizing: border-box; margin-bottom: 0.5rem; }
+button { font: inherit; padding: 0.6rem 1rem; margin: 0.25rem 0.25rem 0.25rem 0; border-radius: 6px; border: 1px solid var(--accent); background: var(--accent); color: var(--bg); cursor: pointer; }
+button.secondary { background: transparent; color: var(--accent); }
+button:disabled { opacity: 0.5; cursor: default; }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 1rem; }
+dd { margin: 0; overflow-wrap: anywhere; }
+.fp { font: 1.3rem/1.4 ui-monospace, monospace; letter-spacing: 0.05em; }
+.mono { font-family: ui-monospace, monospace; font-size: 0.85rem; }
