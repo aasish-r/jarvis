@@ -92,4 +92,47 @@ export const llmCalls = sqliteTable("llm_calls", {
   createdAt: integer("createdAt").notNull(),
 });
 
-export const schema = { devices, tasks, jobs, grants, summaries, wakeStats, llmCalls };
+// ---- T12: scoped grants (crypto.md §5, api.md "Scoped grants (v2)") ----------------------------
+// v2 rows: every content column is an f1. ciphertext under the row's own record key (RK),
+// keyId rk:<table>:<rowId>:1. `rk` holds that RK wrapped by DEK[tasks] (w1.) when a device wrote the
+// row, or sealed to the user's public key (s1.) when the server created it during a job.
+export const tasksV2 = sqliteTable("tasks_v2", {
+  id: text("id").primaryKey(),
+  title: text("title").notNull(), // f1. under rk:tasks:<id>:1
+  notes: text("notes"), // f1.
+  amountPaise: text("amountPaise"), // f1.
+  rk: text("rk").notNull(), // w1.dek:tasks:1.…
+  status: text("status").notNull(),
+  dueAt: integer("dueAt").notNull(),
+  createdAt: integer("createdAt").notNull(),
+  updatedAt: integer("updatedAt").notNull(),
+  seq: integer("seq").notNull(),
+});
+
+export const summariesV2 = sqliteTable("summaries_v2", {
+  id: text("id").primaryKey(),
+  jobId: text("jobId").notNull(),
+  body: text("body").notNull(), // f1. under rk:summaries:<id>:1
+  rk: text("rk").notNull(), // s1. sealed to the user's public key
+  createdAt: integer("createdAt").notNull(),
+});
+
+/** The wake-probe record: one server-created row with no user content, so a probe grant has one RK to carry. */
+export const probesV2 = sqliteTable("probes_v2", {
+  id: text("id").primaryKey(),
+  body: text("body").notNull(), // f1. under rk:probes:<id>:1
+  rk: text("rk").notNull(), // s1.
+  createdAt: integer("createdAt").notNull(),
+});
+
+/** The manifest a job asked for, frozen at the first GET so the grant is checked against what the device saw. */
+export const jobManifests = sqliteTable("job_manifests", {
+  jobId: text("jobId").primaryKey(),
+  kind: text("kind").notNull(),
+  refs: text("refs").notNull(), // JSON array of "<table>/<rowId>": ids only
+  createdAt: integer("createdAt").notNull(),
+});
+
+export const schema = {
+  devices, tasks, jobs, grants, summaries, wakeStats, llmCalls, tasksV2, summariesV2, probesV2, jobManifests,
+};
