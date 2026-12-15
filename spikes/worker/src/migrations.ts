@@ -72,9 +72,23 @@ CREATE TABLE wake_stats (
   createdAt INTEGER NOT NULL
 );`;
 
+// T8: one content-free record per LLM call (counts, bytes and timings only).
+const m0001 = `CREATE TABLE llm_calls (
+  id TEXT PRIMARY KEY NOT NULL,
+  jobId TEXT NOT NULL,
+  detectorHitsAfterMask INTEGER NOT NULL,
+  unresolvedPlaceholders INTEGER NOT NULL,
+  requestBytes INTEGER NOT NULL,
+  latencyMs INTEGER NOT NULL,
+  createdAt INTEGER NOT NULL
+);`;
+
 export default {
   journal: {
-    entries: [{ idx: 0, when: 1765756800000, tag: "0000_init", breakpoints: true }],
+    entries: [
+      { idx: 0, when: 1765756800000, tag: "0000_init", breakpoints: true },
+      { idx: 1, when: 1765843200000, tag: "0001_llm_calls", breakpoints: true },
+    ],
   },
-  migrations: { m0000 },
+  migrations: { m0000, m0001 },
 };

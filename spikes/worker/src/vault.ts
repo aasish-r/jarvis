@@ -16,9 +16,10 @@ import {
 } from "./crypto";
 import { FcmSender, parseServiceAccount } from "./fcm";
 import migrations from "./migrations";
-import { devices, grants, jobs, schema, summaries, tasks, wakeStats } from "./schema";
+import { devices, grants, jobs, llmCalls, schema, summaries, tasks, wakeStats } from "./schema";
+import { makePiiSummarizer, PiiBlockedError } from "./pii-summarize";
 import { percentiles } from "./stats";
-import { type PlainTask, type Summarizer, SUMMARY_MODEL, summarize, LlmError } from "./summarize";
+import { type PlainTask, type Summarizer, SUMMARY_MODEL, LlmError } from "./summarize";
 
 export interface Env {
   USER_VAULT: DurableObjectNamespace<UserVault>;
@@ -69,8 +70,8 @@ export class UserVault extends DurableObject<Env> {
   /** In-memory key store: grant/request id → imported keys. Must be empty whenever no grant runs. */
   private keyStore = new Map<string, KeyMap>();
   private fcm: FcmSender | null | undefined;
-  /** Replaceable so T8 can put the PII layer in front of the LLM call. */
-  summarizer: Summarizer = summarize;
+  /** The PII layer (spikes/pii) sits in front of the LLM call. Replaceable in tests. */
+  summarizer: Summarizer = makePiiSummarizer();
   /** Indirection so tests (and T8) can capture outgoing requests. */
   fetchImpl: typeof fetch = (...a) => fetch(...a);
 
@@ -154,6 +155,8 @@ export class UserVault extends DurableObject<Env> {
           return json(this.recordWake(body));
         case "GET /wake-stats":
           return json(this.wakeStatsReport());
+        case "GET /llm-calls":
+          return json(this.db.select().from(llmCalls).orderBy(asc(llmCalls.createdAt)).all());
         default:
           return json({ error: "not-found" }, 404);
       }
@@ -386,30 +389,37 @@ export class UserVault extends DurableObject<Env> {
 
   /** Content-free wake: exactly one {"type":"jobs-ready"} message per helper device with a token. */
   private async wakeHelpers(now: number): Promise<void> {
+    if (this.fcm === undefined) {
+      const sa = parseServiceAccount(this.env.FCM_SERVICE_ACCOUNT);
+      this.fcm = sa ? new FcmSender(sa, (...a) => this.fetchImpl(...a)) : null;
+    }
+    if (!this.fcm) {
+      // No FCM sender configured (pending owner approval): skip sending, still record wakeSentAt so
+      // helpers that poll /jobs/ready have a reference time for their latency numbers.
+      this.markWakeSent(now);
+      return;
+    }
     const helpers = this.db
       .select({ deviceId: devices.id, fcmToken: devices.fcmToken })
       .from(devices)
       .where(and(eq(devices.role, "helper"), isNotNull(devices.fcmToken)))
       .all() as { deviceId: string; fcmToken: string }[];
     if (helpers.length === 0) return;
-    if (this.fcm === undefined) {
-      const sa = parseServiceAccount(this.env.FCM_SERVICE_ACCOUNT);
-      this.fcm = sa ? new FcmSender(sa, (...a) => this.fetchImpl(...a)) : null;
-    }
-    if (!this.fcm) return;
     try {
       const results = await this.fcm.sendJobsReady(helpers, now);
-      if (results.some((r) => r.status >= 200 && r.status < 300)) {
-        this.db
-          .update(jobs)
-          .set({ wakeSentAt: now })
-          .where(and(eq(jobs.status, "ready"), sql`${jobs.wakeSentAt} IS NULL`))
-          .run();
-      }
+      if (results.some((r) => r.status >= 200 && r.status < 300)) this.markWakeSent(now);
       for (const r of results) if (r.status >= 300) console.warn("fcm-send-status", r.status);
     } catch (e) {
       console.warn("fcm-error", (e as Error)?.message?.slice(0, 40));
     }
+  }
+
+  private markWakeSent(now: number): void {
+    this.db
+      .update(jobs)
+      .set({ wakeSentAt: now })
+      .where(and(eq(jobs.status, "ready"), sql`${jobs.wakeSentAt} IS NULL`))
+      .run();
   }
 
   private async readyJobs() {
@@ -468,7 +478,9 @@ export class UserVault extends DurableObject<Env> {
             resultCode =
               e instanceof LlmError
                 ? `llm-${e.status}`
-                : e instanceof HttpError
+                : e instanceof PiiBlockedError
+                  ? "pii-blocked"
+                  : e instanceof HttpError
                   ? e.code
                   : e instanceof CryptoError
                     ? e.code
@@ -524,7 +536,17 @@ export class UserVault extends DurableObject<Env> {
     } else {
       const apiKey = this.env.ANTHROPIC_API_KEY;
       if (!apiKey) throw new HttpError(500, "no-llm-key");
-      text = await this.summarizer(plain, { fetch: (...a) => this.fetchImpl(...a), apiKey, model: SUMMARY_MODEL });
+      text = await this.summarizer(plain, {
+        fetch: (...a) => this.fetchImpl(...a),
+        apiKey,
+        model: SUMMARY_MODEL,
+        record: (r) => {
+          this.db
+            .insert(llmCalls)
+            .values({ id: `l_${crypto.randomUUID()}`, jobId: j.id, ...r, createdAt: Date.now() })
+            .run();
+        },
+      });
     }
     const id = `s_${j.id}`;
     const body = await encryptField(k, dekKeyId("tasks"), "summaries", id, "body", text);

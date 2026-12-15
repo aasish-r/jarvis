@@ -81,4 +81,15 @@ export const wakeStats = sqliteTable("wake_stats", {
   createdAt: integer("createdAt").notNull(),
 });
 
-export const schema = { devices, tasks, jobs, grants, summaries, wakeStats };
+// T8: per-LLM-call record. Counts and timings only, never content.
+export const llmCalls = sqliteTable("llm_calls", {
+  id: text("id").primaryKey(),
+  jobId: text("jobId").notNull(),
+  detectorHitsAfterMask: integer("detectorHitsAfterMask").notNull(),
+  unresolvedPlaceholders: integer("unresolvedPlaceholders").notNull(),
+  requestBytes: integer("requestBytes").notNull(),
+  latencyMs: integer("latencyMs").notNull(),
+  createdAt: integer("createdAt").notNull(),
+});
+
+export const schema = { devices, tasks, jobs, grants, summaries, wakeStats, llmCalls };
