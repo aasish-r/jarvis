@@ -54,7 +54,7 @@ Writer-only devices (extension, Android background uploads) and the server use t
 No classical-only suite is allowed: **never downgrade silently.**
 
 1. Each runtime uses native WebCrypto/JCA support when it has it. Otherwise it uses a vetted library that implements **the same KEM byte for byte**, such as `@noble/post-quantum` or BouncyCastle. If neither exists, it fails closed.
-2. T3 confirms which combiner WebCrypto's `MLKEM768-X25519` uses (X-Wing or another) and records it here. **The test vectors are the source of truth.**
+2. **Confirmed by T3: WebCrypto's `MLKEM768-X25519` is X-Wing** (draft-connolly-cfrg-xwing-kem: SHA3-256 over `ss_M || ss_X || ct_X || pk_X || "\.//^\"`). Keys are the 32-byte X-Wing seed (`raw-seed`) and the 1216-byte public key (`raw-public`); capsules are 1120 bytes and shared secrets 32 bytes. In workerd 2026-12-08, Chromium 160 and Node 24, a key imported from one `raw-seed` gives the same public key as `@noble/post-quantum`'s `ml_kem768_x25519` and BouncyCastle 1.87's `XWing*`, and capsules decapsulate across native, noble and BouncyCastle in both directions. Fallbacks: `@noble/post-quantum` `ml_kem768_x25519` (TS) and BouncyCastle `org.bouncycastle.pqc.crypto.xwing` (Android, which has Conscrypt `XWING` keys but no public raw KEM API). **The test vectors are the source of truth.**
 
 **Seal**
 1. `protectedHeaderBytes = utf8(JSON {"version":1,"suite":<suite>,"keyId":<recipient keyId>})`. The bytes are sent exactly as produced and never re-serialized.

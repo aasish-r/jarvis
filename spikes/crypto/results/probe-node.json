@@ -1,0 +1,36 @@
+{
+  "runtime": "node v24.22.3",
+  "openssl": "3.5.9",
+  "userAgent": "Node.js/24",
+  "kem": {
+    "supports": {
+      "generateKey": true,
+      "encapsulateBits": true,
+      "decapsulateBits": true,
+      "importKey": true,
+      "ML-KEM-768.encapsulateBits": true
+    },
+    "roundTrip": true
+  },
+  "chacha": {
+    "supports": {
+      "encrypt": true,
+      "importKey": true
+    },
+    "roundTrip": true
+  },
+  "hkdf384": {
+    "supports": {
+      "deriveBits": true
+    },
+    "shortInfo": true,
+    "roundTrip": false
+  },
+  "combiner": {
+    "publicFromSeedMatches": true,
+    "nativeEncapNobleDecap": true,
+    "nobleEncapNativeDecap": true,
+    "rawSeedExport": true,
+    "rawPublicExport": true
+  }
+}

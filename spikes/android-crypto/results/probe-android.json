@@ -1,0 +1,111 @@
+{
+  "sdkInt": 37,
+  "release": "17",
+  "model": "Pixel 7",
+  "securityPatch": "2026-12-05",
+  "providers": [
+    {
+      "name": "AndroidNSSP",
+      "version": 1,
+      "matches": []
+    },
+    {
+      "name": "AndroidOpenSSL",
+      "version": 1,
+      "matches": [
+        "AlgorithmParameters.ChaCha20",
+        "KeyGenerator.ChaCha20",
+        "KeyPairGenerator.XDH",
+        "KeyPairGenerator.ML-KEM",
+        "KeyPairGenerator.ML-KEM-768",
+        "KeyPairGenerator.ML-KEM-1024",
+        "KeyPairGenerator.XWING",
+        "KeyFactory.XDH",
+        "KeyFactory.ML-KEM",
+        "KeyFactory.ML-KEM-768",
+        "KeyFactory.ML-KEM-1024",
+        "KeyFactory.XWING",
+        "KeyAgreement.XDH",
+        "Cipher.ChaCha20",
+        "Cipher.ChaCha20\/Poly1305\/NoPadding",
+        "ConscryptHpke.DHKEM_X25519_HKDF_SHA256\/HKDF_SHA256\/AES_128_GCM",
+        "ConscryptHpke.DHKEM_X25519_HKDF_SHA256\/HKDF_SHA256\/AES_256_GCM",
+        "ConscryptHpke.DHKEM_X25519_HKDF_SHA256\/HKDF_SHA256\/CHACHA20POLY1305",
+        "ConscryptHpke.MLKEM_768\/HKDF_SHA256\/AES_128_GCM",
+        "ConscryptHpke.MLKEM_768\/HKDF_SHA256\/AES_256_GCM",
+        "ConscryptHpke.MLKEM_768\/HKDF_SHA256\/CHACHA20POLY1305",
+        "ConscryptHpke.MLKEM_1024\/HKDF_SHA256\/AES_128_GCM",
+        "ConscryptHpke.MLKEM_1024\/HKDF_SHA256\/AES_256_GCM",
+        "ConscryptHpke.MLKEM_1024\/HKDF_SHA256\/CHACHA20POLY1305",
+        "ConscryptHpke.XWING\/HKDF_SHA256\/AES_128_GCM",
+        "ConscryptHpke.XWING\/HKDF_SHA256\/AES_256_GCM",
+        "ConscryptHpke.XWING\/HKDF_SHA256\/CHACHA20POLY1305"
+      ]
+    },
+    {
+      "name": "CertPathProvider",
+      "version": 1,
+      "matches": []
+    },
+    {
+      "name": "AndroidKeyStoreBCWorkaround",
+      "version": 1,
+      "matches": []
+    },
+    {
+      "name": "BC",
+      "version": 1.77,
+      "matches": [
+        "SecretKeyFactory.PBKDF2WithHmacSHA1",
+        "SecretKeyFactory.PBKDF2WithHmacSHA1And8BIT",
+        "SecretKeyFactory.PBKDF2WithHmacSHA224",
+        "SecretKeyFactory.PBKDF2WithHmacSHA256",
+        "SecretKeyFactory.PBKDF2WithHmacSHA384",
+        "SecretKeyFactory.PBKDF2WithHmacSHA512"
+      ]
+    },
+    {
+      "name": "HarmonyJSSE",
+      "version": 1,
+      "matches": []
+    },
+    {
+      "name": "AndroidKeyStore",
+      "version": 1,
+      "matches": [
+        "KeyPairGenerator.XDH",
+        "KeyFactory.XDH",
+        "KeyAgreement.XDH"
+      ]
+    }
+  ],
+  "javax.crypto.KEM": {
+    "classLoads": true,
+    "publicMethods": "",
+    "getInstance(String)": "NoSuchMethodException: javax.crypto.KEM.getInstance [class java.lang.String]"
+  },
+  "javax.crypto.KDF": {
+    "classLoads": true,
+    "publicMethods": "",
+    "getInstance(String)": "NoSuchMethodException: javax.crypto.KDF.getInstance [class java.lang.String]"
+  },
+  "xwing": {
+    "KeyFactory.XWING": "AndroidOpenSSL",
+    "importRawSeed": "OpenSslXwingPrivateKey",
+    "pkcs8EndsWithSeed": true,
+    "x509PublicEndsWithBcPublic": true,
+    "hpkeSuites": "XWING\/HKDF_SHA256\/AES_128_GCM, XWING\/HKDF_SHA256\/AES_256_GCM, XWING\/HKDF_SHA256\/CHACHA20POLY1305",
+    "rawEncapsulateApi": "none public (javax.crypto.KEM hidden); X-Wing only reachable via RFC 9180 HPKE, which is a different envelope"
+  },
+  "chacha20poly1305": {
+    "provider": "AndroidOpenSSL",
+    "matchesBouncyCastle": true
+  },
+  "hkdfSha384": {
+    "nativeKdfApi": false,
+    "bcEqualsPlatformHmacHkdf": true
+  },
+  "kemPath": "bouncycastle 1.87 X-Wing",
+  "chachaPath": "native-conscrypt",
+  "hkdfPath": "bouncycastle 1.87"
+}

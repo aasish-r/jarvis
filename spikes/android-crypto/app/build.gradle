@@ -1,0 +1,44 @@
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+}
+
+android {
+    namespace 'com.jarvis.spike.crypto'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'com.jarvis.spike.crypto'
+        minSdk 31
+        targetSdk 36
+        versionCode 1
+        versionName '0.0.1-spike'
+        testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
+    }
+
+    // The shared contract vectors are read straight from spikes/contracts/vectors.
+    sourceSets {
+        androidTest.assets.srcDirs += ['../../contracts/vectors']
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    packaging {
+        resources.excludes += ['META-INF/versions/9/OSGI-INF/MANIFEST.MF']
+    }
+}
+
+kotlin {
+    compilerOptions { jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17 }
+}
+
+dependencies {
+    // Fallback for X-Wing (MLKEM768-X25519), ChaCha20-Poly1305 and HKDF where the platform lacks them. Pinned.
+    implementation 'org.bouncycastle:bcprov-jdk18on:1.87'
+
+    androidTestImplementation 'androidx.test:runner:1.7.0'
+    androidTestImplementation 'androidx.test.ext:junit:1.3.0'
+    androidTestImplementation 'junit:junit:4.13.2'
+}

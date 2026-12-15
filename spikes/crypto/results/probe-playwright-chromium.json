@@ -1,0 +1,35 @@
+{
+  "browserVersion": "160.0.8195.19",
+  "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/160.0.0.0 Safari/537.36",
+  "kem": {
+    "supports": {
+      "generateKey": true,
+      "encapsulateBits": true,
+      "decapsulateBits": true,
+      "importKey": true,
+      "ML-KEM-768.encapsulateBits": true
+    },
+    "roundTrip": true
+  },
+  "chacha": {
+    "supports": {
+      "encrypt": true,
+      "importKey": true
+    },
+    "roundTrip": true
+  },
+  "hkdf384": {
+    "supports": {
+      "deriveBits": true
+    },
+    "shortInfo": true,
+    "roundTrip": true
+  },
+  "combiner": {
+    "publicFromSeedMatches": true,
+    "nativeEncapNobleDecap": true,
+    "nobleEncapNativeDecap": true,
+    "rawSeedExport": true,
+    "rawPublicExport": true
+  }
+}

@@ -1,0 +1,10 @@
+// T3 spike: standalone Gradle project (NOT part of mobile/). Throwaway.
+pluginManagement {
+    repositories { google(); mavenCentral(); gradlePluginPortal() }
+}
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories { google(); mavenCentral() }
+}
+rootProject.name = "t3-android-crypto"
+include ':app'

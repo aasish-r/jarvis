@@ -1,0 +1,46 @@
+{
+  "worker": {
+    "native-only": {
+      "minified": 7618,
+      "gzip": 2653
+    },
+    "with all fallbacks (X-Wing + ChaCha + HKDF)": {
+      "minified": 83205,
+      "gzip": 30245
+    },
+    "with X-Wing fallback only": {
+      "minified": 65198,
+      "gzip": 23166
+    },
+    "with ChaCha20-Poly1305 fallback only": {
+      "minified": 18187,
+      "gzip": 7263
+    },
+    "with HKDF-SHA-384 fallback only": {
+      "minified": 17426,
+      "gzip": 6519
+    }
+  },
+  "web": {
+    "native-only": {
+      "minified": 7618,
+      "gzip": 2653
+    },
+    "with all fallbacks (X-Wing + ChaCha + HKDF)": {
+      "minified": 83205,
+      "gzip": 30245
+    },
+    "with X-Wing fallback only": {
+      "minified": 65198,
+      "gzip": 23166
+    },
+    "with ChaCha20-Poly1305 fallback only": {
+      "minified": 18187,
+      "gzip": 7263
+    },
+    "with HKDF-SHA-384 fallback only": {
+      "minified": 17426,
+      "gzip": 6519
+    }
+  }
+}

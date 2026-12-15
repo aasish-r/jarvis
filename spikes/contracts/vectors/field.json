@@ -1,0 +1,62 @@
+[
+  {
+    "dek": "lM8OhvUDkGXBm6K11q6298dCZVKbonqF4Q9xgDErYaM",
+    "keyId": "dek:tasks:1",
+    "table": "tasks",
+    "rowId": "t_canary_1",
+    "column": "title",
+    "iv": "pNRCr-WD8RuguIY0",
+    "plaintext": "Pay Rohan Iyer back for the Goa trip via meera.k92@okhdfcbank",
+    "stored": "f1.dek:tasks:1.pNRCr-WD8RuguIY0.tVspgJhHVcyG-_ls_La8axwCgbpKLT_8mX9f096oo8wWVNIaIvyflOzq6y4KG2XUKDciFluf2HxDAd6aCJUX7moqSYiLHXuv98zT_kE"
+  },
+  {
+    "dek": "lM8OhvUDkGXBm6K11q6298dCZVKbonqF4Q9xgDErYaM",
+    "keyId": "dek:tasks:1",
+    "table": "tasks",
+    "rowId": "t_canary_1",
+    "column": "notes",
+    "iv": "5OlyMBcoBMfR3CrH",
+    "plaintext": "Card 4110739000499717 was charged twice; PAN BQKPR4821K needed for the refund form. Call 9845012347.",
+    "stored": "f1.dek:tasks:1.5OlyMBcoBMfR3CrH.T4yvqV_hjWa0wzMrRtEujGUkigMFpPvyMlocssrEgLZ_E-_w_WjzjJ8Ffmz3dEXTvfopkHI9a64C7HRiU6kyV1bi1lrmfrSWZ0gHHqha7bNZzp-6noM-mGf-M22ghBH-TI-kHlX_EyBEUHdEHnQ9Ww1b9_s"
+  },
+  {
+    "dek": "lM8OhvUDkGXBm6K11q6298dCZVKbonqF4Q9xgDErYaM",
+    "keyId": "dek:tasks:1",
+    "table": "tasks",
+    "rowId": "t_canary_1",
+    "column": "amountPaise",
+    "iv": "Ymdwu99sxApq7ptW",
+    "plaintext": "1299000",
+    "stored": "f1.dek:tasks:1.Ymdwu99sxApq7ptW.u0ZHDktRZuP3qmd1GPrCPpA9ZuQwMlQ"
+  },
+  {
+    "dek": "lM8OhvUDkGXBm6K11q6298dCZVKbonqF4Q9xgDErYaM",
+    "keyId": "dek:tasks:1",
+    "table": "tasks",
+    "rowId": "t_2",
+    "column": "notes",
+    "iv": "v9vW9KHSwScgqzmh",
+    "plaintext": "",
+    "stored": "f1.dek:tasks:1.v9vW9KHSwScgqzmh._keDzDW9bWu39ZuvKFNcNw"
+  },
+  {
+    "dek": "oCiZqGlv-INMHMZVbmN06tKqqWD1buYACe-bAh77xJU",
+    "keyId": "dek:journal:1",
+    "table": "journal",
+    "rowId": "j_1",
+    "column": "body",
+    "iv": "2N3yfH0phZBX91Qe",
+    "plaintext": "Chai with Kavya ☕ — felt calmer. ₹240 at the café. नमस्ते 🙂",
+    "stored": "f1.dek:journal:1.2N3yfH0phZBX91Qe.vHumUBo6uGS5rSuXmj1kszep78Dy8t1ShlaBpS7dmUMh0y-RUVO-KJdmQTE-RN9YmbTjJRLCB_OquBVgwE0N_bHD01OGKI6vCwtBonLN576ofLXbhiofpFqfBFoJehtmpQ"
+  },
+  {
+    "dek": "5eQ5QLuuu01a_4H16AkrBcl7u4uX0qYn_C6B9IBNMsw",
+    "keyId": "dek:finance:2",
+    "table": "transactions",
+    "rowId": "x_1",
+    "column": "payee",
+    "iv": "HuUK4C8RrHS0nPOW",
+    "plaintext": "SURESH NAIK",
+    "stored": "f1.dek:finance:2.HuUK4C8RrHS0nPOW.bmPAu2UtsuMEMAesvhU39pqMLRyGVk6_dtKq"
+  }
+]

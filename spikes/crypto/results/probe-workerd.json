@@ -1,0 +1,39 @@
+{
+  "runtime": "workerd 2026-12-08",
+  "compatibilityDate": "2026-12-08",
+  "compatibilityFlags": [
+    "webcrypto_modern_algorithms"
+  ],
+  "userAgent": "Cloudflare-Workers",
+  "kem": {
+    "supports": {
+      "generateKey": true,
+      "encapsulateBits": true,
+      "decapsulateBits": true,
+      "importKey": true,
+      "ML-KEM-768.encapsulateBits": true
+    },
+    "roundTrip": true
+  },
+  "chacha": {
+    "supports": {
+      "encrypt": true,
+      "importKey": true
+    },
+    "roundTrip": true
+  },
+  "hkdf384": {
+    "supports": {
+      "deriveBits": true
+    },
+    "shortInfo": true,
+    "roundTrip": true
+  },
+  "combiner": {
+    "publicFromSeedMatches": true,
+    "nativeEncapNobleDecap": true,
+    "nobleEncapNativeDecap": true,
+    "rawSeedExport": true,
+    "rawPublicExport": true
+  }
+}
