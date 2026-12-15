@@ -37,13 +37,31 @@ export function dekKeyId(category: Category, version = 1): string {
 
 /** Import a granted DEK as a non-extractable AES-GCM key. The raw bytes are zeroed after import. */
 export async function importDek(b64u: string): Promise<CryptoKey> {
-  const raw = b64uDecode(b64u);
+  return importAesKey(b64uDecode(b64u));
+}
+
+/** Import 32 raw bytes as a non-extractable AES-256-GCM key, then zero the bytes. */
+export async function importAesKey(raw: Uint8Array): Promise<CryptoKey> {
   try {
     if (raw.length !== 32) throw new CryptoError("bad-key-length");
     return await crypto.subtle.importKey("raw", raw, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
   } finally {
     raw.fill(0);
   }
+}
+
+// ---- v2 record keys (crypto.md §1, §2 v2) --------------------------------------------------------
+/** Row ids that can sit inside a keyId: no "." (the f1./w1. separator) and no ":" (the keyId separator). */
+export const ROW_ID = /^[A-Za-z0-9_-]{1,100}$/;
+
+/** wrappedKeyId of a record key: `rk:<table>:<rowId>`. */
+export function rkWrappedKeyId(table: string, rowId: string): string {
+  return `rk:${table}:${rowId}`;
+}
+
+/** Field keyId under a record key: `rk:<table>:<rowId>:1`. */
+export function rkKeyId(table: string, rowId: string, version = 1): string {
+  return `rk:${table}:${rowId}:${version}`;
 }
 
 function fieldAad(table: string, rowId: string, column: string, keyId: string): Uint8Array {

@@ -6,17 +6,37 @@ import { and, asc, eq, inArray, isNotNull, lte, sql } from "drizzle-orm";
 import { drizzle, type DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import { migrate } from "drizzle-orm/durable-sqlite/migrator";
 import {
+  b64uDecode,
   CATEGORIES,
   type Category,
   CryptoError,
   decryptField,
   dekKeyId,
   encryptField,
+  importAesKey,
   importDek,
+  parseStored,
+  ROW_ID,
+  rkKeyId,
+  rkWrappedKeyId,
 } from "./crypto";
 import { FcmSender, parseServiceAccount } from "./fcm";
 import migrations from "./migrations";
-import { devices, grants, jobs, llmCalls, schema, summaries, tasks, wakeStats } from "./schema";
+import {
+  devices,
+  grants,
+  jobManifests,
+  jobs,
+  llmCalls,
+  probesV2,
+  schema,
+  summaries,
+  summariesV2,
+  tasks,
+  tasksV2,
+  wakeStats,
+} from "./schema";
+import { checkSealingKey, rkSealAad, type SealingKey, sealToUser } from "./seal";
 import { makePiiSummarizer, PiiBlockedError } from "./pii-summarize";
 import { percentiles } from "./stats";
 import { type PlainTask, type Summarizer, SUMMARY_MODEL, LlmError } from "./summarize";
@@ -35,6 +55,67 @@ const PENDING: JobStatus[] = ["scheduled", "ready", "running"];
 const LEASE_MS = 5 * 60_000;
 const MISSED_WAKE_MS = 30 * 60_000;
 const DAY_MS = 86_400_000;
+
+// ---- T12 v2 scoped grants (crypto.md §5) ----------------------------------------------------------
+/** A v2 grant may live at most this long (and never past the job's notAfter). */
+export const MAX_GRANT_MS = 10 * 60_000;
+/** Server-side manifest query for nightly-summary: tasks due or updated in this window, newest first. */
+export const SUMMARY_WINDOW_MS = 48 * 3_600_000;
+export const SUMMARY_MAX_RECORDS = 500;
+/** The one wake-probe record (server-created, no user content). */
+export const PROBE_ID = "p_wake";
+const PROBE_BODY = "wake-probe";
+/** Tables created by T12. The debug dump leaves them out while they are empty, so v1's AC1 table allowlist still holds. */
+const V2_TABLES = new Set(["tasks_v2", "summaries_v2", "probes_v2", "job_manifests"]);
+const MANIFEST_ROUTE = /^\/jobs\/([A-Za-z0-9_-]{1,100})\/manifest$/;
+const WRAPPED_RK = /^w1\.dek:tasks:1\.[A-Za-z0-9_-]{16}\.[A-Za-z0-9_-]{64}$/; // 32-byte RK + 16-byte tag
+
+class GrantExpiredError extends Error {
+  constructor() {
+    super("grant-expired");
+    this.name = "GrantExpiredError";
+  }
+}
+
+/** Record keys of one v2 grant, in memory only. Every use checks expiry; expiry drops every key. */
+class LiveGrant {
+  readonly keys = new Map<string, CryptoKey>();
+  expired = false;
+  timer: number | null = null;
+  constructor(
+    readonly grantId: string,
+    readonly expiresAt: number,
+    private readonly onExpire: () => void,
+  ) {}
+  /** The RK for `ref`, or undefined when the device did not grant it. Throws once the grant has expired. */
+  key(ref: string): CryptoKey | undefined {
+    this.assertLive();
+    return this.keys.get(ref);
+  }
+  assertLive(): void {
+    if (!this.expired && Date.now() >= this.expiresAt) this.onExpire();
+    if (this.expired) throw new GrantExpiredError();
+  }
+}
+
+function splitRef(ref: string): [string, string] {
+  const i = ref.indexOf("/");
+  return [ref.slice(0, i), ref.slice(i + 1)];
+}
+
+function resultCodeOf(e: unknown): string {
+  return e instanceof LlmError
+    ? `llm-${e.status}`
+    : e instanceof PiiBlockedError
+      ? "pii-blocked"
+      : e instanceof GrantExpiredError
+        ? "grant-expired"
+        : e instanceof HttpError
+          ? e.code
+          : e instanceof CryptoError
+            ? e.code
+            : "error";
+}
 
 class HttpError extends Error {
   constructor(
@@ -68,8 +149,10 @@ function isCategory(c: unknown): c is Category {
 
 export class UserVault extends DurableObject<Env> {
   private db: DrizzleSqliteDODatabase<typeof schema>;
-  /** In-memory key store: grant/request id → imported keys. Must be empty whenever no grant runs. */
-  private keyStore = new Map<string, KeyMap>();
+  /** In-memory key store: grant/request id → imported keys (v1: category → DEK, v2: ref → RK). Must be empty whenever no grant runs. */
+  private keyStore = new Map<string, Map<string, CryptoKey>>();
+  /** v2 grants holding record keys right now, by grantId. Memory only; never written to storage. */
+  private liveGrants = new Map<string, LiveGrant>();
   private fcm: FcmSender | null | undefined;
   /** The PII layer (spikes/pii) sits in front of the LLM call. Replaceable in tests. */
   summarizer: Summarizer = makePiiSummarizer();
@@ -90,6 +173,16 @@ export class UserVault extends DurableObject<Env> {
     let keys = 0;
     for (const m of this.keyStore.values()) keys += m.size;
     return { grants: this.keyStore.size, keys };
+  }
+
+  /**
+   * Test-only: admit a v2 grant's keys without running its job, so tests can prove the expiry timer
+   * and the alarm backup drop keys on their own. `dropTimer` removes the in-memory timer (as if it had
+   * been lost) to leave only the alarm.
+   */
+  async admitGrantForTest(grantId: string, expiresAt: number, recordKeys: Record<string, string>, dropTimer = false) {
+    const g = await this.admitGrant(grantId, expiresAt, { ...recordKeys });
+    if (dropTimer) clearTimeout(g.timer);
   }
 
   // ---- key handling ---------------------------------------------------------------------------
@@ -133,6 +226,8 @@ export class UserVault extends DurableObject<Env> {
     const route = `${req.method} ${url.pathname}`;
     try {
       const body = req.method === "POST" ? await this.readJson(req) : undefined;
+      const manifestMatch = req.method === "GET" ? MANIFEST_ROUTE.exec(url.pathname) : null;
+      if (manifestMatch) return json(await this.manifest(manifestMatch[1]!));
       switch (route) {
         case "POST /devices":
           return json(this.upsertDevice(body));
@@ -156,6 +251,16 @@ export class UserVault extends DurableObject<Env> {
           return json(this.recordWake(body));
         case "GET /wake-stats":
           return json(this.wakeStatsReport());
+        case "POST /v2/sealing-key":
+          return json(await this.putSealingKey(body));
+        case "POST /v2/tasks":
+          return json(this.putTaskV2(body));
+        case "GET /v2/tasks":
+          return json(this.db.select().from(tasksV2).orderBy(asc(tasksV2.seq)).all());
+        case "GET /v2/summaries":
+          return json(this.db.select().from(summariesV2).orderBy(asc(summariesV2.createdAt)).all());
+        case "POST /v2/jobs/grant":
+          return json(await this.grantV2(body));
         case "GET /llm-calls":
           return json(this.db.select().from(llmCalls).orderBy(asc(llmCalls.createdAt)).all());
         default:
@@ -275,6 +380,7 @@ export class UserVault extends DurableObject<Env> {
       .exec<{ name: string }>("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'")
       .toArray();
     for (const { name } of tables) {
+      if (V2_TABLES.has(name) && sqlS.exec(`SELECT 1 FROM "${name}" LIMIT 1`).toArray().length === 0) continue;
       out[name] = sqlS.exec(`SELECT * FROM "${name.replace(/"/g, '""')}"`).toArray();
     }
     return out;
@@ -371,7 +477,8 @@ export class UserVault extends DurableObject<Env> {
                 (SELECT min(notAfter) FROM jobs WHERE status IN ('scheduled','ready') AND notAfter IS NOT NULL) AS exp`,
       )
       .one();
-    const candidates = [r?.due, r?.exp == null ? null : r.exp + 1].filter((x): x is number => x != null);
+    const grantExp = [...this.liveGrants.values()].map((g) => g.expiresAt); // backup for the in-memory timers
+    const candidates = [r?.due, r?.exp == null ? null : r.exp + 1, ...grantExp].filter((x): x is number => x != null);
     if (candidates.length === 0) {
       await this.ctx.storage.deleteAlarm();
       return;
@@ -383,6 +490,7 @@ export class UserVault extends DurableObject<Env> {
 
   override async alarm(): Promise<void> {
     const now = Date.now();
+    for (const g of [...this.liveGrants.values()]) if (g.expiresAt <= now) this.dropGrant(g.grantId, true);
     const promoted = this.sweep(now);
     if (promoted > 0) await this.wakeHelpers(now);
     await this.scheduleAlarm();
@@ -476,16 +584,7 @@ export class UserVault extends DurableObject<Env> {
             resultCode = await this.runJob(j, keys);
           } catch (e) {
             status = "failed";
-            resultCode =
-              e instanceof LlmError
-                ? `llm-${e.status}`
-                : e instanceof PiiBlockedError
-                  ? "pii-blocked"
-                  : e instanceof HttpError
-                  ? e.code
-                  : e instanceof CryptoError
-                    ? e.code
-                    : "error";
+            resultCode = resultCodeOf(e);
           }
           this.db
             .update(jobs)
@@ -535,30 +634,342 @@ export class UserVault extends DurableObject<Env> {
       .orderBy(asc(tasks.dueAt))
       .all();
     const plain = await this.decryptTasks(k, rows);
-    let text: string;
-    if (plain.length === 0) {
-      text = "No open tasks today.";
-    } else {
-      const apiKey = this.env.ANTHROPIC_API_KEY;
-      if (!apiKey) throw new HttpError(500, "no-llm-key");
-      text = await this.summarizer(plain, {
-        fetch: (...a) => this.fetchImpl(...a),
-        apiKey,
-        model: SUMMARY_MODEL,
-        record: (r) => {
-          this.db
-            .insert(llmCalls)
-            .values({ id: `l_${crypto.randomUUID()}`, jobId: j.id, ...r, createdAt: Date.now() })
-            .run();
-        },
-      });
-    }
+    const text = await this.summaryText(j, plain);
     const id = `s_${j.id}`;
     const body = await encryptField(k, dekKeyId("tasks"), "summaries", id, "body", text);
     this.db
       .insert(summaries)
       .values({ id, jobId: j.id, body, createdAt: Date.now() })
       .onConflictDoUpdate({ target: summaries.id, set: { body, createdAt: Date.now() } })
+      .run();
+    return plain.length === 0 ? "ok-empty" : "ok";
+  }
+
+  /** The PII layer + Claude step shared by v1 and v2 nightly-summary. */
+  private async summaryText(j: typeof jobs.$inferSelect, plain: PlainTask[]): Promise<string> {
+    if (plain.length === 0) return "No open tasks today.";
+    const apiKey = this.env.ANTHROPIC_API_KEY;
+    if (!apiKey) throw new HttpError(500, "no-llm-key");
+    return this.summarizer(plain, {
+      fetch: (...a) => this.fetchImpl(...a),
+      apiKey,
+      model: SUMMARY_MODEL,
+      record: (r) => {
+        this.db
+          .insert(llmCalls)
+          .values({ id: `l_${crypto.randomUUID()}`, jobId: j.id, ...r, createdAt: Date.now() })
+          .run();
+      },
+    });
+  }
+
+  // ==== T12: v2 scoped grants (crypto.md §5, api.md "Scoped grants (v2)") ==========================
+  // Devices never send a DEK or the AMK. Interactive reads and writes carry ciphertext only; a job gets
+  // per-record keys (RKs) for the refs in its manifest, held in memory until the job ends or expiresAt.
+
+  /** The user id this object belongs to (idFromName). Bound into the seal AAD. */
+  private userId(): string {
+    const name = this.ctx.id.name;
+    if (!name) throw new HttpError(500, "no-user-id");
+    return name;
+  }
+
+  /**
+   * Spike-only: the user's sealing public key. Phase 1 registers it with the account; the spike keeps
+   * it in the object's KV storage (a public key, so plaintext is fine).
+   */
+  private async putSealingKey(b: any) {
+    const k = checkSealingKey(b);
+    await this.ctx.storage.put("sealing-key", k);
+    return { keyId: k.keyId };
+  }
+
+  private async sealingKey(): Promise<SealingKey> {
+    const k = await this.ctx.storage.get<SealingKey>("sealing-key");
+    if (!k) throw new HttpError(409, "no-sealing-key");
+    return k;
+  }
+
+  /** A fresh RK for a server-created record: returns it imported (non-extractable) and sealed to the user (s1.). */
+  private async freshSealedRk(sk: SealingKey, table: string, rowId: string): Promise<{ key: CryptoKey; sealed: string }> {
+    const raw = crypto.getRandomValues(new Uint8Array(32));
+    try {
+      const sealed = await sealToUser(sk, raw, rkSealAad(this.userId(), rkWrappedKeyId(table, rowId)));
+      return { key: await importAesKey(raw), sealed }; // importAesKey zeroes raw
+    } finally {
+      raw.fill(0);
+    }
+  }
+
+  /** A field ciphertext the device made: must parse as f1. under this row's RK keyId. Never decrypted here. */
+  private fieldCt(v: unknown, name: string, keyId: string, required: boolean): string | null {
+    if (v == null && !required) return null;
+    if (typeof v !== "string" || v.length > 30_000) throw new HttpError(400, `bad-${name}`);
+    try {
+      if (parseStored(v).keyId !== keyId) throw new Error();
+    } catch {
+      throw new HttpError(400, `bad-${name}`);
+    }
+    return v;
+  }
+
+  private putTaskV2(b: any) {
+    if ("grant" in b || "keys" in b) throw new HttpError(400, "no-keys-in-v2"); // interactive use sends no keys
+    const id = str(b.id, "id", 100);
+    if (!ROW_ID.test(id)) throw new HttpError(400, "bad-id");
+    const status = str(b.status ?? "open", "status", 20);
+    if (!["open", "done", "cancelled"].includes(status)) throw new HttpError(400, "bad-status");
+    const dueAt = int(b.dueAt, "dueAt", 0);
+    const kid = rkKeyId("tasks", id);
+    const title = this.fieldCt(b.title, "title", kid, true)!;
+    const notes = this.fieldCt(b.notes, "notes", kid, false);
+    const amountPaise = this.fieldCt(b.amountPaise, "amountPaise", kid, false);
+    if (typeof b.rk !== "string" || !WRAPPED_RK.test(b.rk)) throw new HttpError(400, "bad-rk");
+    const rk: string = b.rk;
+    const now = Date.now();
+    const seq = (this.db.select({ m: sql<number>`coalesce(max(${tasksV2.seq}), 0)` }).from(tasksV2).get()?.m ?? 0) + 1;
+    this.db
+      .insert(tasksV2)
+      .values({ id, title, notes, amountPaise, rk, status, dueAt, createdAt: now, updatedAt: now, seq })
+      .onConflictDoUpdate({ target: tasksV2.id, set: { title, notes, amountPaise, rk, status, dueAt, updatedAt: now, seq } })
+      .run();
+    return { id, seq };
+  }
+
+  /** Creates the wake-probe record on first use: a fixed body under a fresh RK sealed to the user. */
+  private async ensureProbe(): Promise<void> {
+    if (this.db.select({ id: probesV2.id }).from(probesV2).where(eq(probesV2.id, PROBE_ID)).get()) return;
+    const sk = await this.sealingKey();
+    const { key, sealed } = await this.freshSealedRk(sk, "probes", PROBE_ID);
+    const body = await encryptField(key, rkKeyId("probes", PROBE_ID), "probes", PROBE_ID, "body", PROBE_BODY);
+    this.db.insert(probesV2).values({ id: PROBE_ID, body, rk: sealed, createdAt: Date.now() }).onConflictDoNothing().run();
+  }
+
+  /** The kind's server-side query: which records this job wants. Ids only, from plaintext metadata. */
+  private async selectRefs(j: typeof jobs.$inferSelect, now: number): Promise<string[]> {
+    switch (j.kind) {
+      case "nightly-summary": {
+        const from = now - SUMMARY_WINDOW_MS;
+        return this.db
+          .select({ id: tasksV2.id })
+          .from(tasksV2)
+          .where(
+            sql`(${tasksV2.dueAt} BETWEEN ${from} AND ${now}) OR (${tasksV2.updatedAt} BETWEEN ${from} AND ${now})`,
+          )
+          .orderBy(sql`${tasksV2.updatedAt} DESC`, asc(tasksV2.id))
+          .limit(SUMMARY_MAX_RECORDS)
+          .all()
+          .map((r) => `tasks/${r.id}`);
+      }
+      case "wake-probe":
+        await this.ensureProbe();
+        return [`probes/${PROBE_ID}`];
+      default:
+        throw new HttpError(400, "unknown-kind");
+    }
+  }
+
+  /** One manifest record: the ref, its wrapped (w1.) or sealed (s1.) RK, and for tasks the times the policy checks. */
+  private manifestRecord(ref: string) {
+    const [table, rowId] = splitRef(ref);
+    if (table === "tasks") {
+      const r = this.db
+        .select({ rk: tasksV2.rk, dueAt: tasksV2.dueAt, updatedAt: tasksV2.updatedAt })
+        .from(tasksV2)
+        .where(eq(tasksV2.id, rowId))
+        .get();
+      return r ? { ref, ...r } : null;
+    }
+    if (table === "probes") {
+      const r = this.db.select({ rk: probesV2.rk }).from(probesV2).where(eq(probesV2.id, rowId)).get();
+      return r ? { ref, rk: r.rk } : null;
+    }
+    return null;
+  }
+
+  /** GET /jobs/:id/manifest. Frozen at the first call, so a grant is checked against what the device saw. */
+  private async manifest(jobId: string) {
+    const j = this.db.select().from(jobs).where(eq(jobs.id, jobId)).get();
+    if (!j) throw new HttpError(404, "no-such-job");
+    let snap = this.db.select().from(jobManifests).where(eq(jobManifests.jobId, jobId)).get();
+    if (!snap) {
+      if (!PENDING.includes(j.status as JobStatus)) throw new HttpError(409, "job-not-pending");
+      const now = Date.now();
+      const refs = await this.selectRefs(j, now);
+      this.db
+        .insert(jobManifests)
+        .values({ jobId, kind: j.kind, refs: JSON.stringify(refs), createdAt: now })
+        .onConflictDoNothing()
+        .run();
+      snap = this.db.select().from(jobManifests).where(eq(jobManifests.jobId, jobId)).get()!;
+    }
+    const refs = JSON.parse(snap.refs) as string[];
+    return { jobId, kind: j.kind, records: refs.map((r) => this.manifestRecord(r)).filter((r) => r != null) };
+  }
+
+  /** Imports a v2 grant's RKs into memory and arms its expiry (timer + alarm backup). Scrubs `raw`. */
+  private async admitGrant(grantId: string, expiresAt: number, raw: Record<string, unknown>): Promise<LiveGrant> {
+    const g = new LiveGrant(grantId, expiresAt, () => this.dropGrant(grantId, true));
+    this.keyStore.set(`grant:${grantId}`, g.keys);
+    this.liveGrants.set(grantId, g);
+    g.timer = setTimeout(() => this.dropGrant(grantId, true), Math.max(0, expiresAt - Date.now()));
+    try {
+      for (const ref of Object.keys(raw)) {
+        const v = raw[ref];
+        delete raw[ref]; // drop the b64u string from the parsed body as soon as it is imported
+        if (typeof v !== "string") throw new Error();
+        g.keys.set(ref, await importAesKey(b64uDecode(v)));
+      }
+    } catch {
+      for (const ref of Object.keys(raw)) delete raw[ref];
+      this.dropGrant(grantId);
+      throw new HttpError(400, "bad-keys");
+    }
+    await this.scheduleAlarm();
+    return g;
+  }
+
+  /** Drops every key of a v2 grant. Called at job end, at expiresAt (timer or alarm), and on errors. */
+  private dropGrant(grantId: string, expired = false): void {
+    const g = this.liveGrants.get(grantId);
+    if (!g) return;
+    if (expired) g.expired = true;
+    clearTimeout(g.timer);
+    g.keys.clear();
+    this.keyStore.delete(`grant:${grantId}`);
+    this.liveGrants.delete(grantId);
+  }
+
+  /** POST /v2/jobs/grant: run one job with the record keys the device unwrapped for its manifest. */
+  private async grantV2(b: any) {
+    const raw = b.recordKeys as Record<string, unknown>;
+    const scrub = () => {
+      if (raw && typeof raw === "object") for (const k of Object.keys(raw)) delete raw[k];
+    };
+    try {
+      const grantId = str(b.grantId, "grantId", 100);
+      const deviceId = str(b.deviceId, "deviceId", 100);
+      const jobId = str(b.jobId, "jobId", 100);
+      if (raw == null || typeof raw !== "object" || Array.isArray(raw)) throw new HttpError(400, "bad-record-keys");
+
+      // Idempotency, as in v1: the grant row is written before any await.
+      const prior = this.db.select().from(grants).where(eq(grants.id, grantId)).get();
+      if (prior) return prior.results ? JSON.parse(prior.results) : { id: jobId, status: "running", resultCode: null };
+
+      const now = Date.now();
+      this.sweep(now);
+      const j = this.db.select().from(jobs).where(eq(jobs.id, jobId)).get();
+      if (!j) throw new HttpError(404, "no-such-job");
+      const expiresAt = b.expiresAt;
+      if (
+        typeof expiresAt !== "number" ||
+        !Number.isSafeInteger(expiresAt) ||
+        expiresAt <= now ||
+        expiresAt > now + MAX_GRANT_MS ||
+        (j.notAfter != null && expiresAt > j.notAfter)
+      )
+        throw new HttpError(400, "bad-expiry");
+      const snap = this.db.select().from(jobManifests).where(eq(jobManifests.jobId, jobId)).get();
+      if (!snap) throw new HttpError(409, "no-manifest");
+      const inManifest = new Set(JSON.parse(snap.refs) as string[]);
+      for (const ref of Object.keys(raw)) if (!inManifest.has(ref)) throw new HttpError(400, "ref-not-in-manifest");
+      if (j.status !== "ready") throw new HttpError(409, "job-not-ready");
+
+      // Claim before awaiting so an interleaved grant cannot pick the same job.
+      this.db.insert(grants).values({ id: grantId, deviceId, status: "running", createdAt: now }).run();
+      this.db
+        .update(jobs)
+        .set({ status: "running", attempts: j.attempts + 1, leaseUntil: now + LEASE_MS, grantedAt: now })
+        .where(eq(jobs.id, j.id))
+        .run();
+
+      let g: LiveGrant;
+      try {
+        g = await this.admitGrant(grantId, expiresAt, raw);
+      } catch (e) {
+        // Bad keys: release the job and forget the grant so the device can retry.
+        this.db.update(jobs).set({ status: "ready", leaseUntil: null }).where(eq(jobs.id, j.id)).run();
+        this.db.delete(grants).where(eq(grants.id, grantId)).run();
+        throw e;
+      }
+      let status: JobStatus = "done";
+      let resultCode = "ok";
+      try {
+        resultCode = await this.runJobV2(j, g, JSON.parse(snap.refs) as string[]);
+      } catch (e) {
+        status = "failed";
+        resultCode = resultCodeOf(e);
+      } finally {
+        this.dropGrant(grantId);
+      }
+      const result = { id: j.id, status, resultCode };
+      this.db.update(jobs).set({ status, resultCode, doneAt: Date.now(), leaseUntil: null }).where(eq(jobs.id, j.id)).run();
+      this.db
+        .update(grants)
+        .set({ status: "done", results: JSON.stringify(result), doneAt: Date.now() })
+        .where(eq(grants.id, grantId))
+        .run();
+      await this.scheduleAlarm();
+      return result;
+    } finally {
+      scrub();
+    }
+  }
+
+  private async runJobV2(j: typeof jobs.$inferSelect, g: LiveGrant, refs: string[]): Promise<string> {
+    switch (j.kind) {
+      case "nightly-summary":
+        return this.nightlySummaryV2(j, g, refs);
+      case "wake-probe": {
+        const k = g.key(`probes/${PROBE_ID}`);
+        if (!k) return "ok-empty";
+        const r = this.db.select().from(probesV2).where(eq(probesV2.id, PROBE_ID)).get();
+        if (!r) throw new HttpError(409, "no-probe");
+        const body = await decryptField(k, rkKeyId("probes", PROBE_ID), "probes", PROBE_ID, "body", r.body);
+        if (body !== PROBE_BODY) throw new CryptoError("decrypt-failed");
+        g.assertLive();
+        return "ok";
+      }
+      default:
+        throw new HttpError(400, "unknown-kind");
+    }
+  }
+
+  /**
+   * v2 nightly-summary: decrypts only the granted task rows of its manifest (others are skipped), runs
+   * the PII + Claude step, and stores the summary under a fresh RK sealed to the user's public key.
+   */
+  private async nightlySummaryV2(j: typeof jobs.$inferSelect, g: LiveGrant, refs: string[]): Promise<string> {
+    const sk = await this.sealingKey(); // fail before any LLM call if the summary could not be stored
+    const plain: PlainTask[] = [];
+    for (const ref of refs) {
+      const [table, rowId] = splitRef(ref);
+      if (table !== "tasks") continue;
+      const k = g.key(ref);
+      if (!k) continue; // not granted: unreadable, so skipped
+      const r = this.db.select().from(tasksV2).where(eq(tasksV2.id, rowId)).get();
+      if (!r) continue;
+      const kid = rkKeyId("tasks", r.id);
+      plain.push({
+        id: r.id,
+        title: await decryptField(k, kid, "tasks", r.id, "title", r.title),
+        notes: r.notes == null ? null : await decryptField(k, kid, "tasks", r.id, "notes", r.notes),
+        amountPaise:
+          r.amountPaise == null ? null : Number(await decryptField(k, kid, "tasks", r.id, "amountPaise", r.amountPaise)),
+        status: r.status,
+        dueAt: r.dueAt,
+      });
+    }
+    g.assertLive();
+    const text = await this.summaryText(j, plain);
+    g.assertLive(); // a job still running at expiresAt fails with grant-expired and stores nothing
+    const id = `s_${j.id}`;
+    const { key, sealed } = await this.freshSealedRk(sk, "summaries", id);
+    const body = await encryptField(key, rkKeyId("summaries", id), "summaries", id, "body", text);
+    this.db
+      .insert(summariesV2)
+      .values({ id, jobId: j.id, body, rk: sealed, createdAt: Date.now() })
+      .onConflictDoUpdate({ target: summariesV2.id, set: { body, rk: sealed, createdAt: Date.now() } })
       .run();
     return plain.length === 0 ? "ok-empty" : "ok";
   }

@@ -83,12 +83,53 @@ const m0001 = `CREATE TABLE llm_calls (
   createdAt INTEGER NOT NULL
 );`;
 
+// T12: v2 scoped grants. Content under per-record keys; the manifest table holds ids only.
+const m0002 = `CREATE TABLE tasks_v2 (
+  id TEXT PRIMARY KEY NOT NULL,
+  title TEXT NOT NULL,
+  notes TEXT,
+  amountPaise TEXT,
+  rk TEXT NOT NULL,
+  status TEXT NOT NULL,
+  dueAt INTEGER NOT NULL,
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL,
+  seq INTEGER NOT NULL
+);
+--> statement-breakpoint
+CREATE INDEX tasks_v2_due ON tasks_v2 (dueAt);
+--> statement-breakpoint
+CREATE INDEX tasks_v2_updated ON tasks_v2 (updatedAt);
+--> statement-breakpoint
+CREATE TABLE summaries_v2 (
+  id TEXT PRIMARY KEY NOT NULL,
+  jobId TEXT NOT NULL,
+  body TEXT NOT NULL,
+  rk TEXT NOT NULL,
+  createdAt INTEGER NOT NULL
+);
+--> statement-breakpoint
+CREATE TABLE probes_v2 (
+  id TEXT PRIMARY KEY NOT NULL,
+  body TEXT NOT NULL,
+  rk TEXT NOT NULL,
+  createdAt INTEGER NOT NULL
+);
+--> statement-breakpoint
+CREATE TABLE job_manifests (
+  jobId TEXT PRIMARY KEY NOT NULL,
+  kind TEXT NOT NULL,
+  refs TEXT NOT NULL,
+  createdAt INTEGER NOT NULL
+);`;
+
 export default {
   journal: {
     entries: [
       { idx: 0, when: 1765756800000, tag: "0000_init", breakpoints: true },
       { idx: 1, when: 1765843200000, tag: "0001_llm_calls", breakpoints: true },
+      { idx: 2, when: 1765929600000, tag: "0002_scoped_grants", breakpoints: true },
     ],
   },
-  migrations: { m0000, m0001 },
+  migrations: { m0000, m0001, m0002 },
 };

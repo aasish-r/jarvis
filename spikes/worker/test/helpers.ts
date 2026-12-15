@@ -28,7 +28,7 @@ export function stub(userId: string): DurableObjectStub<UserVault> {
 export type Captured = { url: string; init: RequestInit | undefined; body: string };
 
 /** Replaces the vault's outgoing fetch with a mock that answers OAuth, FCM and Anthropic. */
-export async function mockOutbound(userId: string, opts: { llmStatus?: number; llmText?: string } = {}) {
+export async function mockOutbound(userId: string, opts: { llmStatus?: number; llmText?: string; llmEcho?: boolean } = {}) {
   const calls: Captured[] = [];
   await runInDurableObject(stub(userId), (inst: UserVault) => {
     inst.fetchImpl = async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -41,11 +41,13 @@ export async function mockOutbound(userId: string, opts: { llmStatus?: number; l
         return Response.json({ name: "projects/jarvis-spike-test/messages/1" });
       if (url === "https://api.anthropic.com/v1/messages") {
         if (opts.llmStatus && opts.llmStatus !== 200) return Response.json({ type: "error" }, { status: opts.llmStatus });
+        // T12: llmEcho replies with the (masked) prompt, so the rehydrated summary shows exactly what the job could read.
+        const echo = opts.llmEcho ? String(JSON.parse(body).messages?.[0]?.content ?? "") : undefined;
         return Response.json({
           id: "msg_test",
           type: "message",
           role: "assistant",
-          content: [{ type: "text", text: opts.llmText ?? "Focus on the Goa repayment first." }],
+          content: [{ type: "text", text: echo ?? opts.llmText ?? "Focus on the Goa repayment first." }],
         });
       }
       return new Response("unexpected", { status: 599 });
