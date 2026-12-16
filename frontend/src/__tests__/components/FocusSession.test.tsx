@@ -1,8 +1,34 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  act,
+  fireEvent,
+  render as rtlRender,
+  screen,
+} from "@testing-library/react";
+import type { ReactElement, ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GridBlock } from "../../components/GridBlock";
 import { PlannerHeader } from "../../components/PlannerHeader";
 import type { TimeBlockOut } from "../../types/planner";
+
+// The slot editor's Delete is a mutation, so every mount sits under a client.
+const queryClient = new QueryClient({
+  defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+});
+function Providers({ children }: { children: ReactNode }) {
+  return (
+    <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+  );
+}
+function render(ui: ReactElement) {
+  return rtlRender(ui, { wrapper: Providers });
+}
+
+const { toastMock } = vi.hoisted(() => ({ toastMock: vi.fn() }));
+vi.mock("../../ui/useToast", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../ui/useToast")>();
+  return { ...actual, useToast: () => toastMock };
+});
 
 vi.mock("@dnd-kit/core", () => ({
   useDraggable: () => ({

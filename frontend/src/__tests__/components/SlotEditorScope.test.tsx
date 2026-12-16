@@ -8,6 +8,12 @@ import type {
   TimeBlockOut,
 } from "../../types/planner";
 
+const { toastMock } = vi.hoisted(() => ({ toastMock: vi.fn() }));
+vi.mock("../../ui/useToast", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../ui/useToast")>();
+  return { ...actual, useToast: () => toastMock };
+});
+
 const { cancelSlotMock } = vi.hoisted(() => ({
   cancelSlotMock: vi.fn(async () => ({})),
 }));

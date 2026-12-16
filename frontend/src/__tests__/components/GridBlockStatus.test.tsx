@@ -5,6 +5,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GridBlock } from "../../components/GridBlock";
 import type { TimeBlockOut } from "../../types/planner";
 
+const { toastMock } = vi.hoisted(() => ({ toastMock: vi.fn() }));
+vi.mock("../../ui/useToast", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../ui/useToast")>();
+  return { ...actual, useToast: () => toastMock };
+});
+
 const { cancelSlotMock } = vi.hoisted(() => ({
   cancelSlotMock: vi.fn(async () => ({})),
 }));
@@ -267,7 +273,7 @@ describe("GridBlock cancel X", () => {
     fireEvent.click(screen.getByRole("button", { name: "Cancel block" }));
     expect(screen.getByTestId("cancel-popover")).toBeInTheDocument();
 
-    fireEvent.mouseDown(document.body);
+    fireEvent.pointerDown(document.body);
 
     expect(cancelSlotMock).not.toHaveBeenCalled();
     expect(screen.queryByTestId("cancel-popover")).not.toBeInTheDocument();
@@ -456,5 +462,41 @@ describe("GridBlock deep-link highlight", () => {
     expect(screen.getByRole("gridcell").className).not.toMatch(
       /ring-accent-umber/,
     );
+  });
+});
+
+describe("GridBlock editor dismissal", () => {
+  it("closes the editor on a press elsewhere and a press on its own block toggles it shut", () => {
+    renderBlock(makeBlock("planned"));
+    const cell = screen.getByRole("gridcell");
+
+    fireEvent.pointerDown(cell);
+    fireEvent.click(cell);
+    expect(
+      screen.getByRole("dialog", { name: "Edit slot" }),
+    ).toBeInTheDocument();
+
+    // A press the page swallows still closes it.
+    const elsewhere = document.createElement("div");
+    elsewhere.addEventListener("pointerdown", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+    });
+    document.body.appendChild(elsewhere);
+    fireEvent.pointerDown(elsewhere);
+    expect(screen.queryByRole("dialog", { name: "Edit slot" })).toBeNull();
+    elsewhere.remove();
+
+    fireEvent.pointerDown(cell);
+    fireEvent.click(cell);
+    expect(
+      screen.getByRole("dialog", { name: "Edit slot" }),
+    ).toBeInTheDocument();
+
+    // Pressing the block that owns the open editor closes it and the click
+    // that follows must not reopen it.
+    fireEvent.pointerDown(cell);
+    fireEvent.click(cell);
+    expect(screen.queryByRole("dialog", { name: "Edit slot" })).toBeNull();
   });
 });

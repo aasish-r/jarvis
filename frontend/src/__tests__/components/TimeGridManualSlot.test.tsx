@@ -77,6 +77,36 @@ describe("TimeGrid manual slot creation", () => {
     });
   });
 
+  it("closes the create form on a press anywhere else, even one the page cancels", () => {
+    render(
+      <QueryClientProvider client={queryClient}>
+        <DndContext>
+          <TimeGrid
+            scheduledBlocks={[]}
+            gcalEvents={[]}
+            selectedDate="2026-05-28"
+            onCreateSlot={vi.fn()}
+          />
+        </DndContext>
+      </QueryClientProvider>,
+    );
+    fireEvent.pointerDown(screen.getByLabelText("09:00 to 09:30"));
+    fireEvent.pointerEnter(screen.getByLabelText("10:00 to 10:30"));
+    fireEvent.pointerUp(screen.getByLabelText("10:00 to 10:30"));
+    expect(screen.getByLabelText("Slot title")).toBeInTheDocument();
+
+    const elsewhere = document.createElement("div");
+    elsewhere.addEventListener("pointerdown", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+    });
+    document.body.appendChild(elsewhere);
+    fireEvent.pointerDown(elsewhere);
+
+    expect(screen.queryByLabelText("Slot title")).toBeNull();
+    elsewhere.remove();
+  });
+
   it("does not open the create form on a plain click", () => {
     const onCreateSlot = vi.fn();
 

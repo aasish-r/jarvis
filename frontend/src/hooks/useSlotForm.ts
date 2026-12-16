@@ -1,13 +1,4 @@
-import {
-  useCallback,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-  type FormEvent,
-  type RefObject,
-} from "react";
+import { useCallback, useMemo, useState, type FormEvent } from "react";
 import {
   addMinutesToTime,
   buildDateTime,
@@ -83,98 +74,6 @@ function sameSlotMetadata(
     values.goalId === (block.goal?.id ?? null) &&
     recurrenceEquals(values.recurrence, block.recurrence ?? null)
   );
-}
-
-interface EditorAnchor {
-  top: number;
-  bottom?: number;
-  left: number;
-  width: number;
-}
-
-export function computeEditorPosition(
-  contentRect: DOMRect,
-  anchorRect: EditorAnchor,
-  viewportHeight: number,
-): CSSProperties | null {
-  if (contentRect.height === 0) return null; // Skip in JSDOM / hidden state
-
-  const anchorBottom =
-    anchorRect.bottom !== undefined ? anchorRect.bottom : anchorRect.top + 48;
-  const defaultTop = anchorBottom + 4;
-  const spaceBelow = viewportHeight - defaultTop;
-  const defaultMaxHeightBelow = spaceBelow - 16;
-  const spaceAbove = anchorRect.top - 16;
-
-  if (contentRect.height > spaceBelow && spaceAbove > spaceBelow) {
-    return {
-      bottom: viewportHeight - anchorRect.top + 4,
-      left: anchorRect.left,
-      width: Math.max(anchorRect.width, 260),
-      maxHeight: `${spaceAbove}px`,
-      zIndex: 9999,
-    };
-  }
-  return {
-    top: defaultTop,
-    left: anchorRect.left,
-    width: Math.max(anchorRect.width, 260),
-    maxHeight: `${defaultMaxHeightBelow}px`,
-    zIndex: 9999,
-  };
-}
-
-export function computePopoverPosition(
-  contentRect: DOMRect,
-  hostRect: DOMRect | null,
-  viewportHeight: number,
-): CSSProperties {
-  if (contentRect.bottom > viewportHeight - 16) {
-    return {
-      bottom: 0,
-      left: 60,
-      width: 280,
-      maxHeight: hostRect ? `${hostRect.bottom - 16}px` : "calc(100vh - 32px)",
-      overflowY: "auto",
-    };
-  }
-  return {
-    top: 0,
-    left: 60,
-    width: 280,
-    maxHeight: hostRect
-      ? `${viewportHeight - hostRect.top - 16}px`
-      : "calc(100vh - 32px)",
-    overflowY: "auto",
-  };
-}
-
-/**
- * Owns the viewport-clamp layout effect shared by the slot editor and the
- * create popover. The caller supplies the initial style and a memoized pure
- * function that maps the measured content/host rects to a style (or `null` to
- * keep the initial style). `compute` must be memoized (e.g. `useCallback`) so
- * the effect only re-runs when the caller's anchor data changes.
- */
-export function useViewportClamp<T extends HTMLElement>(
-  initialStyle: CSSProperties,
-  compute: (
-    contentRect: DOMRect,
-    hostRect: DOMRect | null,
-  ) => CSSProperties | null,
-): { ref: RefObject<T | null>; style: CSSProperties } {
-  const ref = useRef<T | null>(null);
-  const [style, setStyle] = useState<CSSProperties>(initialStyle);
-
-  useLayoutEffect(() => {
-    if (!ref.current) return;
-    const contentRect = ref.current.getBoundingClientRect();
-    const hostRect = ref.current.parentElement?.getBoundingClientRect() ?? null;
-    const next = compute(contentRect, hostRect);
-    if (next) setStyle(next);
-  }, [compute]);
-
-  return { ref, style };
 }
 
 export interface UseSlotFormOptions {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import type { GoalResponse } from "../types/goals";
 import type {
   RecurrenceScope,
@@ -6,18 +6,15 @@ import type {
   TaskSummaryOut,
   TimeBlockOut,
 } from "../types/planner";
-import { Button, IconButton } from "../ui";
+import { Button, IconButton, useAnchoredPanel, useOutsidePress } from "../ui";
+import type { AnchorBox } from "../ui";
+import { useDeleteSlot } from "../hooks/usePlannerSlots";
 import { localDate, timePart, timeRangeOf } from "../lib/plannerSlots";
 import { isRunning } from "../lib/slotStatus";
 import { CancelBlockPopover } from "./CancelBlockPopover";
 import { RecurrenceScopeDialog } from "./RecurrenceScopeDialog";
 import { SlotFormFields } from "./SlotFormFields";
-import {
-  BLOCK_TYPES,
-  computeEditorPosition,
-  useSlotForm,
-  useViewportClamp,
-} from "../hooks/useSlotForm";
+import { BLOCK_TYPES, useSlotForm } from "../hooks/useSlotForm";
 
 interface SlotEditorProps {
   block: TimeBlockOut;
@@ -25,15 +22,28 @@ interface SlotEditorProps {
   tasks: TaskSummaryOut[];
   goals: GoalResponse[];
   otherLinkedIds?: Set<string>;
+  /**
+   * Reads the anchor's live rectangle so the editor follows a scrolled or
+   * resized grid. Without it the editor stays where `anchorRect` put it.
+   */
+  getAnchorRect?: () => AnchorBox | null;
   onUpdate: (id: string, data: SlotUpdateRequest) => void | Promise<void>;
   onClose: () => void;
+  /**
+   * Called with the press that dismissed the editor, before `onClose`, so the
+   * host can tell a press on its own block from a press elsewhere.
+   */
+  onOutsidePress?: (event?: PointerEvent) => void;
 }
+
+const EDITOR_WIDTH_MIN = 260;
 
 /**
  * The block's only editor. It owns the time/title edit (a silent plan edit —
  * saving writes a slot update, never a cancel) and the block's cancel control,
  * which opens the compact reason popover. Completion is the block's tick in the
- * grid, not a control here.
+ * grid, not a control here. Delete removes the slot outright for any status:
+ * the one way to clear a mislogged focus session.
  */
 export function SlotEditor({
   block,
@@ -41,13 +51,18 @@ export function SlotEditor({
   tasks,
   goals,
   otherLinkedIds,
+  getAnchorRect,
   onUpdate,
   onClose,
+  onOutsidePress,
 }: SlotEditorProps) {
   const scopeResolveRef = useRef<
     ((scope: RecurrenceScope | null) => void) | null
   >(null);
   const [scopeOpen, setScopeOpen] = useState(false);
+  const [scopeAction, setScopeAction] = useState<"edit" | "delete">("edit");
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const { deleteSlot, isDeleting } = useDeleteSlot();
   const [cancelAnchor, setCancelAnchor] = useState<{
     x: number;
     y: number;
@@ -55,14 +70,16 @@ export function SlotEditor({
   const cancelOpen = cancelAnchor !== null;
   const cancelButtonRef = useRef<HTMLButtonElement>(null);
 
-  const requestScope = useCallback(
-    () =>
+  const askScope = useCallback(
+    (action: "edit" | "delete") =>
       new Promise<RecurrenceScope | null>((resolve) => {
         scopeResolveRef.current = resolve;
+        setScopeAction(action);
         setScopeOpen(true);
       }),
     [],
   );
+  const requestScope = useCallback(() => askScope("edit"), [askScope]);
 
   const settleScope = useCallback((scope: RecurrenceScope | null) => {
     setScopeOpen(false);
@@ -80,63 +97,48 @@ export function SlotEditor({
     onClose,
   });
 
-  const initialTop =
-    anchorRect.bottom === undefined ? anchorRect.top : anchorRect.bottom + 4;
-  const computePosition = useCallback(
-    (contentRect: DOMRect) =>
-      computeEditorPosition(contentRect, anchorRect, window.innerHeight),
-    [anchorRect],
+  const getAnchor = useCallback(
+    () => getAnchorRect?.() ?? anchorRect,
+    [getAnchorRect, anchorRect],
   );
-  const { ref, style: positionStyle } = useViewportClamp<HTMLDivElement>(
-    {
-      top: initialTop,
-      left: anchorRect.left,
-      width: Math.max(anchorRect.width, 260),
-      maxHeight: `calc(100vh - ${initialTop}px - 1rem)`,
-      zIndex: 9999,
+  const { ref, style: positionStyle } = useAnchoredPanel<HTMLDivElement>({
+    getAnchor,
+    width: Math.max(anchorRect.width, EDITOR_WIDTH_MIN),
+    zIndex: 9999,
+  });
+
+  // Any press outside closes the editor, in the capture phase so a grid that
+  // stops or cancels pointerdown cannot keep it open. While the scope dialog
+  // or the cancel popover is up they own dismissal (both are portalled).
+  useOutsidePress({
+    insideRefs: [ref],
+    onDismiss: (event) => {
+      onOutsidePress?.(event);
+      onClose();
     },
-    computePosition,
-  );
-
-  // Click-outside handler. While the cancel popover is open it owns dismissal:
-  // clicking inside it is outside this element's DOM because it is portalled.
-  useEffect(() => {
-    function handleClickOutside(e: MouseEvent) {
-      if (scopeOpen) return; // the scope dialog owns the click
-      if (cancelOpen) return; // the cancel popover owns the click
-      const target = e.target as Element | null;
-      // A portaled modal (the repeat editor) is outside this element's DOM but
-      // still belongs to the editor; don't close on clicks inside it.
-      if (target?.closest('[aria-modal="true"]')) return;
-      if (ref.current && !ref.current.contains(e.target as Node)) {
-        onClose();
-      }
-    }
-    // Delay listener attachment to avoid immediate close from the same click
-    const timer = setTimeout(() => {
-      document.addEventListener("mousedown", handleClickOutside);
-    }, 0);
-    return () => {
-      clearTimeout(timer);
-      document.removeEventListener("mousedown", handleClickOutside);
-    };
-  }, [onClose, ref, scopeOpen, cancelOpen]);
-
-  // Close on Escape, except while the cancel popover is open: it handles its
-  // own Escape dismissal and the editor stays where it is.
-  useEffect(() => {
-    function handleKeyDown(e: KeyboardEvent) {
-      if (scopeOpen || cancelOpen) return;
-      if (e.key === "Escape") onClose();
-    }
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [onClose, scopeOpen, cancelOpen]);
+    enabled: !scopeOpen && !cancelOpen,
+  });
 
   function openCancel() {
     const rect = cancelButtonRef.current?.getBoundingClientRect();
     if (!rect) return;
     setCancelAnchor({ x: rect.left, y: rect.bottom + 4 });
+  }
+
+  async function handleDelete() {
+    setDeleteError(null);
+    let scope: RecurrenceScope = "this";
+    if (block.series_id) {
+      const chosen = await askScope("delete");
+      if (chosen === null) return; // cancelled — keep the editor open
+      scope = chosen;
+    }
+    try {
+      await deleteSlot(block, scope);
+      onClose();
+    } catch {
+      setDeleteError("Couldn't delete the slot. Try again.");
+    }
   }
 
   const running = isRunning(block);
@@ -175,20 +177,35 @@ export function SlotEditor({
           otherLinkedIds={otherLinkedIds}
         />
 
+        {deleteError && (
+          <p role="alert" className="mt-2 text-xs text-accent-red">
+            {deleteError}
+          </p>
+        )}
+
         <div className="mt-3 flex items-center justify-between gap-2">
-          {block.status === "planned" ? (
+          <div className="flex items-center gap-1">
             <Button
-              ref={cancelButtonRef}
               type="button"
               size="sm"
-              variant="ghost"
-              onClick={openCancel}
+              variant="danger"
+              disabled={isDeleting}
+              onClick={handleDelete}
             >
-              Cancel slot
+              Delete
             </Button>
-          ) : (
-            <span />
-          )}
+            {block.status === "planned" && (
+              <Button
+                ref={cancelButtonRef}
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={openCancel}
+              >
+                Cancel slot
+              </Button>
+            )}
+          </div>
           <Button type="submit" variant="gold" size="sm">
             Save changes
           </Button>
@@ -210,7 +227,7 @@ export function SlotEditor({
 
       <RecurrenceScopeDialog
         open={scopeOpen}
-        action="edit"
+        action={scopeAction}
         occurrenceDate={localDate(block.starts_at) ?? ""}
         occurrenceTime={timePart(block.starts_at)}
         onSelect={(scope) => settleScope(scope)}

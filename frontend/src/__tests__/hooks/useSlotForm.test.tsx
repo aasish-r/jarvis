@@ -1,11 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import type { FormEvent } from "react";
 import { describe, expect, it, vi } from "vitest";
-import {
-  computeEditorPosition,
-  computePopoverPosition,
-  useSlotForm,
-} from "../../hooks/useSlotForm";
+import { useSlotForm } from "../../hooks/useSlotForm";
 import type { TaskSummaryOut, TimeBlockOut } from "../../types/planner";
 
 function submitEvent(): FormEvent {
@@ -196,25 +192,5 @@ describe("useSlotForm shared rules", () => {
     expect(result.current.autoDerivedGoalId).toBe("goal-7");
     expect(result.current.isGoalReadOnly).toBe(true);
     expect(result.current.effectiveGoalId).toBe("goal-7");
-  });
-});
-
-describe("slot form position helpers", () => {
-  it("keeps the initial editor style while unmeasured", () => {
-    const style = computeEditorPosition(
-      { height: 0 } as DOMRect,
-      { top: 10, left: 10, width: 100 },
-      768,
-    );
-
-    expect(style).toBeNull();
-  });
-
-  it("clamps the create popover above the viewport bottom", () => {
-    const style = computePopoverPosition({ bottom: 900 } as DOMRect, null, 768);
-
-    expect(style).toEqual(
-      expect.objectContaining({ bottom: 0, maxHeight: "calc(100vh - 32px)" }),
-    );
   });
 });

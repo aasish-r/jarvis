@@ -3,12 +3,17 @@ import {
   cancelSlot,
   completeSlot,
   createSlot,
+  deleteSlot,
+  restoreSlot,
   updateSlot,
 } from "../api/planner";
+import { useCallback } from "react";
+import { useToast } from "../ui";
 import { queryKeys } from "../lib/queryKeys";
 import { deriveTaskSlotTitle } from "../lib/plannerSlots";
 import type {
   DayPlan,
+  RecurrenceScope,
   SlotCancelRequest,
   SlotCreateRequest,
   SlotUpdateRequest,
@@ -152,4 +157,46 @@ export function useCancelSlot() {
     mutationFn: ({ id, data }: { id: string; data: SlotCancelRequest }) =>
       cancelSlot(id, data),
   });
+}
+
+/**
+ * Delete a slot outright, whatever its status (done focus sessions included —
+ * the way to remove a mislogged one). A single occurrence is deleted at once
+ * and the toast offers Undo; a following/all delete has no undo. Awaiting the
+ * returned function means the day's caches are already reconciled.
+ */
+export function useDeleteSlot() {
+  const toast = useToast();
+  const remove = useMutation({
+    mutationFn: ({ id, scope }: { id: string; scope: RecurrenceScope }) =>
+      deleteSlot(id, scope),
+  });
+  const restore = useMutation({ mutationFn: (id: string) => restoreSlot(id) });
+  const { mutateAsync: removeAsync } = remove;
+  const { mutateAsync: restoreAsync } = restore;
+
+  const deleteWithUndo = useCallback(
+    async (
+      block: Pick<TimeBlockOut, "id" | "title">,
+      scope: RecurrenceScope,
+    ) => {
+      await removeAsync({ id: block.id, scope });
+      if (scope === "this") {
+        toast({
+          message: `Deleted "${block.title}".`,
+          actionLabel: "Undo",
+          onAction: () => {
+            restoreAsync(block.id).catch(() =>
+              toast({ message: "Undo didn't go through.", tone: "danger" }),
+            );
+          },
+        });
+      } else {
+        toast({ message: "Deleted." });
+      }
+    },
+    [removeAsync, restoreAsync, toast],
+  );
+
+  return { deleteSlot: deleteWithUndo, isDeleting: remove.isPending };
 }

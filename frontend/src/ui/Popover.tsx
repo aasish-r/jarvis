@@ -1,5 +1,4 @@
 import {
-  useEffect,
   useLayoutEffect,
   useRef,
   type ButtonHTMLAttributes,
@@ -8,6 +7,8 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "./cn";
+import { placeAnchored, type AnchorBox } from "./anchoredPlacement";
+import { useOutsidePress } from "./useOutsidePress";
 
 interface PopoverProps {
   open: boolean;
@@ -55,62 +56,72 @@ export function Popover({
     const panel = panelRef.current;
     if (!panel) return;
 
-    const rect = anchorRef?.current?.getBoundingClientRect();
-    let panelWidth = panel.offsetWidth;
-    if (typeof width === "number") {
-      panelWidth = width;
-      panel.style.width = `${width}px`;
-    } else if (width === "anchor" && rect) {
-      panelWidth = rect.width;
-      panel.style.width = `${panelWidth}px`;
-    }
-
-    let left: number;
-    let top: number;
-    if (typeof x === "number" && typeof y === "number") {
-      left = x;
-      top = y;
-    } else if (rect) {
-      left = align === "end" ? rect.right - panelWidth : rect.left;
-      top = rect.bottom + 4;
-      if (top + panel.offsetHeight > window.innerHeight - 8) {
-        top = Math.max(8, rect.top - panel.offsetHeight - 4);
+    function place() {
+      if (!panel) return;
+      const rect = anchorRef?.current?.getBoundingClientRect();
+      let panelWidth = panel.offsetWidth;
+      if (typeof width === "number") {
+        panelWidth = width;
+        panel.style.width = `${width}px`;
+      } else if (width === "anchor" && rect) {
+        panelWidth = rect.width;
+        panel.style.width = `${panelWidth}px`;
       }
-    } else {
-      return;
-    }
 
-    left = Math.max(8, Math.min(left, window.innerWidth - panelWidth - 8));
-    top = Math.max(
-      8,
-      Math.min(top, window.innerHeight - panel.offsetHeight - 8),
-    );
-    panel.style.left = `${left}px`;
-    panel.style.top = `${top}px`;
-  }, [open, align, width, anchorRef, x, y, panelRef]);
-
-  useEffect(() => {
-    if (!open) return;
-    function onPointerDown(event: MouseEvent) {
-      const target = event.target as Node;
-      if (
-        panelRef.current?.contains(target) ||
-        anchorRef?.current?.contains(target)
-      ) {
+      let anchor: AnchorBox;
+      let gap = 4;
+      if (typeof x === "number" && typeof y === "number") {
+        anchor = { top: y, left: x };
+        gap = 0;
+      } else if (rect) {
+        anchor = {
+          top: rect.top,
+          bottom: rect.bottom,
+          left: align === "end" ? rect.right - panelWidth : rect.left,
+        };
+      } else {
         return;
       }
-      onClose();
+
+      // scrollHeight is the content height even while max-height clips the box.
+      const border = panel.offsetHeight - panel.clientHeight;
+      const placed = placeAnchored({
+        anchor,
+        panel: {
+          width: panelWidth,
+          height: panel.scrollHeight + Math.max(0, border),
+        },
+        viewport: { width: window.innerWidth, height: window.innerHeight },
+        gap,
+      });
+      panel.style.left = `${placed.left}px`;
+      panel.style.top = `${placed.top}px`;
+      panel.style.maxHeight = `${placed.maxHeight}px`;
     }
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") onClose();
+
+    place();
+    const observer =
+      typeof ResizeObserver === "undefined"
+        ? null
+        : new ResizeObserver(() => place());
+    if (observer) {
+      observer.observe(panel);
+      Array.from(panel.children).forEach((child) => observer.observe(child));
     }
-    document.addEventListener("mousedown", onPointerDown);
-    document.addEventListener("keydown", onKeyDown);
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
     return () => {
-      document.removeEventListener("mousedown", onPointerDown);
-      document.removeEventListener("keydown", onKeyDown);
+      observer?.disconnect();
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
     };
-  }, [open, onClose, anchorRef, panelRef]);
+  }, [open, align, width, anchorRef, x, y, panelRef]);
+
+  useOutsidePress({
+    insideRefs: [panelRef, anchorRef ?? { current: null }],
+    onDismiss: onClose,
+    enabled: open,
+  });
 
   if (!open) return null;
 
@@ -122,7 +133,7 @@ export function Popover({
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
       className={cn(
-        "z-50 min-w-0 max-w-[calc(100vw-1rem)] break-words rounded-lg border border-border-menu bg-bg-menu [overflow-wrap:anywhere] shadow-floating outline-none",
+        "z-50 min-w-0 overflow-y-auto max-w-[calc(100vw-1rem)] break-words rounded-lg border border-border-menu bg-bg-menu [overflow-wrap:anywhere] shadow-floating outline-none",
         padded && "p-1.5",
         className,
       )}

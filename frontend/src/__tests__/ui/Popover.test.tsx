@@ -42,3 +42,29 @@ describe("Popover", () => {
     expect(item.className).not.toContain("bg-accent-red");
   });
 });
+
+describe("Popover dismissal", () => {
+  it("closes on a pointerdown the page stops and cancels", () => {
+    const onClose = vi.fn();
+    render(
+      <div>
+        <div
+          data-testid="grid"
+          onPointerDown={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+          }}
+        />
+        <Popover open onClose={onClose} x={0} y={0}>
+          <MenuItem>One</MenuItem>
+        </Popover>
+      </div>,
+    );
+
+    fireEvent.pointerDown(screen.getByTestId("grid"));
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    fireEvent.pointerDown(screen.getByRole("menuitem", { name: "One" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});

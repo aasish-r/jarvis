@@ -1,20 +1,47 @@
 // @vitest-environment jsdom
-// happy-dom resolves `100vh` in calc() to a pixel value, so the max-height
-// assertion below needs jsdom's pass-through of the raw calc expression.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render as rtlRender,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import type { ReactElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SlotEditor } from "../../components/SlotEditor";
 import type { TimeBlockOut } from "../../types/planner";
 
-const { cancelSlotMock } = vi.hoisted(() => ({
+const { toastMock } = vi.hoisted(() => ({ toastMock: vi.fn() }));
+vi.mock("../../ui/useToast", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../ui/useToast")>();
+  return { ...actual, useToast: () => toastMock };
+});
+
+const { cancelSlotMock, deleteSlotMock, restoreSlotMock } = vi.hoisted(() => ({
   cancelSlotMock: vi.fn(async () => ({})),
+  deleteSlotMock: vi.fn(async () => undefined),
+  restoreSlotMock: vi.fn(async () => ({})),
 }));
 
 vi.mock("../../api/planner", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../api/planner")>();
-  return { ...actual, cancelSlot: cancelSlotMock };
+  return {
+    ...actual,
+    cancelSlot: cancelSlotMock,
+    deleteSlot: deleteSlotMock,
+    restoreSlot: restoreSlotMock,
+  };
 });
+
+// Every editor mounts under a query client: Delete is a mutation.
+function render(ui: ReactElement) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  return rtlRender(
+    <QueryClientProvider client={client}>{ui}</QueryClientProvider>,
+  );
+}
 
 function makeBlock(overrides: Partial<TimeBlockOut> = {}): TimeBlockOut {
   return {
@@ -57,12 +84,17 @@ function renderEditor(
   return { ...view, onUpdate, onClose };
 }
 
-describe("SlotEditor", () => {
-  beforeEach(() => {
-    cancelSlotMock.mockReset();
-    cancelSlotMock.mockResolvedValue({});
-  });
+beforeEach(() => {
+  cancelSlotMock.mockReset();
+  cancelSlotMock.mockResolvedValue({});
+  deleteSlotMock.mockReset();
+  deleteSlotMock.mockResolvedValue(undefined);
+  restoreSlotMock.mockReset();
+  restoreSlotMock.mockResolvedValue({});
+  toastMock.mockReset();
+});
 
+describe("SlotEditor", () => {
   it("caps the editor height based on its anchor position", () => {
     render(
       <SlotEditor
@@ -76,7 +108,7 @@ describe("SlotEditor", () => {
     );
 
     expect(screen.getByRole("dialog", { name: "Edit slot" })).toHaveStyle(
-      "max-height: calc(1rem + 100vh - 10px)",
+      "max-height: 746px",
     );
   });
 
@@ -172,7 +204,7 @@ describe("SlotEditor", () => {
     fireEvent.click(screen.getByRole("button", { name: "Cancel slot" }));
     expect(screen.getByTestId("cancel-popover")).toBeInTheDocument();
 
-    fireEvent.mouseDown(document.body);
+    fireEvent.pointerDown(document.body);
 
     expect(cancelSlotMock).not.toHaveBeenCalled();
     expect(screen.queryByTestId("cancel-popover")).not.toBeInTheDocument();
@@ -384,5 +416,173 @@ describe("SlotEditor on a running session", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
 
     expect(onUpdate).toHaveBeenCalledWith("slot-1", { task_ids: [] });
+  });
+});
+
+describe("SlotEditor dismissal, placement and delete", () => {
+  describe("dismissal", () => {
+    it("closes on a press anywhere outside, even if the page cancels and stops pointerdown", () => {
+      const { onClose } = renderEditor();
+      const grid = document.createElement("div");
+      grid.addEventListener("pointerdown", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+      });
+      document.body.appendChild(grid);
+
+      fireEvent.pointerDown(grid);
+
+      expect(onClose).toHaveBeenCalledTimes(1);
+      grid.remove();
+    });
+
+    it("stays open for a press inside the editor", () => {
+      const { onClose } = renderEditor();
+
+      fireEvent.pointerDown(screen.getByLabelText("Slot title"));
+
+      expect(onClose).not.toHaveBeenCalled();
+    });
+
+    it("stays open for a press inside a modal opened from the editor", () => {
+      const { onClose } = renderEditor();
+      const modal = document.createElement("div");
+      modal.setAttribute("aria-modal", "true");
+      document.body.appendChild(modal);
+
+      fireEvent.pointerDown(modal);
+
+      expect(onClose).not.toHaveBeenCalled();
+      modal.remove();
+    });
+
+    it("closes on Escape", () => {
+      const { onClose } = renderEditor();
+
+      fireEvent.keyDown(document, { key: "Escape" });
+
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("delete", () => {
+    it.each(["planned", "in_progress", "done", "cancelled"] as const)(
+      "offers Delete for a %s slot",
+      (status) => {
+        renderEditor(makeBlock({ status }));
+
+        expect(
+          screen.getByRole("button", { name: "Delete" }),
+        ).toBeInTheDocument();
+      },
+    );
+
+    it("deletes at once, closes the editor and offers Undo", async () => {
+      const { onClose } = renderEditor(makeBlock({ status: "done" }));
+
+      fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+
+      await waitFor(() =>
+        expect(deleteSlotMock).toHaveBeenCalledWith("slot-1", "this"),
+      );
+      await waitFor(() => expect(onClose).toHaveBeenCalled());
+      const toast = toastMock.mock.calls[0][0];
+      expect(toast.actionLabel).toBe("Undo");
+
+      toast.onAction();
+      await waitFor(() =>
+        expect(restoreSlotMock).toHaveBeenCalledWith("slot-1"),
+      );
+    });
+
+    it("asks which slots for a repeating slot, with no Undo for following/all", async () => {
+      const { onClose } = renderEditor(makeBlock({ series_id: "series-1" }));
+
+      fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+      expect(deleteSlotMock).not.toHaveBeenCalled();
+      fireEvent.click(await screen.findByTestId("scope-option-following"));
+
+      await waitFor(() =>
+        expect(deleteSlotMock).toHaveBeenCalledWith("slot-1", "following"),
+      );
+      await waitFor(() => expect(onClose).toHaveBeenCalled());
+      expect(toastMock.mock.calls[0][0].actionLabel).toBeUndefined();
+    });
+
+    it("keeps the editor open and says so when the delete fails", async () => {
+      deleteSlotMock.mockRejectedValueOnce(new Error("nope"));
+      const { onClose } = renderEditor();
+
+      fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "Couldn't delete the slot",
+      );
+      expect(onClose).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("placement", () => {
+    function withContentHeight(height: number, run: () => void) {
+      const original = Object.getOwnPropertyDescriptor(
+        HTMLElement.prototype,
+        "scrollHeight",
+      );
+      Object.defineProperty(HTMLElement.prototype, "scrollHeight", {
+        configurable: true,
+        get: () => height,
+      });
+      try {
+        run();
+      } finally {
+        if (original) {
+          Object.defineProperty(
+            HTMLElement.prototype,
+            "scrollHeight",
+            original,
+          );
+        } else {
+          delete (HTMLElement.prototype as unknown as Record<string, unknown>)
+            .scrollHeight;
+        }
+      }
+    }
+
+    it("flips above a slot near the bottom of the screen using its full content height", () => {
+      withContentHeight(400, () => {
+        render(
+          <SlotEditor
+            block={makeBlock()}
+            anchorRect={{ top: 700, bottom: 748, left: 10, width: 260 }}
+            goals={[]}
+            tasks={[]}
+            onUpdate={vi.fn()}
+            onClose={vi.fn()}
+          />,
+        );
+        const dialog = screen.getByRole("dialog", { name: "Edit slot" });
+        // Its bottom edge sits just above the slot: 700 - 4 - 400.
+        expect(dialog).toHaveStyle({ top: "296px" });
+      });
+    });
+
+    it("stays inside the right edge of the viewport", () => {
+      withContentHeight(300, () => {
+        render(
+          <SlotEditor
+            block={makeBlock()}
+            anchorRect={{ top: 100, bottom: 148, left: 1000, width: 260 }}
+            goals={[]}
+            tasks={[]}
+            onUpdate={vi.fn()}
+            onClose={vi.fn()}
+          />,
+        );
+        const dialog = screen.getByRole("dialog", { name: "Edit slot" });
+        expect(dialog).toHaveStyle({
+          left: `${window.innerWidth - 260 - 8}px`,
+        });
+      });
+    });
   });
 });

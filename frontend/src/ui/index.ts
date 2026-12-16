@@ -45,6 +45,13 @@ export {
   type DateRangePickerProps,
 } from "./DateRangePicker";
 export { Popover, MenuItem, MenuSeparator, MenuLabel } from "./Popover";
+export {
+  placeAnchored,
+  useAnchoredPanel,
+  type AnchorBox,
+  type AnchoredPlacement,
+} from "./anchoredPlacement";
+export { useOutsidePress } from "./useOutsidePress";
 export { ToastProvider } from "./Toast";
 export { useToast, type ToastTone, type ToastOptions } from "./useToast";
 export {

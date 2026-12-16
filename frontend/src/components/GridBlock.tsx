@@ -265,6 +265,11 @@ export function GridBlock({
   const blockRef = useRef<HTMLDivElement>(null);
   const pointerDownPos = useRef<{ x: number; y: number } | null>(null);
   const autoOpenedRef = useRef(false);
+  // The press that last dismissed the editor, and whether the gesture now in
+  // flight began that way. A press on this block's own surface closes the
+  // editor (capture phase) and must not have its click reopen it.
+  const dismissingPressRef = useRef<PointerEvent | null>(null);
+  const suppressClickRef = useRef(false);
 
   // The slot editor and the cancel popover are portaled into document.body but
   // stay inside this element's React tree, so their events bubble up to the
@@ -300,6 +305,18 @@ export function GridBlock({
     });
   }, [isHighlighted, prefersReducedMotion]);
 
+  const getEditorAnchor = useCallback(() => {
+    const rect = blockRef.current?.getBoundingClientRect();
+    return rect
+      ? {
+          top: rect.top,
+          bottom: rect.bottom,
+          left: rect.left,
+          width: rect.width,
+        }
+      : null;
+  }, []);
+
   const handleResizeUpdate = useCallback(
     (id: string, next: { starts_at?: string; ends_at?: string }) => {
       if (onUpdate) {
@@ -313,6 +330,9 @@ export function GridBlock({
 
   const dragPointerDown = listeners?.onPointerDown;
   const handlePointerDown = (e: React.PointerEvent) => {
+    suppressClickRef.current =
+      dismissingPressRef.current !== null &&
+      dismissingPressRef.current === e.nativeEvent;
     if (!canEditBlock || !isOwnSurface(e.target)) return;
     pointerDownPos.current = { x: e.clientX, y: e.clientY };
     if (!canDragBlock) return;
@@ -321,6 +341,10 @@ export function GridBlock({
 
   const handleClick = (e: React.MouseEvent) => {
     if (!canEditBlock || !isOwnSurface(e.target)) return;
+    if (suppressClickRef.current) {
+      suppressClickRef.current = false;
+      return;
+    }
     // If drag occurred (pointer moved more than 6px), don't open editor
     if (isDragging) return;
     if (pointerDownPos.current) {
@@ -560,6 +584,10 @@ export function GridBlock({
             tasks={linkableTasks}
             goals={goals}
             otherLinkedIds={otherLinkedIds}
+            getAnchorRect={getEditorAnchor}
+            onOutsidePress={(event) => {
+              dismissingPressRef.current = event ?? null;
+            }}
             onUpdate={(id, data) => {
               if (onUpdate) {
                 return onUpdate(id, data);

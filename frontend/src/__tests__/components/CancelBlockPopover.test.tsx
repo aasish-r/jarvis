@@ -151,7 +151,7 @@ describe("CancelBlockPopover", () => {
   it("writes nothing on a click-away", () => {
     const { onDismiss, onCommitted } = renderPopover();
 
-    fireEvent.mouseDown(document.body);
+    fireEvent.pointerDown(document.body);
 
     expect(cancelSlotMock).not.toHaveBeenCalled();
     expect(onDismiss).toHaveBeenCalled();

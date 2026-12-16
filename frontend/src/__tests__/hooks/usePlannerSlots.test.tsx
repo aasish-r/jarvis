@@ -2,9 +2,12 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderHook, act, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { usePlannerSlots } from "../../hooks/usePlannerSlots";
+import { useDeleteSlot, usePlannerSlots } from "../../hooks/usePlannerSlots";
 
 const mocks = vi.hoisted(() => ({
+  deleteSlot: vi.fn(async () => undefined),
+  restoreSlot: vi.fn(async () => ({})),
+  toast: vi.fn(),
   createSlot: vi.fn(async () => ({
     id: "slot-1",
     title: "Morning focus",
@@ -20,9 +23,16 @@ const mocks = vi.hoisted(() => ({
   })),
 }));
 
+vi.mock("../../ui/useToast", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../ui/useToast")>();
+  return { ...actual, useToast: () => mocks.toast };
+});
+
 vi.mock("../../api/planner", () => ({
   createSlot: mocks.createSlot,
   updateSlot: vi.fn(),
+  deleteSlot: mocks.deleteSlot,
+  restoreSlot: mocks.restoreSlot,
   fetchDayPlan: vi.fn(),
   generateAiPlan: vi.fn(),
   submitAiPlanFeedback: vi.fn(),
@@ -78,5 +88,39 @@ describe("usePlannerSlots", () => {
       }>(["dayPlan", "2026-05-28"]);
       expect(dayPlan?.scheduled_blocks[0]?.life_area).toBe("work");
     });
+  });
+});
+
+describe("useDeleteSlot", () => {
+  it("deletes one occurrence and offers an Undo that restores it", async () => {
+    mocks.toast.mockReset();
+    const { result } = renderHook(() => useDeleteSlot(), { wrapper });
+
+    await act(() =>
+      result.current.deleteSlot(
+        { id: "slot-9", title: "Focus session" },
+        "this",
+      ),
+    );
+
+    expect(mocks.deleteSlot).toHaveBeenCalledWith("slot-9", "this");
+    const toast = mocks.toast.mock.calls[0][0];
+    expect(toast.actionLabel).toBe("Undo");
+    toast.onAction();
+    await waitFor(() =>
+      expect(mocks.restoreSlot).toHaveBeenCalledWith("slot-9"),
+    );
+  });
+
+  it("offers no Undo when a series is deleted", async () => {
+    mocks.toast.mockReset();
+    const { result } = renderHook(() => useDeleteSlot(), { wrapper });
+
+    await act(() =>
+      result.current.deleteSlot({ id: "slot-9", title: "Run" }, "all"),
+    );
+
+    expect(mocks.deleteSlot).toHaveBeenCalledWith("slot-9", "all");
+    expect(mocks.toast.mock.calls[0][0].actionLabel).toBeUndefined();
   });
 });

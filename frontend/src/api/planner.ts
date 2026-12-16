@@ -1,6 +1,7 @@
 import type {
   CompletionOut,
   DayPlan,
+  RecurrenceScope,
   SlotCancelRequest,
   SlotCreateRequest,
   SlotUpdateRequest,
@@ -56,6 +57,36 @@ export async function cancelSlot(
   const res = await api.post<TimeBlockOut>(`/planner/slots/${id}/cancel`, data);
   return awaitReconciled(res);
 }
+
+/**
+ * Delete one block outright, whatever its status. Unlike a cancel (which
+ * records that the slot did not happen) nothing is kept. `scope` says which
+ * occurrences of a recurring slot go; only `this` can be restored.
+ */
+export async function deleteSlot(
+  id: string,
+  scope: RecurrenceScope = "this",
+): Promise<void> {
+  const res = await api.delete<{ ok: true }>(`/planner/slots/${id}`, {
+    params: { scope },
+  });
+  await awaitReconciled(res, DELETE_EFFECTS);
+}
+
+/** Undo a `scope=this` delete. */
+export async function restoreSlot(id: string): Promise<TimeBlockOut> {
+  const res = await api.post<TimeBlockOut>(`/planner/slots/${id}/restore`);
+  return awaitReconciled(res, DELETE_EFFECTS);
+}
+
+// A delete or restore dirties the day, its momentum and the tasks the slot
+// held. The server declares these; naming them here keeps the screen right even
+// if a declaration is missing.
+const DELETE_EFFECTS = [
+  { resource: "dayPlan" },
+  { resource: "momentum" },
+  { resource: "tasks" },
+] as const;
 
 export async function startFocusSession(): Promise<TimeBlockOut> {
   const res = await api.post<TimeBlockOut>(
