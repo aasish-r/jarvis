@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta http-equiv="Content-Security-Policy" content="require-trusted-types-for 'script'; trusted-types jarvis-worker" />
+    <title>Jarvis (T13 spike)</title>
+    <link rel="stylesheet" href="./src/style.css" />
+  </head>
+  <body>
+    <main class="phone">
+      <header>
+        <h1>Jarvis</h1>
+        <span id="status" aria-live="polite">starting…</span>
+      </header>
+      <section id="log" aria-live="polite"></section>
+      <nav id="chips">
+        <button type="button" data-q="How much did I spend on food this year?">Food this year</button>
+        <button type="button" data-q="How many hours did I focus today?">Focus today</button>
+        <button type="button" data-q="What tasks are still open?">Open tasks</button>
+      </nav>
+      <form id="ask">
+        <input id="q" name="q" autocomplete="off" placeholder="Ask Jarvis" aria-label="Message" />
+        <button type="submit">Send</button>
+      </form>
+      <pre id="bench" hidden></pre>
+    </main>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>
