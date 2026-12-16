@@ -19,7 +19,9 @@ You talk to one assistant. It answers questions ("How much can I spend before pa
 
 The screens still matter. They are for looking at things and making quick adjustments by hand. On desktop, the conversation stays open on the left of every screen, with the page beside it. The chevron in its header folds it into a slim strip, and the chevron on the strip opens it again. **Ctrl+.** does the same from any page, and Jarvis remembers whether you left it open or closed. On a phone, the Home screen has a conversation bar that opens the conversation. On other screens, open it from the menu in the top bar.
 
-When you ask about something visual, the assistant opens a view in the **Pane** on the right, never inside the conversation. That might be a task list, the day calendar or a money overview. A reply that came with a view also carries a small chip, and tapping it opens the view again. You can keep talking while you look at it.
+When you ask about something visual, the assistant opens a view in the **Pane** on the right, never inside the conversation. That might be a task list, the day calendar or a money overview. A reply that came with a view also carries a small chip, and tapping it opens the view again. You can keep talking while you look at it. The exception is a request that needs your approval: its **Confirm** card with **Approve** and **Reject** appears inline in the conversation, on every page, and a dot marks the folded strip while one waits.
+
+When you tell Jarvis about focus time, it goes by tense. "I'm starting a focus session" starts one now. "I just finished 30 minutes of focus" logs a session that is already over. "Focus tomorrow at 9" plans one for later.
 
 ## It remembers what you tell it
 

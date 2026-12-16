@@ -67,7 +67,7 @@ Beside the board, a coach margin may show one observation, a few suggested moves
 
 A logging receipt names the day it went to, such as "for today, Wed Dec 2" or "for yesterday, …". A logged condition episode names the condition.
 
-Ordinary changes apply straight away, and an **Undo** button appears under Jarvis's message. When the change is a saved memory, the line reads "Saved under <group>" with **Undo** beside it, and tapping it opens [What Jarvis knows](/modules/memory/) beside the conversation. Deletes and other hard-to-reverse changes show a **Confirm** card with **Approve** and **Reject**. Nothing happens until you approve. An unanswered request expires after an hour. See [How Jarvis asks before acting](/start/trust-and-privacy/).
+Ordinary changes apply straight away, and an **Undo** button appears under Jarvis's message. When the change is a saved memory, the line reads "Saved under <group>" with **Undo** beside it, and tapping it opens [What Jarvis knows](/modules/memory/) beside the conversation. Deletes and other hard-to-reverse changes show a **Confirm** card with **Approve** and **Reject**. The card appears inline in the conversation, on every page and in the phone drawer, not in the side panel. If the conversation is folded to its slim strip, the strip shows a dot while a card waits, and a new card opens it again. Nothing happens until you approve. Asking Jarvis to drop a planned block (**cancel**) applies straight away and counts as dropped; asking it to delete a block removes it outright, whatever its status, and waits for your approval. Undo restores it. An unanswered request expires after an hour. See [How Jarvis asks before acting](/start/trust-and-privacy/).
 
 ### Name a card
 

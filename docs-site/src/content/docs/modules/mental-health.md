@@ -26,7 +26,7 @@ Top nav: **Reflect**, then **Focus**, beside Journal. The address is `/focus`. O
 ## What you can do
 
 - **Switch between Day, Week and Month.** The page opens on Day. The arrows step back and forward (a day cannot go past today). Every change is against the previous period over the same days, so a week in progress is compared with the same days of the last one.
-- **Read the figures.** Focused time, days on target, opens during focus, follow-through (blocks done and dropped, as counts) and your average check-in focus rating.
+- **Read the figures.** A block you deleted is not counted anywhere on this page, and it is not counted as dropped. Focused time, days on target, opens during focus, follow-through (blocks done and dropped, as counts) and your average check-in focus rating.
 - **Read "This week's change".** The change you set in your Weekly review, with how it is going since, as plain counts.
 - **Read the Day.** The day's focused time against your target, blocks, opens during focus and time outside focus; a 07:00 to 23:00 "Plan and worked" timeline with each block's planned and worked time; the day's pauses with your answers; and "Next to try". A running block shows as a marker only: Finish is the chip in the top bar. A past day with no focus says so.
 - **See "Where your time went".** Tracked-app time *outside* focus blocks. It is neutral: only use during a focus block counts as distraction.
@@ -39,7 +39,7 @@ Top nav: **Reflect**, then **Focus**, beside Journal. The address is `/focus`. O
 
 While a focus block is running, opening a tracked app on your phone or a tracked site in Chrome shows "What pulled you here?". You can go **Back to work**, **Skip**, tap one of your usual reasons or type your own. Nothing is blocked: every choice lets the app open, and an answer opens it for 5 minutes without asking again. Jarvis replies with one next step.
 
-- Outside a focus block nothing pauses or asks.
+- Outside a focus block nothing pauses or asks. A deleted block no longer counts as one, so a pause is never tied to it.
 - Meetings never pause.
 - An app or site marked **Used for work** never pauses and is never distraction.
 
