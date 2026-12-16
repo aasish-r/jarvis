@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Jarvis T13</string>
+    <string name="title_activity_main">Jarvis T13</string>
+    <string name="package_name">com.jarvis.spike.phoneshell</string>
+    <string name="custom_url_scheme">com.jarvis.spike.phoneshell</string>
+</resources>
