@@ -12,6 +12,7 @@
 | `android-helper/` | T6 | Does a content-free FCM message wake an idle phone reliably enough to grant keys? (AC4) |
 | `extension-helper/` | T7 | Can the Chrome extension act as a helper? (AC5) |
 | `e2e/` | T8 | Does it all work deployed, with one real Claude call? (AC5, AC6) |
+| `phone-shell/` | T13 | Can a conversation run on the phone (the web app in a native shell, an encrypted local cache, an on-device tool loop) so the server only relays masked text? (AC9) |
 | `audit/` | T9 | What design problems in today's code must the rewrite fix? (AC8) |
 | `results/` | T10 | Evidence from the owner's devices |
 
