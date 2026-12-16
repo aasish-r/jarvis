@@ -37,6 +37,7 @@ interface SlotEditorProps {
 }
 
 const EDITOR_WIDTH_MIN = 260;
+const EDITOR_WIDTH_MAX = 400;
 
 /**
  * The block's only editor. It owns the time/title edit (a silent plan edit —
@@ -103,8 +104,14 @@ export function SlotEditor({
   );
   const { ref, style: positionStyle } = useAnchoredPanel<HTMLDivElement>({
     getAnchor,
-    width: Math.max(anchorRect.width, EDITOR_WIDTH_MIN),
-    zIndex: 9999,
+    // A day-view block spans the whole grid; the editor keeps a form's width.
+    width: Math.min(
+      Math.max(anchorRect.width, EDITOR_WIDTH_MIN),
+      EDITOR_WIDTH_MAX,
+    ),
+    // The popover layer (the ui Popover's z-50), so a dialog it opens — the
+    // repeat scope, the cancel popover — portals after it and stacks on top.
+    zIndex: 50,
   });
 
   // Any press outside closes the editor, in the capture phase so a grid that
@@ -183,7 +190,12 @@ export function SlotEditor({
           </p>
         )}
 
-        <div className="mt-3 flex items-center justify-between gap-2">
+        {/* The actions stay pinned to the panel's visible bottom: a long form
+            scrolls inside the panel, Save and Delete never scroll away. */}
+        <div
+          data-testid="slot-editor-actions"
+          className="sticky -bottom-3 -mx-3 -mb-3 mt-3 flex items-center justify-between gap-2 border-t border-border-subtle bg-bg-card px-3 py-2"
+        >
           <div className="flex items-center gap-1">
             <Button
               type="button"

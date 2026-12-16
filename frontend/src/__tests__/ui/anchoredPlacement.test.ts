@@ -43,7 +43,7 @@ describe("placeAnchored", () => {
       viewport,
     });
     expect(placed.placement).toBe("clamped");
-    expect(placed.maxHeight).toBe(784);
+    expect(placed.maxHeight).toBe(792 - placed.top);
     expect(placed.top).toBeGreaterThanOrEqual(8);
     expect(placed.top + 500).toBeLessThanOrEqual(792);
   });
@@ -74,5 +74,32 @@ describe("placeAnchored", () => {
       gap: 0,
     });
     expect(placed).toMatchObject({ placement: "below", top: 100 });
+  });
+});
+
+describe("placeAnchored keeps every placement inside the viewport", () => {
+  it("a slot scrolled below the screen never pushes the panel past the bottom edge", () => {
+    // Staging 2026-12-16: block at y 879 in an 800px viewport, 708px editor.
+    const placed = placeAnchored({
+      anchor: { top: 879, bottom: 927, left: 400, width: 300 },
+      panel: { width: 400, height: 708 },
+      viewport: { width: 1280, height: 800 },
+    });
+    expect(placed.top).toBeGreaterThanOrEqual(8);
+    expect(placed.top + Math.min(708, placed.maxHeight)).toBeLessThanOrEqual(
+      792,
+    );
+  });
+
+  it("a slot scrolled above the screen keeps the panel below the top edge", () => {
+    const placed = placeAnchored({
+      anchor: { top: -300, bottom: -250, left: 400, width: 300 },
+      panel: { width: 400, height: 500 },
+      viewport: { width: 1280, height: 800 },
+    });
+    expect(placed.top).toBeGreaterThanOrEqual(8);
+    expect(placed.top + Math.min(500, placed.maxHeight)).toBeLessThanOrEqual(
+      792,
+    );
   });
 });

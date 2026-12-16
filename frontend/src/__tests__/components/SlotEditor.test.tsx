@@ -584,5 +584,26 @@ describe("SlotEditor dismissal, placement and delete", () => {
         });
       });
     });
+
+    it("keeps a form's width over a full-width day block, on the popover layer", () => {
+      withContentHeight(300, () => {
+        render(
+          <SlotEditor
+            block={makeBlock()}
+            anchorRect={{ top: 100, bottom: 148, left: 10, width: 840 }}
+            goals={[]}
+            tasks={[]}
+            onUpdate={vi.fn()}
+            onClose={vi.fn()}
+          />,
+        );
+        const dialog = screen.getByRole("dialog", { name: "Edit slot" });
+        expect(dialog).toHaveStyle({ width: "400px" });
+        // Not above the modal layer: a scope dialog opened from the editor
+        // portals after it on the same layer and must stack on top (staging
+        // 2026-12-16: the editor's old z-index 9999 covered "This slot").
+        expect(dialog.style.zIndex).toBe("50");
+      });
+    });
   });
 });

@@ -45,7 +45,36 @@ const MIN_USEFUL_HEIGHT = 200;
  * fills the screen) the panel sits inside the viewport over the anchor.
  * Horizontally the panel is always pulled back inside the viewport.
  */
-export function placeAnchored({
+export function placeAnchored(input: PlaceAnchoredInput): AnchoredPlacement {
+  return keepInsideViewport(
+    placeBesideAnchor(input),
+    input.panel.height,
+    input.viewport.height,
+    input.margin ?? 8,
+  );
+}
+
+/**
+ * Every placement ends inside the viewport, whatever the anchor does: a slot
+ * scrolled off the bottom would otherwise measure its "room above" to its
+ * off-screen top and push the panel past the edge (staging, 2026-12-16).
+ */
+function keepInsideViewport(
+  placed: AnchoredPlacement,
+  panelHeight: number,
+  viewportHeight: number,
+  margin: number,
+): AnchoredPlacement {
+  const floor = viewportHeight - margin;
+  const top = Math.max(
+    margin,
+    Math.min(placed.top, floor - Math.min(panelHeight, placed.maxHeight)),
+  );
+  const maxHeight = Math.max(0, Math.min(placed.maxHeight, floor - top));
+  return { ...placed, top, maxHeight };
+}
+
+function placeBesideAnchor({
   anchor,
   panel,
   viewport,

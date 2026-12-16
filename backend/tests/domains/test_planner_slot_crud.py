@@ -4,6 +4,8 @@ Tests slot lifecycle: create, update (time + tasks), cancel, 404 guards, and
 user isolation. Verifies task-date mirroring (D-14/D-15/D-16).
 """
 
+from datetime import datetime
+
 import pytest
 
 from app.domains.planner.models import TimeBlock
@@ -61,6 +63,36 @@ async def test_create_slot_basic(client, auth_and_user):
     assert body["life_area"] == "personal"
     assert body["tasks"] == []
     assert "id" in body
+
+
+async def test_create_slot_keeps_the_instant_of_a_time_with_an_offset(client, auth_and_user):
+    """15:00+05:30 and 09:30Z are the same instant; the column keeps no offset,
+    so an offset time must be stored as UTC rather than as its wall clock
+    (staging 2026-12-16 stored 15:00+05:30 as 15:00 UTC)."""
+    headers, _ = auth_and_user
+    with_offset = await client.post(
+        "/api/planner/slots",
+        headers=headers,
+        json={
+            "block_type": "focus",
+            "starts_at": "2026-05-26T15:00:00+05:30",
+            "ends_at": "2026-05-26T15:30:00+05:30",
+        },
+    )
+    in_utc = await client.post(
+        "/api/planner/slots",
+        headers=headers,
+        json={
+            "block_type": "focus",
+            "starts_at": "2026-05-26T09:30:00Z",
+            "ends_at": "2026-05-26T10:00:00Z",
+        },
+    )
+    assert with_offset.status_code == 200, with_offset.text
+    assert in_utc.status_code == 200, in_utc.text
+    first, second = with_offset.json(), in_utc.json()
+    assert datetime.fromisoformat(first["starts_at"]) == datetime.fromisoformat(second["starts_at"])
+    assert datetime.fromisoformat(first["ends_at"]) == datetime.fromisoformat(second["ends_at"])
 
 
 async def test_create_slot_rejects_a_retired_block_type(client, auth_and_user):

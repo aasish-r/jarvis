@@ -1550,12 +1550,16 @@ async def log_focus_session(
 
 
 async def _normalize_slot_datetimes(db: AsyncSession, user_id: str, data: dict) -> None:
-    """Treat offset-free planner inputs as times in the user's timezone."""
-    tz = await user_tz(db, user_id)
+    """Store planner inputs as UTC instants.
+
+    An offset-free time is the user's local wall clock; a time with an offset is
+    converted too, because the column keeps no offset: "15:00+05:30" stored as
+    is would read back as 15:00 UTC (staging, 2026-12-16).
+    """
     for field in ("starts_at", "ends_at"):
         value = data.get(field)
-        if value is not None and value.tzinfo is None:
-            data[field] = value.replace(tzinfo=tz).astimezone(UTC)
+        if value is not None:
+            data[field] = await _as_user_utc(db, user_id, value)
 
 
 async def create_slot(db: AsyncSession, user_id: str, data: dict) -> TimeBlock:
