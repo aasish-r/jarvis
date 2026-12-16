@@ -392,7 +392,7 @@ describe("planner.dayCalendar Pane", () => {
     fireEvent.click(screen.getByTestId("slot-cancel"));
     expect(screen.getByTestId("cancel-popover")).toBeInTheDocument();
 
-    fireEvent.mouseDown(document.body);
+    fireEvent.pointerDown(document.body);
 
     expect(cancelSlotMock).not.toHaveBeenCalled();
     expect(screen.queryByTestId("cancel-popover")).not.toBeInTheDocument();
