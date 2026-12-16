@@ -152,14 +152,10 @@ async def test_a_log_needs_a_length_or_a_start(db, sample_user):
 # --- A log while a session runs ---------------------------------------------
 
 
-async def test_reporting_the_running_session_as_finished_closes_it_as_reported(db, sample_user):
-    """The 2026-12-15 incident, replayed with the right tools: a session was
-    (wrongly) running from 16:43; "Started 30mins back" logs 30 minutes ending
-    now. Focus never overlaps itself, so the running block becomes the record
-    16:13–16:43 — not a second block beside a session still running."""
-    running, _ = await start_focus_session(
-        db, sample_user.id, duration_minutes=30, now=NOW - timedelta(seconds=20)
-    )
+async def test_a_forgotten_running_session_is_closed_as_the_reported_one(db, sample_user):
+    """A timer started before the reported window (and left running) is that
+    session: it is closed as the stated window, not left beside the record."""
+    running, _ = await start_focus_session(db, sample_user.id, now=NOW - timedelta(minutes=45))
 
     logged = await log_focus_session(
         db, sample_user.id, {"duration_minutes": 30, "title": "Jarvis privacy"}, now=NOW
@@ -172,6 +168,34 @@ async def test_reporting_the_running_session_as_finished_closes_it_as_reported(d
     assert block.title == "Jarvis privacy"
     assert await _window(db, sample_user.id, block) == ("16:13", "16:43")
     assert await get_running_focus(db, sample_user.id) is None
+
+
+async def test_a_session_started_late_but_covering_most_of_the_window_is_the_one(db, sample_user):
+    running, _ = await start_focus_session(db, sample_user.id, now=NOW - timedelta(minutes=20))
+
+    logged = await log_focus_session(db, sample_user.id, {"duration_minutes": 30}, now=NOW)
+
+    assert logged.absorbed == "running"
+    assert logged.block.id == running.id
+
+
+async def test_a_session_just_started_keeps_running_beside_the_reported_one(db, sample_user):
+    """Started at 16:41, then at 16:43 "I just finished a 30 min focus session":
+    the new session is the next focus, not the finished one. It keeps running,
+    and the record ends where it began so the two never overlap."""
+    running, _ = await start_focus_session(
+        db, sample_user.id, title="Next thing", now=NOW - timedelta(minutes=2)
+    )
+
+    logged = await log_focus_session(db, sample_user.id, {"duration_minutes": 30}, now=NOW)
+
+    assert logged.absorbed is None
+    assert logged.still_running is not None and logged.still_running.id == running.id
+    assert logged.block.id != running.id
+    assert await _window(db, sample_user.id, logged.block) == ("16:13", "16:41")
+    still = await get_running_focus(db, sample_user.id)
+    assert still.id == running.id
+    assert (still.status, still.title, still.ends_at) == ("in_progress", "Next thing", None)
 
 
 async def test_closing_the_running_session_keeps_its_area_and_adds_the_tasks(db, sample_user):
@@ -398,3 +422,114 @@ async def test_the_running_session_wins_over_a_planned_slot(db, sample_user):
     assert logged.absorbed == "running"
     assert logged.block.id == running.id
     assert (await get_slot(db, sample_user.id, slot.id)).status == "planned"
+
+
+async def test_a_log_that_only_touches_a_plan_leaves_the_plan_alone(db, sample_user):
+    """'Deep work' planned 09:25–11:00; "worked 30 mins from 9:00" shares 5
+    minutes with it. It is not that plan: a separate record, the plan intact."""
+    plan = await _plan(db, sample_user.id, _local(9, 25), _local(11, 0))
+
+    logged = await log_focus_session(
+        db, sample_user.id, {"duration_minutes": 30, "starts_at": _local(9, 0)}, now=NOW
+    )
+
+    assert logged.absorbed is None
+    assert logged.block.id != plan.id
+    assert await _window(db, sample_user.id, logged.block) == ("09:00", "09:30")
+    kept = await get_slot(db, sample_user.id, plan.id)
+    assert kept.status == "planned"
+    assert await _window(db, sample_user.id, kept) == ("09:25", "11:00")
+
+
+async def test_a_short_log_inside_a_long_plan_is_not_the_plan(db, sample_user):
+    """30 minutes inside a 3-hour plan is all of the log but a sixth of the plan."""
+    plan = await _plan(db, sample_user.id, _local(14, 0), _local(17, 0))
+
+    logged = await log_focus_session(db, sample_user.id, {"duration_minutes": 30}, now=NOW)
+
+    assert logged.absorbed is None
+    assert (await get_slot(db, sample_user.id, plan.id)).status == "planned"
+
+
+# --- A log that names its block -----------------------------------------------
+
+
+async def test_a_named_running_session_is_closed_as_the_window_without_matching(db, sample_user):
+    """Started two minutes ago, yet named by id: the caller said it is that one."""
+    running, _ = await start_focus_session(db, sample_user.id, now=NOW - timedelta(minutes=2))
+
+    logged = await log_focus_session(
+        db, sample_user.id, {"duration_minutes": 30}, block_id=running.id, now=NOW
+    )
+
+    assert logged.absorbed == "running"
+    assert logged.block.id == running.id
+    assert await _window(db, sample_user.id, logged.block) == ("16:13", "16:43")
+
+
+async def test_a_named_planned_slot_is_completed_as_the_window_without_matching(db, sample_user):
+    plan = await _plan(db, sample_user.id, _local(9, 25), _local(11, 0))
+    other = await _plan(db, sample_user.id, _local(16, 13), _local(16, 43), title="Other")
+
+    logged = await log_focus_session(
+        db, sample_user.id, {"duration_minutes": 30}, block_id=plan.id, now=NOW
+    )
+
+    assert (logged.absorbed, logged.block.id) == ("planned", plan.id)
+    assert logged.block.status == "done"
+    assert await _window(db, sample_user.id, logged.block) == ("16:13", "16:43")
+    assert (await get_slot(db, sample_user.id, other.id)).status == "planned"
+
+
+@pytest.mark.parametrize("kind", ["meeting", "done-focus", "missing"])
+async def test_a_named_block_that_cannot_be_the_session_is_refused_without_a_write(
+    db, sample_user, kind
+):
+    if kind == "missing":
+        block_id = "no-such-slot"
+        target = None
+    else:
+        target = await _plan(
+            db,
+            sample_user.id,
+            _local(16, 13),
+            _local(16, 43),
+            block_type="meeting" if kind == "meeting" else "focus",
+            title="Original",
+        )
+        if kind == "done-focus":
+            target.status = "done"
+            await db.flush()
+        block_id = target.id
+
+    with pytest.raises(ValueError, match="not found|only a running or planned focus"):
+        await log_focus_session(
+            db,
+            sample_user.id,
+            {"duration_minutes": 30, "title": "Renamed"},
+            block_id=block_id,
+            now=NOW,
+        )
+
+    if target is not None:
+        again = await get_slot(db, sample_user.id, target.id)
+        assert again.title == "Original"
+        assert await _window(db, sample_user.id, again) == ("16:13", "16:43")
+
+
+async def test_a_refused_window_changes_nothing_on_the_running_session(db, sample_user):
+    running, _ = await start_focus_session(
+        db, sample_user.id, title="Original", now=NOW - timedelta(minutes=45)
+    )
+
+    with pytest.raises(FocusTimeError):
+        await log_focus_session(
+            db,
+            sample_user.id,
+            {"duration_minutes": 30, "starts_at": _local(17, 0), "title": "Renamed"},
+            block_id=running.id,
+            now=NOW,
+        )
+
+    still = await get_running_focus(db, sample_user.id)
+    assert (still.id, still.title, still.status) == (running.id, "Original", "in_progress")

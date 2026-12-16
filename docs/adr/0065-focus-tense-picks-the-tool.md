@@ -60,23 +60,41 @@ The causes were structural, not wording:
    2 minutes, `_FOCUS_NOW_TOLERANCE`) is refused with a message naming
    `start_focus` or `create_slot`. The recorded session opens the same check-in
    as a finished one.
-2. **Focus never overlaps itself.** If a session is running and began before
-   the reported window ended, it *is* the reported session. It is closed as the
-   stated window, takes the given title and life area, and gets the given tasks
-   added. This replaces leaving a second, still-running block beside the
-   record. The summary says so, and Undo restores the running session exactly.
-   So "I just finished it", whether the model passes no times or a length, has
-   one outcome, and the model never has to tell the two apart.
-   If no session is running, a **planned** focus slot that overlaps the
-   reported window is the session in the same way. The slot with the largest
-   overlap wins (a tie goes to the earlier start; meetings never match). It is
-   retimed to the stated window and keeps its own title unless one is given.
-   The given tasks are added, and it is marked done through the ordinary tick
-   (`complete_slot`), so its witness, momentum and check-in cancellation are
-   exactly a tick's. Other overlapping slots stay untouched. The summary names
-   the completed slot, and Undo restores it exactly (times, status, tasks).
-   Without this, the plan stayed `planned` beside a duplicate `done` record,
-   and its check-in still fired.
+2. **Focus never overlaps itself, but only the same focus merges.** An
+   existing block is the reported session only when it is plausibly the same
+   focus. The threshold is `_SAME_FOCUS_SHARE`, one half.
+   - A **running** session that covers at least half of the reported window
+     is that session: a forgotten timer, or one started a little late. It is
+     closed as the stated window, takes the given title and life area, and gets
+     the given tasks added. The summary says so, and Undo restores it exactly.
+   - A running session that covers less is different focus, for example one
+     started at 14:38 when the user says at 14:40 "I just finished a 30 min
+     session". It keeps running untouched, and the record ends where the
+     running session began (14:10–14:38), so the two never overlap. This
+     shortens the user's stated length by the overlap, which is at most half
+     the window. A record that overlaps the live session would count those
+     minutes twice. The summary says a different session is still running.
+   - If no running session matched, a **planned** focus slot is the session
+     when the two share at least half of the reported time *and* at least half
+     of the slot. Half of the reported time means the log is not a sliver
+     beside the plan ("worked 30 mins from 9:00" shares 5 minutes with a
+     09:25–11:00 "Deep work" and must not shrink and complete it). Half of the
+     slot means most of what was planned was done (30 minutes inside a 3-hour
+     plan is not that plan). Among matches, the largest overlap wins; a tie
+     goes to the earlier start, and meetings never match. The slot is retimed
+     to the stated window and keeps its own title unless one is given. The
+     given tasks are added, and it is marked done through the ordinary tick
+     (`complete_slot`), so its witness, momentum and check-in cancellation are
+     exactly a tick's. Other slots stay untouched. The summary names the
+     completed slot, and Undo restores it exactly (times, status, tasks).
+   - Otherwise a new `done` block is created.
+   - **A `block_id` names the session outright, with no matching.** A running
+     block is closed as the window, a planned focus slot is completed as it,
+     and anything else (a meeting, a done slot, an unknown id) is refused.
+   - **Nothing is written before every check passes** (window, named block,
+     goal, and on the no-times path that the block is a running focus
+     session). A capability error does not roll back the turn, so a refused
+     call must not leave a rename behind.
 3. **`planner.start_focus` takes `title`, `life_area` and `started_at`.** An
    earlier start is allowed (up to 24 hours back). A later start is refused
    (it is a plan), and so is a start plus length that has already run out

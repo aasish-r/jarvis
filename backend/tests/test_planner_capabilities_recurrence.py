@@ -113,8 +113,12 @@ async def test_a_recorded_focus_session_undo_takes_the_record_back(db, sample_us
 async def test_a_reported_length_over_the_running_session_closes_it_and_undo_resumes_it(
     db, sample_user
 ):
+    # Started 25 minutes ago: it covers most of the 30 reported minutes.
     started = await _run(
-        db, sample_user, "planner.start_focus", StartFocusInput(duration_minutes=30)
+        db,
+        sample_user,
+        "planner.start_focus",
+        StartFocusInput(duration_minutes=30, started_at=datetime.now(UTC) - timedelta(minutes=25)),
     )
     block_id = started.output["block_id"]
     before = await get_slot(db, sample_user.id, block_id)
@@ -174,8 +178,8 @@ async def test_a_reported_length_over_a_planned_slot_completes_it_and_undo_resto
         CreateSlotInput(
             block_type="focus",
             title="Deep work",
-            starts_at=now - timedelta(minutes=50),
-            ends_at=now - timedelta(minutes=10),
+            starts_at=now - timedelta(minutes=40),
+            ends_at=now - timedelta(minutes=5),
             task_ids=[planned_task.id],
         ),
     )
@@ -234,6 +238,71 @@ async def test_finishing_the_running_session_can_name_what_it_was_on(db, sample_
         "Focus session",
         None,
     )
+
+
+async def test_finishing_a_block_that_is_not_running_writes_nothing(db, sample_user):
+    """A refused finish must not leave its rename behind (errors do not roll back)."""
+    now = datetime.now(UTC)
+    slot = await _run(
+        db,
+        sample_user,
+        "planner.create_slot",
+        CreateSlotInput(
+            block_type="focus",
+            title="Original",
+            starts_at=now + timedelta(hours=1),
+            ends_at=now + timedelta(hours=2),
+        ),
+    )
+
+    with pytest.raises(ValueError, match="not a running focus session"):
+        await _run(
+            db,
+            sample_user,
+            "planner.finish_focus",
+            FinishFocusInput(block_id=slot.output["block_id"], title="Renamed", life_area="work"),
+        )
+
+    block = await get_slot(db, sample_user.id, slot.output["block_id"])
+    assert (block.title, block.status) == ("Original", "planned")
+
+
+async def test_a_length_with_a_block_id_acts_on_that_block_only(db, sample_user):
+    now = datetime.now(UTC)
+    named = await _run(
+        db,
+        sample_user,
+        "planner.create_slot",
+        CreateSlotInput(
+            block_type="focus",
+            title="Named",
+            starts_at=now - timedelta(hours=5),
+            ends_at=now - timedelta(hours=4),
+        ),
+    )
+    overlapping = await _run(
+        db,
+        sample_user,
+        "planner.create_slot",
+        CreateSlotInput(
+            block_type="focus",
+            title="Overlapping",
+            starts_at=now - timedelta(minutes=30),
+            ends_at=now,
+        ),
+    )
+
+    result = await _run(
+        db,
+        sample_user,
+        "planner.finish_focus",
+        FinishFocusInput(block_id=named.output["block_id"], duration_minutes=30),
+    )
+
+    assert result.output["block_id"] == named.output["block_id"]
+    assert (await get_slot(db, sample_user.id, named.output["block_id"])).status == "done"
+    untouched = await get_slot(db, sample_user.id, overlapping.output["block_id"])
+    assert untouched.status == "planned"
 
 
 async def test_finish_with_nothing_running_points_at_recording_a_length(db, sample_user):
