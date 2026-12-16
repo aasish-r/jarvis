@@ -73,7 +73,11 @@ function AppShellBody({ userName, onLogout }: Props) {
   // The Pane covers Home's screens until Home is pressed. Pressing Home parks
   // the Pane behind a chip (it stays reachable); any new Pane covers Home again.
   // `paneSeq` counts Panes Jarvis opened, so "parked" means "the one at parkedSeq".
-  const { paneSeq = 0 } = useConversationSpine();
+  const {
+    paneSeq = 0,
+    awaitingApproval = 0,
+    loading = false,
+  } = useConversationSpine();
   const [parkedSeq, setParkedSeq] = useState<number | null>(0);
   const paneParked = parkedSeq === paneSeq;
   const parkPane = useCallback(() => setParkedSeq(paneSeq), [paneSeq]);
@@ -94,6 +98,21 @@ function AppShellBody({ userName, onLogout }: Props) {
   }, [isMobileLayout, setRailOpen]);
 
   useSuggestionDeepLink(openConversationForReview);
+
+  // A confirmation is the Assistant asking a question, on any route: when a new
+  // one arrives, open the Conversation so it is seen. A thread that loads with
+  // one already waiting is the baseline, not news.
+  const seenAwaiting = useRef<number | null>(null);
+  useEffect(() => {
+    if (loading) return;
+    if (
+      seenAwaiting.current !== null &&
+      awaitingApproval > seenAwaiting.current
+    ) {
+      setRailOpen(true);
+    }
+    seenAwaiting.current = awaitingApproval;
+  }, [awaitingApproval, loading, setRailOpen]);
 
   const bellSlot = (
     <BellDropdown onOpenConversation={openConversationForReview} />
@@ -210,7 +229,7 @@ function DesktopShell({
   railOpen: boolean;
   onToggleRail(): void;
 }) {
-  const { conversation } = useConversationSpine();
+  const { conversation, awaitingApproval = 0 } = useConversationSpine();
   const [unread, setUnread] = useState(false);
   const lastMessageCount = useRef(conversation?.messages.length ?? 0);
 
@@ -255,7 +274,14 @@ function DesktopShell({
             <Text variant="body" aria-hidden="true">
               J
             </Text>
-            {unread ? (
+            {awaitingApproval > 0 ? (
+              <span
+                data-testid="rail-attention-dot"
+                role="img"
+                aria-label="Waiting for your approval"
+                className="h-2 w-2 rounded-pill bg-accent-umber"
+              />
+            ) : unread ? (
               <span
                 data-testid="rail-unread-dot"
                 role="img"
@@ -298,14 +324,16 @@ function ConversationBar({
   open: boolean;
   onToggle: () => void;
 }) {
-  const { conversation } = useConversationSpine();
+  const { conversation, awaitingApproval = 0 } = useConversationSpine();
   const count = conversation?.messages.length ?? 0;
   const label =
-    count === 0
-      ? "Jarvis · no messages yet"
-      : count === 1
-        ? "Jarvis · 1 message"
-        : `Jarvis · ${count} messages`;
+    awaitingApproval > 0
+      ? "Jarvis · waiting for your approval"
+      : count === 0
+        ? "Jarvis · no messages yet"
+        : count === 1
+          ? "Jarvis · 1 message"
+          : `Jarvis · ${count} messages`;
   return (
     <Button
       variant="ghost"

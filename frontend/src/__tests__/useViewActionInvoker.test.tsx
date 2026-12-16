@@ -264,7 +264,7 @@ describe("useViewActionInvoker.run", () => {
         actionId: "complete",
         itemId: "t1",
         optimistic: { apply: vi.fn(), rollback },
-        pendingMessage: "Confirm this in the panel to finish.",
+        pendingMessage: "Confirm this in the conversation to finish.",
         successMessage: "Done — that counts.",
         failureMessage: FAILURE,
         onSuccess,
@@ -273,7 +273,7 @@ describe("useViewActionInvoker.run", () => {
 
     expect(rollback).toHaveBeenCalledTimes(1);
     expect(showToast).toHaveBeenCalledWith({
-      message: "Confirm this in the panel to finish.",
+      message: "Confirm this in the conversation to finish.",
     });
     expect(showToast).not.toHaveBeenCalledWith(
       expect.objectContaining({ message: "Done — that counts." }),

@@ -229,6 +229,58 @@ describe("useConversation", () => {
     expect(componentIds(result)).toEqual(["goals.list"]);
   });
 
+  it("keeps a staged confirmation out of the Panel Set and counts it as waiting", async () => {
+    vi.mocked(getConversation).mockResolvedValue(
+      persistedConversation([view("goals.list")]),
+    );
+    const { result } = renderHook(() => useConversation(), { wrapper });
+    await waitFor(() => expect(componentIds(result)).toEqual(["goals.list"]));
+
+    vi.mocked(streamTurn).mockImplementation(async (_message, onEvent) => {
+      onEvent({
+        type: "confirmation",
+        pending_action_id: "p1",
+        view: {
+          component_id: "assistant.confirmation",
+          title: "Confirm action",
+          params: { pending_action_id: "p1", summary: "Delete it" },
+        },
+      });
+    });
+    await act(async () => {
+      await result.current.send("delete it");
+    });
+
+    expect(componentIds(result)).toEqual(["goals.list"]);
+    expect(result.current.unsavedConfirmations).toHaveLength(1);
+    expect(result.current.awaitingApproval).toBe(1);
+
+    await act(async () => {
+      await result.current.rejectPending("p1");
+    });
+
+    expect(result.current.unsavedConfirmations).toHaveLength(0);
+    expect(result.current.awaitingApproval).toBe(0);
+  });
+
+  it("counts a saved pending confirmation once, not as unsaved, and never as a Pane view", async () => {
+    vi.mocked(getConversation).mockResolvedValue(
+      persistedConversation([
+        view("tasks.list"),
+        {
+          component_id: "assistant.confirmation",
+          title: "Confirm action",
+          params: { pending_action_id: "p1", status: "pending" },
+        },
+      ]),
+    );
+    const { result } = renderHook(() => useConversation(), { wrapper });
+
+    await waitFor(() => expect(result.current.awaitingApproval).toBe(1));
+    expect(result.current.unsavedConfirmations).toHaveLength(0);
+    expect(componentIds(result)).toEqual(["tasks.list"]);
+  });
+
   it("clears the streamed reply when the server retracts it", async () => {
     const stream = controllableStream();
 

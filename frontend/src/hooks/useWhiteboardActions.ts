@@ -146,7 +146,7 @@ export function useWhiteboardActions(
         apply: () => setLocal({ board, zones: optimistic }),
         rollback: () => setLocal(null),
       },
-      pendingMessage: "Confirm in the panel.",
+      pendingMessage: "Confirm in the conversation.",
       successMessage: message,
       failureMessage: "That didn't stick. The card is back where it was.",
       undo: {

@@ -54,7 +54,10 @@ const memoryAction = (
   },
 });
 
-const convoState = vi.hoisted(() => ({ actions: [] as unknown[] }));
+const convoState = vi.hoisted(() => ({
+  actions: [] as unknown[],
+  confirmationStatus: undefined as string | undefined,
+}));
 
 vi.mock("../../api/memories", () => ({
   listMemories: vi.fn(async () => ({
@@ -99,7 +102,18 @@ vi.mock("../../api/conversation", () => ({
         role: "assistant",
         content: "Here are your tasks.",
         created_at: "2026-09-11T10:00:00Z",
-        view_references: [viewReference, confirmationReference],
+        view_references: [
+          viewReference,
+          convoState.confirmationStatus
+            ? {
+                ...confirmationReference,
+                params: {
+                  ...confirmationReference.params,
+                  status: convoState.confirmationStatus,
+                },
+              }
+            : confirmationReference,
+        ],
         actions: convoState.actions.length
           ? convoState.actions
           : [undoableAction],
@@ -121,6 +135,7 @@ vi.mock("../../api/conversation", () => ({
 import {
   approvePendingAction,
   clearConversation,
+  rejectPendingAction,
   streamTurn,
   undoAction,
 } from "../../api/conversation";
@@ -177,6 +192,7 @@ describe("AssistantConversation", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     convoState.actions = [];
+    convoState.confirmationStatus = undefined;
   });
 
   it("guides the composer on Health: placeholder, prompts that fill without sending", async () => {
@@ -307,12 +323,45 @@ describe("AssistantConversation", () => {
     expect(screen.queryByText("Ship ticket 24")).not.toBeInTheDocument();
   });
 
-  it("keeps destructive confirmations out of the transcript", async () => {
+  it("asks a destructive confirmation in the transcript, where Approve runs it", async () => {
+    renderConversation("/planner");
+
+    const card = await screen.findByTestId("confirmation-card");
+    expect(card).toHaveTextContent("Permanently delete a task");
+    expect(screen.getByTestId("conversation-transcript")).toContainElement(
+      card,
+    );
+    // Not a chip, and not a Pane panel.
+    expect(screen.getByTestId("pane-ids")).not.toHaveTextContent(
+      "assistant.confirmation",
+    );
+
+    fireEvent.click(screen.getByTestId("confirm-approve"));
+
+    await waitFor(() =>
+      expect(approvePendingAction).toHaveBeenCalledWith("pending-1"),
+    );
+  });
+
+  it("rejects from the transcript", async () => {
+    renderConversation("/money");
+
+    await screen.findByTestId("confirmation-card");
+    fireEvent.click(screen.getByTestId("confirm-reject"));
+
+    await waitFor(() =>
+      expect(rejectPendingAction).toHaveBeenCalledWith("pending-1"),
+    );
+  });
+
+  it("shows a resolved or expired confirmation as one quiet line", async () => {
+    convoState.confirmationStatus = "expired";
     renderConversation();
 
-    await screen.findByText("Here are your tasks.");
-    expect(screen.queryByTestId("confirmation-card")).not.toBeInTheDocument();
-    expect(approvePendingAction).not.toHaveBeenCalled();
+    const card = await screen.findByTestId("confirmation-card");
+    expect(card).toHaveTextContent("Permanently delete a task · Expired.");
+    expect(screen.queryByTestId("confirm-approve")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("confirm-reject")).not.toBeInTheDocument();
   });
 
   it("offers an undo affordance for a reversible write", async () => {

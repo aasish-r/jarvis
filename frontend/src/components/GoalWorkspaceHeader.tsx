@@ -130,7 +130,9 @@ export function GoalWorkspaceHeader({
         {goal.deadline && <span>Deadline {formatMonthDay(goal.deadline)}</span>}
       </div>
       {pendingById[goal.id] && (
-        <p className="mt-1 text-body-sm text-text-dim">Confirm in the panel.</p>
+        <p className="mt-1 text-body-sm text-text-dim">
+          Confirm in the conversation.
+        </p>
       )}
     </header>
   );

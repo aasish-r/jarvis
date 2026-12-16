@@ -89,7 +89,7 @@ export function SessionResolutionView({
       note: submission.note,
     });
     if (result.status === "pending") {
-      setError("Confirm this in the panel to finish.");
+      setError("Confirm this in the conversation to finish.");
       return;
     }
     setSubmitted(true);

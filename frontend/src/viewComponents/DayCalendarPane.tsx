@@ -141,7 +141,7 @@ export function DayCalendarPane({
         apply: () => setBlockStatus(blockId, "done"),
         rollback: invalidate,
       },
-      pendingMessage: "Confirm this in the panel to finish.",
+      pendingMessage: "Confirm this in the conversation to finish.",
       successMessage: (result) => completionMessage(result.output),
       failureMessage: "Couldn't mark that done. Try again.",
     });
@@ -156,7 +156,7 @@ export function DayCalendarPane({
         apply: () => setBlockStatus(blockId, "planned"),
         rollback: invalidate,
       },
-      pendingMessage: "Confirm this in the panel to reopen.",
+      pendingMessage: "Confirm this in the conversation to reopen.",
       successMessage: "Reopened — back to planned.",
       failureMessage: "Couldn't reopen that slot. Try again.",
     });
@@ -174,7 +174,7 @@ export function DayCalendarPane({
         apply: () => setBlockSpan(blockId, next),
         rollback: invalidate,
       },
-      pendingMessage: "Confirm this in the panel to move it.",
+      pendingMessage: "Confirm this in the conversation to move it.",
       failureMessage: "Couldn't move that slot. Try again.",
     });
   }

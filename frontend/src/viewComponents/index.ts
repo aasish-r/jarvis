@@ -211,6 +211,8 @@ function registerDefaultViewComponents(): void {
     form: "both",
     component: NoteListView,
   });
+  // Rendered inline in the transcript by AssistantConversation, never in the
+  // Pane; registered so the backend contract (ids, forms) stays one list.
   registerViewComponent<ConfirmationPayload>({
     id: CONFIRMATION_COMPONENT_ID,
     title: "Confirm action",

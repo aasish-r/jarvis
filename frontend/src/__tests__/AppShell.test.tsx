@@ -1,4 +1,10 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   MemoryRouter,
@@ -22,24 +28,38 @@ const mockedConversation = vi.hoisted(() => ({
   }[],
   invokeAction: vi.fn(),
   messages: [] as unknown[],
+  loading: false,
 }));
 
 vi.mock("../hooks/useConversation", async () => {
   const { useState } = await import("react");
   return {
     useConversation: () => {
-      // Mirrors the real hook: a staged write replaces the Panel Set with the
-      // confirmation View Reference it returns.
+      // Mirrors the real hook: a staged write's confirmation View Reference
+      // joins the transcript (never the Panel Set); other views replace it.
       const [livePanelSet, setLivePanelSet] = useState<
         typeof mockedConversation.panelSet | null
       >(null);
+      const [unsavedConfirmations, setUnsaved] = useState<
+        typeof mockedConversation.panelSet
+      >([]);
       return {
         conversation: {
           id: "conversation",
           status: "active",
           messages: mockedConversation.messages,
         },
-        loading: false,
+        loading: mockedConversation.loading,
+        unsavedConfirmations,
+        awaitingApproval:
+          unsavedConfirmations.length +
+          (
+            mockedConversation.messages as {
+              view_references?: { params: { status?: string } }[];
+            }[]
+          )
+            .flatMap((message) => message.view_references ?? [])
+            .filter((view) => view.params.status === "pending").length,
         pendingUser: null,
         streamingText: "",
         thinking: false,
@@ -69,7 +89,17 @@ vi.mock("../hooks/useConversation", async () => {
             actionId,
             params,
           );
-          if (result?.views?.length) setLivePanelSet(result.views);
+          const views: typeof mockedConversation.panelSet = result?.views ?? [];
+          const asked = views.filter(
+            (view) => view.component_id === "assistant.confirmation",
+          );
+          if (asked.length) setUnsaved((current) => [...current, ...asked]);
+          if (views.length > asked.length)
+            setLivePanelSet(
+              views.filter(
+                (view) => view.component_id !== "assistant.confirmation",
+              ),
+            );
           return result;
         },
       };
@@ -129,6 +159,10 @@ function mockDesktopViewport() {
       dispatchEvent: vi.fn(),
     })),
   });
+}
+
+function mockMobileViewportForConfirmation() {
+  mockMobileViewport();
 }
 
 function collapseRail() {
@@ -377,38 +411,32 @@ describe("AppShell", () => {
     expect(screen.queryByTestId("pane-chip")).not.toBeInTheDocument();
   });
 
-  it("renders a destructive confirmation in the persistent Side Panel", () => {
-    mockedConversation.panelSet = [
+  it("shows a saved confirmation once, in the Conversation, not in the Side Panel", () => {
+    mockedConversation.messages = [
       {
-        component_id: "assistant.confirmation",
-        title: "Confirm action",
-        params: { pending_action_id: "pending", summary: "Delete this task" },
+        id: "m1",
+        role: "assistant",
+        content: "Shall I delete it?",
+        created_at: "2026-10-23T10:00:00Z",
+        view_references: [
+          {
+            component_id: "assistant.confirmation",
+            title: "Confirm action",
+            params: {
+              pending_action_id: "pending",
+              summary: "Delete this task",
+              status: "pending",
+            },
+          },
+        ],
       },
     ];
-    render(
-      <QueryClientProvider client={queryClient}>
-        <ToastProvider>
-          <MemoryRouter initialEntries={["/"]}>
-            <Routes>
-              <Route
-                path="/"
-                element={<AppShell userName="Test User" onLogout={vi.fn()} />}
-              >
-                <Route index element={<div />} />
-              </Route>
-            </Routes>
-          </MemoryRouter>
-        </ToastProvider>
-      </QueryClientProvider>,
-    );
+    renderShell("/");
 
-    expect(screen.getByTestId("view-panel")).toContainElement(
+    expect(screen.getAllByTestId("confirmation-card")).toHaveLength(1);
+    expect(screen.getByTestId("conversation-transcript")).toContainElement(
       screen.getByTestId("confirmation-card"),
     );
-    expect(screen.queryByTestId("view-reference")).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "Close" }),
-    ).not.toBeInTheDocument();
   });
 
   it("lands on the Workspace with the Conversation open when a module route is deep-linked", () => {
@@ -474,11 +502,36 @@ describe("AppShell", () => {
     expect(screen.getByLabelText("Message Jarvis")).not.toBeVisible();
   });
 
-  it("takes a write staged from a Workspace home to its confirmation", async () => {
-    // The Panel Set owns the confirmation and lives at `/`; a goal card's
-    // staged write on the Goals Workspace (rail collapsed) must not strand it
-    // (#531). Delete is a soft delete with Undo now, so a status change is the
-    // staged write here.
+  it("asks a staged write's confirmation in the Conversation without leaving the Workspace", async () => {
+    // The confirmation is the Assistant's question, so it appears in the
+    // Conversation on whatever route the owner is on (#531). Delete is a soft
+    // delete with Undo now, so a status change is the staged write here.
+    mockedConversation.invokeAction.mockResolvedValue({
+      status: "pending",
+      pending_action_id: "p1",
+      views: [
+        {
+          component_id: "assistant.confirmation",
+          title: "Confirm action",
+          params: { pending_action_id: "p1", summary: "Deactivate goal Run" },
+        },
+      ],
+    });
+    renderGoalsWorkspace();
+
+    fireEvent.click(screen.getByTestId("goal-action-status-g1"));
+
+    expect(await screen.findByTestId("confirmation-card")).toHaveTextContent(
+      "Deactivate goal Run",
+    );
+    expect(screen.getByTestId("conversation-transcript")).toContainElement(
+      screen.getByTestId("confirmation-card"),
+    );
+    expect(screen.getByTestId("loc-path")).toHaveTextContent("/goals");
+    expect(screen.getByText("Run")).toBeInTheDocument();
+  });
+
+  it("opens a collapsed Conversation when a confirmation is staged", async () => {
     mockedConversation.invokeAction.mockResolvedValue({
       status: "pending",
       pending_action_id: "p1",
@@ -492,21 +545,65 @@ describe("AppShell", () => {
     });
     renderGoalsWorkspace();
     collapseRail();
-    expect(
-      screen.getByRole("button", { name: "Expand conversation" }),
-    ).toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId("goal-action-status-g1"));
 
-    expect(await screen.findByTestId("confirmation-card")).toHaveTextContent(
-      "Deactivate goal Run",
+    await waitFor(() =>
+      expect(screen.getByTestId("confirmation-card")).toBeVisible(),
     );
-    expect(screen.getByTestId("loc-path")).toHaveTextContent(/^\/$/);
-    expect(mockedConversation.invokeAction).toHaveBeenCalledWith(
-      "goals.list",
-      "status",
-      { goal_id: "g1", status: "inactive" },
+    expect(screen.getByTestId("loc-path")).toHaveTextContent("/goals");
+  });
+
+  it("marks the collapsed rail while a confirmation waits, and does not open for one already waiting at load", () => {
+    mockedConversation.messages = [
+      {
+        id: "m1",
+        role: "assistant",
+        content: "Shall I delete it?",
+        created_at: "2026-10-23T10:00:00Z",
+        view_references: [
+          {
+            component_id: "assistant.confirmation",
+            title: "Confirm action",
+            params: {
+              pending_action_id: "pending",
+              summary: "Delete this task",
+              status: "pending",
+            },
+          },
+        ],
+      },
+    ];
+    renderShell("/");
+    // Waiting at load is the baseline: the rail keeps the owner's choice.
+    collapseRail();
+
+    expect(screen.getByTestId("rail-attention-dot")).toHaveAccessibleName(
+      "Waiting for your approval",
     );
+  });
+
+  it("shows a confirmation staged from a Workspace in the phone Drawer", async () => {
+    mockMobileViewportForConfirmation();
+    mockedConversation.invokeAction.mockResolvedValue({
+      status: "pending",
+      pending_action_id: "p1",
+      views: [
+        {
+          component_id: "assistant.confirmation",
+          title: "Confirm action",
+          params: { pending_action_id: "p1", summary: "Deactivate goal Run" },
+        },
+      ],
+    });
+    renderGoalsWorkspace();
+
+    fireEvent.click(screen.getByTestId("goal-action-status-g1"));
+
+    const drawer = await screen.findByTestId("mobile-conversation-drawer");
+    expect(
+      await within(drawer).findByTestId("confirmation-card"),
+    ).toHaveTextContent("Deactivate goal Run");
   });
 
   it("keeps the Workspace when a write applies without a confirmation", async () => {
