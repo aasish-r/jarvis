@@ -1,0 +1,40 @@
+{
+  "name": "phone-shell",
+  "private": true,
+  "version": "0.0.0",
+  "description": "T13 spike (#623): run the assistant's tool loop on the phone over an encrypted local cache. Throwaway.",
+  "type": "module",
+  "scripts": {
+    "seed": "node --experimental-transform-types --no-warnings app/scripts/gen-seed.ts",
+    "dev": "npm run seed && vite --config app/vite.config.ts",
+    "build": "npm run seed && vite build --config app/vite.config.ts",
+    "preview": "vite preview --config app/vite.config.ts",
+    "test": "npm run test:app && npm run test:proxy && npm run test:e2e",
+    "test:app": "vitest run --config app/vitest.config.ts",
+    "test:proxy": "vitest run --config proxy/vitest.config.ts",
+    "test:e2e": "npm run build && playwright test --config app/playwright.config.ts",
+    "bench": "npm run build && BENCH=1 playwright test --config app/playwright.config.ts bench",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p proxy/tsconfig.json",
+    "cap:sync": "npm run build && cap sync android",
+    "apk": "scripts/build-apk.sh",
+    "proxy:dev": "wrangler dev --config proxy/wrangler.jsonc",
+    "proxy:deploy": "wrangler deploy --config proxy/wrangler.jsonc"
+  },
+  "dependencies": {
+    "@capacitor/android": "9.2.0",
+    "@capacitor/core": "9.2.0",
+    "@sqlite.org/sqlite-wasm": "3.55.0-build1",
+    "pii": "*"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "9.2.0",
+    "@cloudflare/vitest-plugin": "1.11.3",
+    "@cloudflare/workers-types": "5.20261214.1",
+    "@playwright/test": "1.63.0",
+    "@types/node": "24.19.5",
+    "typescript": "5.9.3",
+    "vite": "7.3.8",
+    "vitest": "4.1.12",
+    "wrangler": "4.173.1"
+  }
+}

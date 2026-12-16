@@ -1,0 +1,17 @@
+{
+  // T13 spike (#623): masked chat proxy. Forwards a masked Messages API request to Anthropic with a
+  // server-held key and keeps a content-free log. Deployed to jarvis-spike-chat.<account>.workers.dev only.
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "jarvis-spike-chat",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-08-15",
+  "workers_dev": true,
+  "preview_urls": false,
+  // Never log requests or bodies; the only log line is the content-free record below.
+  "observability": { "enabled": false },
+  "vars": {
+    "ANTHROPIC_URL": "https://api.anthropic.com/v1/messages",
+    "ALLOWED_MODELS": "claude-haiku-5-5"
+  }
+  // Secrets (set by the orchestrator, never in git): ANTHROPIC_API_KEY, SPIKE_TOKEN
+}
