@@ -36,7 +36,13 @@ from app.ai.tool_discovery import SEARCH_TOOL_DEFINITION
 # is found only by searching it, so the model must always be offered it) and
 # memory__remember gained domain, kind and quote. Measured 20,133 (19 core
 # Capabilities + the meta-tool), ~250 headroom (ADR-0060).
-CORE_BUDGET_CHARS = 20_400
+# Raised 2026-12-16 to 21,400 (ADR-0065): planner__finish_focus now also records
+# finished focus from a length or times (the retired, search-only
+# create_focus_session reached 4 of 20 production "I did N minutes" asks; the
+# rest went to create_slot, start_focus or nowhere), and planner__start_focus
+# gained started_at/title/life_area ("Start a work focus session" could not be
+# tagged work). Measured 21,153, ~250 headroom. Core count unchanged (18).
+CORE_BUDGET_CHARS = 21_400
 
 # Chars of non-core visible tool definitions one domain (the namespace before
 # the first ".") may add when a turn loads it. Default rule: the measured value

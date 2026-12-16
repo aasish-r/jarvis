@@ -209,8 +209,8 @@ def test_the_manifest_lists_all_product_domains_and_every_visible_tool():
     }
     assert non_core <= listed
     assert (
-        len(listed) == 92
-    )  # planner.cancel_slot +1 (ADR-0064); #574 +1 (finance.annotate_transactions); #550 removed mental.*; #552 added memory.search; #555 health.log_episode
+        len(listed) == 91
+    )  # planner.cancel_slot +1 (ADR-0064); create_focus_session folded into finish_focus -1 (ADR-0065); #574 +1 (finance.annotate_transactions); #550 removed mental.*; #552 added memory.search; #555 health.log_episode
     # and removed guidelines.* and learnings.*; #558 finance.set_salary; #557 focus.week;
     # #563 finance.rename_account; #575 journal.settle_note
     assert all(
@@ -296,8 +296,8 @@ def test_every_visible_non_core_tool_is_discoverable_by_exact_name():
         if not capability.hidden and capability.name not in CORE_TOOL_NAMES
     ]
     assert (
-        len(visible) == 75
-    )  # planner.cancel_slot +1 (ADR-0064); #574 +1 (finance.annotate_transactions); #552 removed guidelines.* and learnings.* (6 non-core); #555 +1; #558 +1; #557 +1;
+        len(visible) == 74
+    )  # planner.cancel_slot +1 (ADR-0064); create_focus_session folded into finish_focus -1 (ADR-0065); #574 +1 (finance.annotate_transactions); #552 removed guidelines.* and learnings.* (6 non-core); #555 +1; #558 +1; #557 +1;
     # #563 +1 (finance.rename_account); #575 +1 (journal.settle_note)
 
     for capability in visible:

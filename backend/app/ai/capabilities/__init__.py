@@ -105,7 +105,6 @@ from app.ai.capabilities.nutrition import (
 from app.ai.capabilities.planner import (
     cancel_slot_capability,
     complete_slot_capability,
-    create_focus_session_capability,
     create_slot_capability,
     delete_slot_capability,
     finish_focus_capability,
@@ -238,7 +237,6 @@ def build_default_registry() -> CapabilityRegistry:
         uncomplete_slot_capability,
         start_focus_capability,
         finish_focus_capability,
-        create_focus_session_capability,
         create_slot_capability,
         update_slot_capability,
         delete_slot_capability,

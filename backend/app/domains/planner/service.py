@@ -69,15 +69,12 @@ CHECKIN_GRACE_MINUTES = 10
 #: stays in the list so a pending row scheduled before the slot-type collapse is
 #: still cancelled rather than firing for a resolved block.
 _SLOT_NOTIFICATION_KINDS = ("slot_lead", "slot_start", "focus_checkin", "task_checkin")
-# A focus session created from a duration and/or window: the maximum length and
-# how far the end may sit past "now" and still count as already ended (clock skew
-# between the client and the server, not a real future session).
+# The longest focus session, and how far back a running one may have started.
 MAX_FOCUS_SESSION_MINUTES = 24 * 60
-_FOCUS_SESSION_END_TOLERANCE = timedelta(minutes=1)
-# A focus window whose start is this close to now (either side) is "now": the
-# model often passes the current minute, or the next one, for "start a 25
-# minute focus session" (#577 FIX-H). Such a window starts running.
-_FOCUS_START_NOW_TOLERANCE = timedelta(minutes=2)
+# A focus time this close to now counts as now. The model is told the local
+# minute, so it passes the current or the next one for "ending now" or "starting
+# now"; such a time is pulled to the real now rather than refused.
+_FOCUS_NOW_TOLERANCE = timedelta(minutes=2)
 
 
 @dataclass(frozen=True)
@@ -93,6 +90,24 @@ class CompletionResult:
     done_today: int
     planned_today: int
     milestone: str | None
+
+
+@dataclass(frozen=True)
+class FocusLog:
+    """What recording finished focus did.
+
+    ``absorbed`` names the existing block that *was* the reported session:
+    ``"running"`` (the running session, closed as reported) or ``"planned"``
+    (a planned focus slot, retimed and completed); ``None`` means a new block.
+    ``prior`` is that block's state before the write (times, status, content,
+    task ids) so a caller can restore it exactly; ``completion`` is the tick's
+    witness when a planned slot was completed.
+    """
+
+    block: TimeBlock
+    absorbed: str | None = None
+    prior: dict | None = None
+    completion: "CompletionResult | None" = None
 
 
 def _as_utc(value: datetime) -> datetime:
@@ -1046,39 +1061,102 @@ async def _resume_running_session(
     return active
 
 
+class FocusTimeError(ValueError):
+    """A focus write whose time belongs to another tense's tool.
+
+    The message names the tool that fits, so the Assistant can retry with it.
+    """
+
+
+def _hhmm(value: datetime, tz: ZoneInfo) -> str:
+    return to_local(_as_utc(value), tz).strftime("%H:%M")
+
+
+async def _as_user_utc(db: AsyncSession, user_id: str, value: datetime | None) -> datetime | None:
+    """An offset-free time is the user's local wall clock; return it in UTC."""
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=await user_tz(db, user_id))
+    return value.astimezone(UTC)
+
+
+async def _focus_start_time(
+    db: AsyncSession,
+    user_id: str,
+    *,
+    started_at: datetime | None,
+    duration_minutes: int | None,
+    now: datetime,
+) -> datetime:
+    """When a running session began: now, or an earlier start the user gave.
+
+    "I started at 11:45 and I'm still going" is a running session that began
+    earlier. A start in the future is a plan, and a start plus a length that has
+    already run out is finished focus; both are refused with the tool to use.
+    """
+    start = await _as_user_utc(db, user_id, started_at)
+    if start is None or start > now:
+        if start is not None and start > now + _FOCUS_NOW_TOLERANCE:
+            tz = await user_tz(db, user_id)
+            raise FocusTimeError(
+                f"That start ({_hhmm(start, tz)}) is later than now ({_hhmm(now, tz)}). "
+                "To plan a later session use planner__create_slot."
+            )
+        return now
+    if now - start > timedelta(minutes=MAX_FOCUS_SESSION_MINUTES):
+        raise ValueError("A running focus session can't have started more than 24 hours ago.")
+    if duration_minutes and start + timedelta(minutes=duration_minutes) <= now:
+        tz = await user_tz(db, user_id)
+        end = start + timedelta(minutes=duration_minutes)
+        raise FocusTimeError(
+            f"{_hhmm(start, tz)}–{_hhmm(end, tz)} has already ended, so it is finished "
+            "focus, not a running session. Record it with planner__finish_focus."
+        )
+    return start
+
+
 async def start_focus_session(
     db: AsyncSession,
     user_id: str,
     *,
     task_ids: list[str] | None = None,
     duration_minutes: int | None = None,
+    started_at: datetime | None = None,
+    title: str | None = None,
+    life_area: str | None = None,
+    now: datetime | None = None,
 ) -> tuple[TimeBlock, bool]:
-    """Start one focus session, or return the user's existing active session.
+    """Start the one running focus session, or return the one already running.
 
-    ``duration_minutes`` keeps the asked-for length as the session's planned
-    end ("start a 25 minute focus session"); Finish stamps the real one. A
-    session already running keeps its own end.
+    The present tense: focus happening now. ``started_at`` backdates the start
+    ("I started at 11:45, still going"; offset-free means user-local), and
+    ``duration_minutes`` keeps the asked-for length as the planned end
+    ("start a 25 minute focus session"); Finish stamps the real one. ``title``
+    and ``life_area`` say what the session is (default ``Focus session`` /
+    ``personal``).
 
-    ``task_ids`` attaches the work to the session in the same write: a new
-    session starts with them, and when one is already running they are added to
-    it (never a second block — there is only ever one ``in_progress`` slot). The
-    session keeps its own title and life area; those are its identity, not
-    something derived from whichever tasks are linked.
+    A session already running keeps its own start, end, title and life area;
+    ``task_ids`` are then **added** to it (never a second block — there is only
+    ever one ``in_progress`` slot). A new session starts with them attached.
     """
     active = await get_running_focus(db, user_id)
     if active is not None:
         return await _resume_running_session(db, user_id, active, task_ids), False
 
-    now = datetime.now(UTC)
+    resolved_now = _as_utc(now) if now is not None else datetime.now(UTC)
+    starts_at = await _focus_start_time(
+        db, user_id, started_at=started_at, duration_minutes=duration_minutes, now=resolved_now
+    )
     block = TimeBlock(
         id=str(uuid.uuid4()),
         user_id=user_id,
-        title="Focus session",
+        title=_normalize_title(title) or "Focus session",
         block_type="focus",
-        life_area="personal",
+        life_area=life_area or "personal",
         source="manual",
-        starts_at=now,
-        ends_at=now + timedelta(minutes=duration_minutes) if duration_minutes else None,
+        starts_at=starts_at,
+        ends_at=starts_at + timedelta(minutes=duration_minutes) if duration_minutes else None,
         status="in_progress",
     )
     try:
@@ -1124,10 +1202,13 @@ async def undo_start_focus(db: AsyncSession, user_id: str, block_id: str) -> boo
     return True
 
 
-async def finish_focus_session(db: AsyncSession, user_id: str, block: TimeBlock) -> TimeBlock:
+async def finish_focus_session(
+    db: AsyncSession, user_id: str, block: TimeBlock, *, ended_at: datetime | None = None
+) -> TimeBlock:
+    """End the running session: stamp its end (now, or ``ended_at``) and mark it done."""
     if block.status != "in_progress" or block.block_type != "focus":
         raise ValueError("Focus session is not running")
-    block.ends_at = datetime.now(UTC)
+    block.ends_at = _as_utc(ended_at) if ended_at is not None else datetime.now(UTC)
     block.status = "done"
     await db.flush()
     await sync_slot_notifications(db, block)
@@ -1138,135 +1219,255 @@ async def finish_focus_session(db: AsyncSession, user_id: str, block: TimeBlock)
     return block
 
 
-async def create_focus_session(
+async def _finished_focus_window(
     db: AsyncSession,
     user_id: str,
-    data: dict,
     *,
-    now: datetime | None = None,
-) -> TimeBlock:
-    """Create one focus session from a duration and/or a time window.
+    duration: int | None,
+    starts_at: datetime | None,
+    ends_at: datetime | None,
+    now: datetime,
+) -> tuple[datetime, datetime]:
+    """The window of focus the user already did, in UTC.
 
-    ``data`` carries ``duration_minutes`` plus any of ``starts_at`` / ``ends_at``
-    (offset-free values are read in the user's timezone). Missing pieces are
-    derived: a duration with only ``starts_at`` ends later, a duration with only
-    ``ends_at`` started earlier, and a bare duration starts now. A window that
-    has already ended — "a 1 hour focus session ending now" — is recorded as
-    ``done``; a window that ends later is planned. Everything else (title,
-    tasks, goal, life area) goes through the ordinary slot create seam.
+    The past tense's rules: a length alone ends now ("I just finished 30 mins"),
+    a start alone runs until now ("since 10:15"), a start or an end with a
+    length is as given, and two times are as given (a length must agree). A
+    window that ends after now is not finished focus and is refused with the
+    tools that fit; an end within ``_FOCUS_NOW_TOLERANCE`` of now is now.
     """
-    resolved_now = _as_utc(now) if now is not None else datetime.now(UTC)
-    await _normalize_slot_datetimes(db, user_id, data)
-    duration = data.pop("duration_minutes", None)
-    starts_at: datetime | None = data.pop("starts_at", None)
-    ends_at: datetime | None = data.pop("ends_at", None)
-
-    if duration is None and starts_at is None and ends_at is None:
-        raise ValueError("Give a duration, a start time, or an end time for the focus session.")
     if duration is not None and not 1 <= duration <= MAX_FOCUS_SESSION_MINUTES:
         raise ValueError("A focus session must be between 1 minute and 24 hours.")
-
+    length = timedelta(minutes=duration) if duration is not None else None
     if starts_at is not None and ends_at is not None:
-        if _as_utc(ends_at) <= _as_utc(starts_at):
+        if ends_at <= starts_at:
             raise ValueError("A focus session must end after it starts.")
-        actual = int((_as_utc(ends_at) - _as_utc(starts_at)).total_seconds() // 60)
+        actual = int((ends_at - starts_at).total_seconds() // 60)
         if duration is not None and abs(actual - duration) > 1:
             raise ValueError(
                 f"That window is {actual} minutes, not the {duration} minutes given. "
                 "Pass the times or the duration, and make them agree."
             )
     elif starts_at is not None:
-        if duration is None:
-            raise ValueError("Give a duration with the start time, or pass both times.")
-        ends_at = _as_utc(starts_at) + timedelta(minutes=duration)
+        ends_at = starts_at + length if length is not None else now
     elif ends_at is not None:
-        if duration is None:
-            raise ValueError("Give a duration with the end time, or pass both times.")
-        starts_at = _as_utc(ends_at) - timedelta(minutes=duration)
+        if length is None:
+            raise ValueError("Give how long it lasted (duration_minutes) with the end time.")
+        starts_at = ends_at - length
+    elif length is not None:
+        ends_at = now
+        starts_at = now - length
     else:
-        assert duration is not None
-        starts_at = resolved_now
-        ends_at = resolved_now + timedelta(minutes=duration)
+        raise ValueError(
+            "Give how long it lasted (duration_minutes) or when it started (starts_at)."
+        )
 
-    assert starts_at is not None and ends_at is not None
-    already_ended = _as_utc(ends_at) <= resolved_now + _FOCUS_SESSION_END_TOLERANCE
+    if ends_at > now + _FOCUS_NOW_TOLERANCE:
+        tz = await user_tz(db, user_id)
+        raise FocusTimeError(
+            f"That session ends at {_hhmm(ends_at, tz)}, after now ({_hhmm(now, tz)}); "
+            "planner__finish_focus only records focus that is over. If the user is "
+            "focusing now use planner__start_focus (started_at for an earlier start); "
+            "to plan a later session use planner__create_slot."
+        )
+    # An end a minute or two ahead is "now" (the start the user gave stays put).
+    ends_at = min(ends_at, now)
+    if ends_at <= starts_at:
+        raise ValueError("A focus session must end after it starts.")
+    return starts_at, ends_at
+
+
+async def _close_running_as_logged(
+    db: AsyncSession,
+    user_id: str,
+    running: TimeBlock,
+    data: dict,
+    starts_at: datetime,
+    ends_at: datetime,
+) -> TimeBlock:
+    """Close the running session as the focus the user just reported.
+
+    Its window becomes the stated one; a given title, life area, effort, notes
+    or goal replaces its own (nothing is derived from the tasks, as for any
+    running session), and the given tasks are added to the ones it holds.
+    """
+    title = _normalize_title(data.get("title"))
+    if title:
+        running.title = title
+    for field in ("life_area", "effort_category", "notes"):
+        if data.get(field) is not None:
+            setattr(running, field, data[field])
+    if data.get("goal_id") is not None:
+        running.goal_id = await _resolve_goal_id(
+            db, user_id, explicit_goal_id=data["goal_id"], tasks=[]
+        )
+    running.starts_at = starts_at
+    await db.flush()
+    task_ids = data.get("task_ids") or []
+    if task_ids:
+        await _link_tasks_to_session(db, user_id, running, task_ids, add=True)
+    block = await finish_focus_session(db, user_id, running, ended_at=ends_at)
+    logger.info("Focus session logged over the running one id=%s user=%s", block.id, user_id)
+    return block
+
+
+async def _block_state(db: AsyncSession, block: TimeBlock) -> dict:
+    """A block's restorable state before a log absorbs it (for an exact undo)."""
+    await db.refresh(block, ["tasks"])
+    return {
+        "status": block.status,
+        "starts_at": block.starts_at,
+        "ends_at": block.ends_at,
+        "title": block.title,
+        "life_area": block.life_area,
+        "effort_category": block.effort_category,
+        "notes": block.notes,
+        "goal_id": block.goal_id,
+        "task_ids": [task.id for task in block.tasks],
+    }
+
+
+async def _largest_planned_focus_overlap(
+    db: AsyncSession, user_id: str, starts_at: datetime, ends_at: datetime
+) -> TimeBlock | None:
+    """The planned focus slot sharing the most time with a window, if any.
+
+    Only ``focus`` blocks still ``planned`` match (a meeting is never the
+    session; a done or cancelled block is already answered). A tie goes to the
+    slot that starts first.
+    """
+    candidates = (
+        await db.scalars(
+            select(TimeBlock).where(
+                TimeBlock.user_id == user_id,
+                TimeBlock.block_type == "focus",
+                TimeBlock.status == "planned",
+                TimeBlock.ends_at.is_not(None),
+                TimeBlock.starts_at < ends_at,
+                TimeBlock.ends_at > starts_at,
+            )
+        )
+    ).all()
+
+    def overlap(block: TimeBlock) -> timedelta:
+        return min(_as_utc(block.ends_at), ends_at) - max(_as_utc(block.starts_at), starts_at)
+
+    best = max(
+        (block for block in candidates if overlap(block) > timedelta(0)),
+        key=lambda block: (overlap(block), -_as_utc(block.starts_at).timestamp()),
+        default=None,
+    )
+    return best
+
+
+async def _complete_planned_as_logged(
+    db: AsyncSession,
+    user_id: str,
+    block: TimeBlock,
+    data: dict,
+    starts_at: datetime,
+    ends_at: datetime,
+) -> CompletionResult:
+    """Complete a planned focus slot as the focus the user just reported.
+
+    It moves to the stated window and takes a given title, life area, effort,
+    notes or goal (its own otherwise; nothing is re-derived), the given tasks are
+    added, and then the ordinary tick (``complete_slot``) marks it done, so the
+    witness, momentum and check-in cancellation are exactly a tick's.
+    """
+    title = _normalize_title(data.get("title"))
+    if title:
+        block.title = title
+    for field in ("life_area", "effort_category", "notes"):
+        if data.get(field) is not None:
+            setattr(block, field, data[field])
+    if data.get("goal_id") is not None:
+        block.goal_id = await _resolve_goal_id(
+            db, user_id, explicit_goal_id=data["goal_id"], tasks=[]
+        )
+    block.starts_at = starts_at
+    block.ends_at = ends_at
+    await db.flush()
+    task_ids = data.get("task_ids") or []
+    if task_ids:
+        await _link_tasks_to_session(db, user_id, block, task_ids, add=True)
+    elif block.tasks:
+        # The slot may have moved day; its open tasks follow it (D-14).
+        await _mirror_task_days(db, block.tasks, block.starts_at, await user_tz(db, user_id))
+    completion = await complete_slot(db, user_id, block)
+    logger.info("Focus session logged over a planned slot id=%s user=%s", block.id, user_id)
+    return completion
+
+
+async def log_focus_session(
+    db: AsyncSession,
+    user_id: str,
+    data: dict,
+    *,
+    now: datetime | None = None,
+) -> FocusLog:
+    """Record focus the user already did as one ``done`` focus block.
+
+    The past tense, and the only one: the result is always ``done`` and never
+    running or planned. ``data`` carries ``duration_minutes`` and/or
+    ``starts_at`` / ``ends_at`` (offset-free values are user-local; see
+    ``_finished_focus_window`` for how they combine) plus the ordinary slot
+    content (title, life area, effort, notes, tasks, goal).
+
+    Focus never overlaps itself, so a running session that began before the
+    logged window ended **is** that session: it is closed as the logged window
+    ("I just finished a 30 min session" while one is running) — its start and
+    end become the stated ones, the given title/life area/notes replace its
+    own and the tasks are added — instead of leaving a second, still-running
+    block beside the record. Failing that, a **planned** focus slot that
+    overlaps the window is the session too (the one with the largest overlap;
+    meetings never match): it is retimed to the window and completed through
+    ``complete_slot``, exactly as a tick, keeping its own title unless one is
+    given and adding the tasks. Other overlapping slots are untouched.
+    """
+    resolved_now = _as_utc(now) if now is not None else datetime.now(UTC)
+    data = dict(data)
+    duration = data.pop("duration_minutes", None)
+    starts_at = await _as_user_utc(db, user_id, data.pop("starts_at", None))
+    ends_at = await _as_user_utc(db, user_id, data.pop("ends_at", None))
+    starts_at, ends_at = await _finished_focus_window(
+        db, user_id, duration=duration, starts_at=starts_at, ends_at=ends_at, now=resolved_now
+    )
+
+    running = await get_running_focus(db, user_id)
+    if (
+        running is not None
+        and running.block_type == "focus"
+        and _as_utc(running.starts_at) < ends_at + _FOCUS_NOW_TOLERANCE
+    ):
+        prior = await _block_state(db, running)
+        block = await _close_running_as_logged(db, user_id, running, data, starts_at, ends_at)
+        return FocusLog(block=block, absorbed="running", prior=prior)
+
+    planned = await _largest_planned_focus_overlap(db, user_id, starts_at, ends_at)
+    if planned is not None:
+        prior = await _block_state(db, planned)
+        completion = await _complete_planned_as_logged(
+            db, user_id, planned, data, starts_at, ends_at
+        )
+        return FocusLog(
+            block=completion.slot, absorbed="planned", prior=prior, completion=completion
+        )
+
     data["starts_at"] = starts_at
     data["ends_at"] = ends_at
     data["block_type"] = "focus"
     data.setdefault("source", "manual")
     if not (data.get("title") or "").strip():
         data["title"] = "Focus session"
-
     block = await create_slot(db, user_id, data)
-    if already_ended:
-        block.status = "done"
-        await db.flush()
-        await sync_slot_notifications(db, block)
-        await db.refresh(block)
-        logger.info("Focus session logged id=%s user=%s", block.id, user_id)
-        await _emit_day_effects(db, user_id, block, momentum=True)
-    elif _as_utc(starts_at) <= resolved_now + _FOCUS_START_NOW_TOLERANCE:
-        await _start_created_session(db, user_id, block, now=resolved_now)
-    return block
-
-
-async def start_focus_slot_if_now(
-    db: AsyncSession, user_id: str, block: TimeBlock, *, now: datetime | None = None
-) -> None:
-    """Start a just-created focus slot whose window starts now (#577 FIX-H).
-
-    A plain slot create ("block 25 minutes of focus" with a start at the current
-    or next minute) is the same request as "start a focus session": it becomes
-    the running session. Only a start within a couple of minutes of now counts;
-    a later (or earlier) block stays as planned.
-    """
-    resolved_now = _as_utc(now) if now is not None else datetime.now(UTC)
-    if block.block_type != "focus" or block.status != "planned" or block.ends_at is None:
-        return
-    if block.series_id is not None:
-        return  # a repeating slot is a plan, never "start now"
-    starts_at = _as_utc(block.starts_at)
-    if abs(starts_at - resolved_now) > _FOCUS_START_NOW_TOLERANCE:
-        return
-    if _as_utc(block.ends_at) <= resolved_now + _FOCUS_SESSION_END_TOLERANCE:
-        return
-    await _start_created_session(db, user_id, block, now=resolved_now)
-
-
-async def _start_created_session(
-    db: AsyncSession, user_id: str, block: TimeBlock, *, now: datetime
-) -> None:
-    """Make a session whose window has begun the one running session (#577).
-
-    "Start a 25 minute focus session" is a running Focus session everywhere:
-    the chips, Finish and ``planner.finish_focus`` all read the one
-    ``in_progress`` block (``get_running_focus``). It keeps its planned end as
-    the intended length; Finish stamps the real one. When another session is
-    already running the new one stays ``planned`` (one running session).
-    """
-    if await get_running_focus(db, user_id) is not None:
-        return
-    original_start, original_end = block.starts_at, block.ends_at
-    if _as_utc(block.starts_at) > now:
-        # A start a minute or two ahead is "now": the session runs from now,
-        # keeping its length, so it never reads as running before it began.
-        shift = _as_utc(block.starts_at) - now
-        block.starts_at = now
-        if block.ends_at is not None:
-            block.ends_at = _as_utc(block.ends_at) - shift
-    try:
-        async with db.begin_nested():
-            block.status = "in_progress"
-            await db.flush()
-    except IntegrityError:
-        block.status = "planned"
-        block.starts_at, block.ends_at = original_start, original_end
-        return
+    block.status = "done"
+    await db.flush()
     await sync_slot_notifications(db, block)
-    await send_focus_window(db, user_id, block.id)
     await db.refresh(block)
-    logger.info("Focus session started from a length id=%s user=%s", block.id, user_id)
-    await _emit_day_effects(db, user_id, block)
+    logger.info("Focus session logged id=%s user=%s", block.id, user_id)
+    await _emit_day_effects(db, user_id, block, momentum=True)
+    return FocusLog(block=block)
 
 
 async def _normalize_slot_datetimes(db: AsyncSession, user_id: str, data: dict) -> None:

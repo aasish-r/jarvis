@@ -51,8 +51,10 @@ On your board in the Pane, **Put today on the calendar** hands today's cards to 
 When you sit down to work, say:
 
 - "Start a focus session, I'm working on the report."
+- "Start a work focus session." (Jarvis tags it work.)
+- "I started at 11:45 and I'm still going." (The session runs from 11:45.)
 
-You can also use **Start focus** on the Calendar. While a session runs, the top bar shows "Focusing" with the elapsed time and a **Finish** button. When you finish, say "I'm done focusing", or press **Finish** in the top bar. Jarvis opens a short check-in. If you forgot to start one, say "I just did a one-hour focus session ending now." Jarvis records exactly what you say and never invents a session. While a focus block is running, your phone and Chrome can ask "What pulled you here?" when a tracked app or site opens; starting or ending a session tells the phone straight away. See [Mental health and focus](/modules/mental-health/). Planned focus blocks also count toward the planned minutes on the Focus page.
+You can also use **Start focus** on the Calendar. While a session runs, the top bar shows "Focusing" with the elapsed time and a **Finish** button. When you finish, say "I'm done focusing", or press **Finish** in the top bar. Jarvis opens a short check-in. If you forgot to start one, say what you did in the past tense: "I just finished 30 minutes on this" or "I worked on the report from 10:15 for 45 minutes." A length on its own means the session ended now, so Jarvis records it as done straight away instead of starting a new one. If a session was running, that session becomes the one you described; otherwise a planned focus block at that time is ticked off as that session instead of getting a duplicate. Jarvis records exactly what you say and never invents a session. While a focus block is running, your phone and Chrome can ask "What pulled you here?" when a tracked app or site opens; starting or ending a session tells the phone straight away. See [Mental health and focus](/modules/mental-health/). Planned focus blocks also count toward the planned minutes on the Focus page.
 
 Mark a block done by saying "I finished that block," or tick it on the grid. To drop one, use **Cancel block** and give a reason if you like.
 

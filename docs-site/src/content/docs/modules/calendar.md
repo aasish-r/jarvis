@@ -42,7 +42,8 @@ Jarvis also keeps a weekly timetable (sleep, work, focus windows) that it uses b
 - "What does my day look like?"
 - "Block 2 to 4 for deep work on the grant."
 - "Move that meeting to 3pm."
-- "I just did a one-hour focus session ending now."
+- "I just finished a 30 minute focus session on this."
+- "Start a work focus session."
 - "Start a focus session, I'm working on the report."
 - "I finished that block."
 - "Skip my 3pm block, I'm too tired." (drops it, with your reason)
