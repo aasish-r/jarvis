@@ -383,44 +383,38 @@ async def test_start_focus_with_a_length_starts_the_running_session_with_a_plann
     assert await _running_id(db, sample_user) == block.id
 
 
-@pytest.mark.parametrize(
-    "start_offset",
-    [
-        pytest.param("floor", id="start-is-now-rounded-down-to-the-minute"),
-        pytest.param("plus-one", id="start-is-the-next-minute"),
-    ],
-)
-@pytest.mark.parametrize("capability", ["planner.create_slot", "planner.create_focus_session"])
 @pytest.mark.asyncio
-async def test_a_focus_window_starting_now_is_the_running_session(
-    db, sample_user, capability, start_offset
-):
+async def test_create_slot_only_plans_even_a_focus_window_starting_now(db, sample_user):
+    """One tool per tense (ADR-0064): a slot write is a plan. Starting focus now is
+    `planner.start_focus`, so a focus slot at the current minute (a drag on the
+    day Pane, or the model's slot write) stays planned; nothing silently runs."""
     now = datetime.now(UTC).replace(second=0, microsecond=0)
-    starts_at = now if start_offset == "floor" else now + timedelta(minutes=1)
-    params = {"starts_at": starts_at, "ends_at": starts_at + timedelta(minutes=25)}
-    if capability == "planner.create_slot":
-        params["block_type"] = "focus"
-    else:
-        params["duration_minutes"] = 25
 
-    result = await _run(db, sample_user, capability, **params)
+    result = await _run(
+        db,
+        sample_user,
+        "planner.create_slot",
+        block_type="focus",
+        starts_at=now,
+        ends_at=now + timedelta(minutes=25),
+    )
 
-    assert result.output["status"] == "in_progress"
-    assert await _running_id(db, sample_user) == result.output["block_id"]
-    block = await get_slot(db, sample_user.id, result.output["block_id"])
-    assert block.ends_at > block.starts_at
-    assert block.starts_at.replace(tzinfo=UTC) <= datetime.now(UTC)
+    assert result.output["status"] == "planned"
+    assert await _running_id(db, sample_user) is None
 
 
-@pytest.mark.parametrize("capability", ["planner.create_slot", "planner.create_focus_session"])
 @pytest.mark.asyncio
-async def test_a_focus_block_at_a_later_time_stays_planned(db, sample_user, capability):
+async def test_a_focus_block_at_a_later_time_stays_planned(db, sample_user):
     starts_at = datetime.now(UTC) + timedelta(hours=2)
-    params = {"starts_at": starts_at, "ends_at": starts_at + timedelta(minutes=25)}
-    if capability == "planner.create_slot":
-        params["block_type"] = "focus"
 
-    result = await _run(db, sample_user, capability, **params)
+    result = await _run(
+        db,
+        sample_user,
+        "planner.create_slot",
+        block_type="focus",
+        starts_at=starts_at,
+        ends_at=starts_at + timedelta(minutes=25),
+    )
 
     assert result.output["status"] == "planned"
     assert await _running_id(db, sample_user) is None

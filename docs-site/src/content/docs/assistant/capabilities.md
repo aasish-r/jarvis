@@ -82,9 +82,8 @@ More about this area: [Calendar and focus](/modules/calendar/).
 | `planner.show_day` | Show the user's day. | Answers |
 | `planner.complete_slot` | Mark any planned slot done ('I finished that block'). | Does it right away |
 | `planner.uncomplete_slot` | Reopen a done slot, returning it to planned. | Does it right away |
-| `planner.start_focus` | Start the focus session now. | Does it right away |
-| `planner.finish_focus` | Finish (end, stop or cancel) the running focus session and open its check-in. | Does it right away |
-| `planner.create_focus_session` | Log a past focus session of a known length (duration_minutes and start/end; never invent one), recorded done. | Does it right away |
+| `planner.start_focus` | Start focusing now (present tense: 'start a work focus session', 'focus for 25 min', 'started at 11:45, still going'). | Does it right away |
+| `planner.finish_focus` | End the running focus session, or record focus already done (past tense). | Does it right away |
 | `planner.create_slot` | Plan a slot (focus or meeting) at a start/end, with optional tasks or goal. | Does it right away |
 | `planner.update_slot` | Update a slot — attach, add, or remove tasks on a running focus session — plus its title, time, type, life area, effort, notes, goal. | Does it right away |
 | `planner.delete_slot` | Cancel/delete a planner slot (one occurrence by default; scope selects the series). | Asks you first |
@@ -281,6 +280,6 @@ Some parts of Jarvis have no assistant access on purpose. You can still use them
 
 ## Numbers
 
-- 92 actions the assistant can choose from.
+- 91 actions the assistant can choose from.
 - 31 more are hidden helpers it uses only to undo a change.
 - 20 areas covered, 12 left out on purpose (most of those are internal plumbing).

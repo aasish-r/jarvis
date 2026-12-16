@@ -38,7 +38,6 @@ from app.domains.planner.schemas import (
 )
 from app.domains.planner.service import (
     complete_slot,
-    create_focus_session,
     create_session_feedback,
     create_slot,
     delete_slot,
@@ -47,10 +46,10 @@ from app.domains.planner.service import (
     get_session_feedback,
     get_slot,
     list_slots_for_day,
+    log_focus_session,
     restore_session,
     restore_slot,
     start_focus_session,
-    start_focus_slot_if_now,
     uncomplete_slot,
     undo_start_focus,
     update_session_feedback,
@@ -320,8 +319,6 @@ class CreateSlotInput(BaseModel):
 @typed_runner(CreateSlotInput)
 async def _run_create_slot(context: CapabilityContext, params: CreateSlotInput) -> CapabilityResult:
     block = await create_slot(context.db, context.user_id, params.model_dump())
-    # A focus slot starting now is "start a focus session": it runs (#577).
-    await start_focus_slot_if_now(context.db, context.user_id, block)
     tz = await user_tz(context.db, context.user_id)
     return CapabilityResult(
         output=_slot_output(block, tz),
@@ -336,8 +333,8 @@ create_slot_capability = Capability(
     memory_domain="planning",
     description=(
         "Plan a slot (focus or meeting) at a start/end, with optional tasks or "
-        "goal. To start focusing now (with or without a length) use "
-        "planner__start_focus instead. Applies immediately; undoable."
+        "goal. Not for focus happening now (planner__start_focus) or already "
+        "done (planner__finish_focus). Applies immediately; undoable."
     ),
     input_schema=CreateSlotInput,
     output_schema=SlotMutationOutput,
@@ -758,6 +755,11 @@ class StartFocusInput(BaseModel):
         le=1440,
         description="Length asked for ('25 minute focus'); omit for open-ended.",
     )
+    started_at: datetime | None = Field(
+        default=None, description="Local start if it began earlier; omit for now."
+    )
+    title: str | None = Field(default=None, max_length=255)
+    life_area: LifeArea | None = None
 
 
 class StartFocusOutput(BaseModel):
@@ -785,6 +787,9 @@ async def _run_start_focus(context: CapabilityContext, params: StartFocusInput) 
         context.user_id,
         task_ids=params.task_ids,
         duration_minutes=params.duration_minutes,
+        started_at=params.started_at,
+        title=params.title,
+        life_area=params.life_area,
     )
     tz = await user_tz(context.db, context.user_id)
     output = StartFocusOutput(
@@ -821,11 +826,11 @@ start_focus_capability = Capability(
     name="planner.start_focus",
     label="Start focus session",
     description=(
-        "Start the focus session now: any 'start/begin a focus session', "
-        "'focus for 25 minutes', 'start focusing'. Pass duration_minutes for a "
-        "length; tasks attach (or add to the running one). For a later time use "
-        "planner__create_slot; for a task search 'start task'. Applies "
-        "immediately; undoable."
+        "Start focusing now (present tense: 'start a work focus session', "
+        "'focus for 25 min', 'started at 11:45, still going'). title/task_ids "
+        "say what it is on; tasks add to a running one. Over: "
+        "planner__finish_focus; later: planner__create_slot; a task: search "
+        "'start task'. Applies immediately; undoable."
     ),
     input_schema=StartFocusInput,
     output_schema=StartFocusOutput,
@@ -839,6 +844,14 @@ class FinishFocusInput(BaseModel):
     block_id: str | None = Field(
         default=None, description="Running focus block id; omit for the active one."
     )
+    duration_minutes: int | None = Field(
+        default=None, ge=1, le=1440, description="Minutes; alone, it ended now."
+    )
+    starts_at: datetime | None = Field(default=None, description="Local start, if given.")
+    ends_at: datetime | None = Field(default=None, description="Local end, if given.")
+    title: str | None = Field(default=None, max_length=255)
+    life_area: LifeArea | None = None
+    task_ids: list[str] = Field(default_factory=list)
 
 
 class FinishFocusOutput(BaseModel):
@@ -846,16 +859,74 @@ class FinishFocusOutput(BaseModel):
 
     block_id: str
     title: str
+    life_area: str
     started_at: str
     ended_at: str
     elapsed_minutes: int
     summary: str
 
 
+def _finished_output(block: TimeBlock, tz: ZoneInfo, summary: str) -> FinishFocusOutput:
+    started_at = _as_utc(block.starts_at)
+    ended_at = _as_utc(block.ends_at) if block.ends_at is not None else started_at
+    return FinishFocusOutput(
+        block_id=block.id,
+        title=block.title,
+        life_area=block.life_area,
+        started_at=_local_wall_clock(started_at, tz) or "",
+        ended_at=_local_wall_clock(ended_at, tz) or "",
+        elapsed_minutes=max(0, int((ended_at - started_at).total_seconds() // 60)),
+        summary=summary,
+    )
+
+
+def _span(block: TimeBlock, tz: ZoneInfo) -> str:
+    start = _as_utc(block.starts_at).astimezone(tz)
+    end = _as_utc(block.ends_at or block.starts_at).astimezone(tz)
+    return f"{start:%H:%M}–{end:%H:%M}"
+
+
+async def _record_finished_focus(
+    context: CapabilityContext, params: FinishFocusInput
+) -> CapabilityResult:
+    """Focus the user reports with a length or times: one done block (ADR-0064)."""
+    # Closing the running session is undone by restoring it as it was; a new
+    # record is undone by removing it.
+    running = await get_running_focus(context.db, context.user_id)
+    running_snapshot: dict | None = None
+    running_since: datetime | None = None
+    if running is not None:
+        await context.db.refresh(running, ["tasks"])
+        running_snapshot = _slot_snapshot(running)
+        running_since = running.starts_at
+    block, closed_running = await log_focus_session(
+        context.db,
+        context.user_id,
+        params.model_dump(exclude={"block_id"}),
+    )
+    tz = await user_tz(context.db, context.user_id)
+    output = _finished_output(block, tz, "")
+    output.summary = f"Logged {output.elapsed_minutes} min of focus ({_span(block, tz)}) as done."
+    if closed_running and running_snapshot is not None:
+        since = _as_utc(running_since or block.starts_at).astimezone(tz)
+        output.summary += f" This closed the session that was running since {since:%H:%M}."
+        undo = UndoSpec(capability="planner.restore_slot", params=running_snapshot)
+    else:
+        undo = UndoSpec(capability="planner.delete_slot", params={"block_id": block.id})
+    return CapabilityResult(
+        output=output.model_dump(mode="json"),
+        views=[session_resolution_view(block, None, tz)],
+        undo=undo,
+    )
+
+
 @typed_runner(FinishFocusInput)
 async def _run_finish_focus(
     context: CapabilityContext, params: FinishFocusInput
 ) -> CapabilityResult:
+    window = (params.duration_minutes, params.starts_at, params.ends_at)
+    if any(value is not None for value in window):
+        return await _record_finished_focus(context, params)
     if params.block_id is not None:
         block = await _load_slot(context, params.block_id)
     else:
@@ -863,44 +934,38 @@ async def _run_finish_focus(
         # focus session, so it must never be ended from here.
         block = await get_running_focus(context.db, context.user_id)
         if block is None or block.block_type != "focus":
-            raise ValueError("No focus session is running.")
+            raise ValueError(
+                "No focus session is running. To record focus the user already did, "
+                "pass duration_minutes (alone, it ended now) or starts_at."
+            )
     # A session started with a length keeps that planned end; undo restores it.
-    planned_end = block.ends_at
+    undo_params: dict = {
+        "block_id": block.id,
+        "status": "in_progress",
+        "ends_at": jsonable(block.ends_at),
+    }
+    content = params.model_dump(include={"title", "life_area"}, exclude_none=True)
+    if content or params.task_ids:
+        # "I'm done, it was the report": name the session as it closes.
+        await context.db.refresh(block, ["tasks"])
+        undo_params = {**_slot_snapshot(block), "status": "in_progress"}
+        if params.task_ids:
+            content["task_ids"] = [task.id for task in block.tasks] + params.task_ids
+        await update_slot(context.db, context.user_id, block, content)
     finished = await finish_focus_session(context.db, context.user_id, block)
-    started_at = _as_utc(finished.starts_at)
-    ended_at = _as_utc(finished.ends_at) if finished.ends_at is not None else started_at
-    elapsed = max(0, int((ended_at - started_at).total_seconds() // 60))
     # Report the times in the user's own timezone so the Assistant doesn't quote
     # the raw UTC clock back at them; the fields and the summary agree.
     tz = await user_tz(context.db, context.user_id)
-    local_start = started_at.astimezone(tz)
-    local_end = ended_at.astimezone(tz)
-    if elapsed <= 0:
-        summary = "Focus ended — under a minute logged."
-    else:
-        summary = (
-            f"Focus ended — {elapsed} min "
-            f"({local_start.strftime('%H:%M')}–{local_end.strftime('%H:%M')})."
-        )
-    output = FinishFocusOutput(
-        block_id=finished.id,
-        title=finished.title,
-        started_at=_local_wall_clock(started_at, tz) or "",
-        ended_at=_local_wall_clock(ended_at, tz) or "",
-        elapsed_minutes=elapsed,
-        summary=summary,
+    output = _finished_output(finished, tz, "")
+    output.summary = (
+        f"Focus ended — {output.elapsed_minutes} min ({_span(finished, tz)})."
+        if output.elapsed_minutes > 0
+        else "Focus ended — under a minute logged."
     )
     return CapabilityResult(
         output=output.model_dump(mode="json"),
         views=[session_resolution_view(finished, None, tz)],
-        undo=UndoSpec(
-            capability="planner.restore_slot",
-            params={
-                "block_id": finished.id,
-                "status": "in_progress",
-                "ends_at": jsonable(planned_end),
-            },
-        ),
+        undo=UndoSpec(capability="planner.restore_slot", params=undo_params),
     )
 
 
@@ -908,69 +973,19 @@ finish_focus_capability = Capability(
     name="planner.finish_focus",
     label="Finish focus session",
     description=(
-        "Finish (end, stop or cancel) the running focus session and open its "
-        "check-in; report the output's summary. Applies immediately; undoable."
+        "End the running focus session, or record focus already done (past "
+        "tense). No times: end the running one now ('stop', 'I'm done'). A "
+        "length or times: record it ('just finished 30 "
+        "mins on this', 'focused 1 hour on work', 'worked 45 mins from 10:15'); "
+        "a length alone ended now, never ask the start. An overlapping running "
+        "session becomes it. title/task_ids say what it was on. Report the "
+        "summary. Applies immediately; undoable."
     ),
     input_schema=FinishFocusInput,
     output_schema=FinishFocusOutput,
     permission_scope=PermissionScope.write,
     core=True,
     run=_run_finish_focus,
-)
-
-
-class CreateFocusSessionInput(BaseModel):
-    duration_minutes: int | None = Field(
-        default=None,
-        ge=1,
-        le=1440,
-        description="Length in minutes; optional when both times are given.",
-    )
-    starts_at: datetime | None = Field(
-        default=None,
-        description=(
-            "Start (local); omit to derive from ends_at and duration. No times means now."
-        ),
-    )
-    ends_at: datetime | None = Field(
-        default=None,
-        description="End (local); omit to derive from starts_at and duration.",
-    )
-    title: str | None = Field(default=None, max_length=255, description="Optional session title.")
-    life_area: LifeArea | None = Field(default=None, description="'work' or 'personal'.")
-    effort_category: EffortCategory | None = None
-    notes: str | None = Field(default=None, description="Optional session notes.")
-    task_ids: list[str] = Field(default_factory=list, description="Tasks to attach.")
-    goal_id: str | None = Field(default=None, description="Optional goal to link to.")
-
-
-@typed_runner(CreateFocusSessionInput)
-async def _run_create_focus_session(
-    context: CapabilityContext, params: CreateFocusSessionInput
-) -> CapabilityResult:
-    block = await create_focus_session(context.db, context.user_id, params.model_dump())
-    tz = await user_tz(context.db, context.user_id)
-    return CapabilityResult(
-        output=_slot_output(block, tz),
-        views=[day_calendar_view(_local_day(block, tz))],
-        undo=UndoSpec(capability="planner.delete_slot", params={"block_id": block.id}),
-    )
-
-
-create_focus_session_capability = Capability(
-    name="planner.create_focus_session",
-    label="Log focus session",
-    memory_domain="planning",
-    description=(
-        "Log a past focus session of a known length (duration_minutes and "
-        "start/end; never invent one), recorded done; a later one is planned. "
-        "To start focusing now use planner__start_focus. Applies immediately; "
-        "undoable."
-    ),
-    input_schema=CreateFocusSessionInput,
-    output_schema=SlotMutationOutput,
-    permission_scope=PermissionScope.write,
-    run=_run_create_focus_session,
 )
 
 

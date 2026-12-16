@@ -9,7 +9,6 @@ from app.ai.capabilities import build_default_registry
 from app.ai.capabilities.contract import CapabilityContext
 from app.ai.capabilities.planner import (
     CompleteSlotInput,
-    CreateFocusSessionInput,
     CreateSlotInput,
     FinishFocusInput,
     ShowDayInput,
@@ -43,7 +42,6 @@ def test_new_planner_capabilities_are_registered():
         "planner.uncomplete_slot",
         "planner.start_focus",
         "planner.finish_focus",
-        "planner.create_focus_session",
         "planner.undo_focus_start",
     ):
         assert registry.get(name) is not None, name
@@ -51,7 +49,8 @@ def test_new_planner_capabilities_are_registered():
     tool_names = {definition["function"]["name"] for definition in registry.tool_definitions()}
     assert "planner__undo_focus_start" not in tool_names
     assert "planner__start_focus" in tool_names
-    assert "planner__create_focus_session" in tool_names
+    # Finished focus is recorded through planner.finish_focus (ADR-0064).
+    assert "planner__create_focus_session" not in tool_names
 
 
 def test_day_calendar_view_component_actions():
@@ -66,71 +65,140 @@ def test_day_calendar_view_component_actions():
     assert spec.actions["create_slot"].capability == "planner.create_slot"
 
 
-async def test_create_focus_session_logs_a_session_that_ended_now(db, sample_user):
-    ended_at = datetime.now(UTC) - timedelta(minutes=1)
-
+async def test_finish_focus_with_a_length_records_a_session_that_ended_now(db, sample_user):
     result = await _run(
         db,
         sample_user,
-        "planner.create_focus_session",
-        CreateFocusSessionInput(duration_minutes=60, ends_at=ended_at, title="Writing"),
+        "planner.finish_focus",
+        FinishFocusInput(duration_minutes=60, title="Writing", life_area="work"),
     )
 
-    assert result.output["status"] == "done"
-    assert result.output["block_type"] == "focus"
-    assert result.output["title"] == "Writing"
-    assert result.output["ends_at"] is not None
-    assert result.views[0].component_id == "planner.dayCalendar"
+    assert (result.output["title"], result.output["life_area"]) == ("Writing", "work")
+    assert result.output["elapsed_minutes"] == 60
+    assert result.output["summary"].startswith("Logged 60 min of focus")
+    block = await get_slot(db, sample_user.id, result.output["block_id"])
+    assert block.ends_at - block.starts_at == timedelta(minutes=60)
+    assert abs(block.ends_at.replace(tzinfo=UTC) - datetime.now(UTC)) < timedelta(minutes=1)
+    assert block.status == "done"
+    assert result.views[0].component_id == "planner.sessionResolution"
     assert result.undo.capability == "planner.delete_slot"
     assert result.undo.params == {"block_id": result.output["block_id"]}
 
 
-async def test_create_focus_session_plans_a_window_that_ends_later(db, sample_user):
+async def test_finish_focus_with_a_length_refuses_a_window_that_ends_later(db, sample_user):
+    from app.domains.planner.service import FocusTimeError
+
+    with pytest.raises(FocusTimeError, match="planner__create_slot"):
+        await _run(
+            db,
+            sample_user,
+            "planner.finish_focus",
+            FinishFocusInput(duration_minutes=45, starts_at=datetime.now(UTC) + timedelta(hours=2)),
+        )
+
+
+async def test_a_recorded_focus_session_undo_takes_the_record_back(db, sample_user):
     result = await _run(
-        db,
-        sample_user,
-        "planner.create_focus_session",
-        CreateFocusSessionInput(
-            duration_minutes=45,
-            starts_at=datetime.now(UTC) + timedelta(hours=2),
-        ),
-    )
-
-    assert result.output["status"] == "planned"
-    assert result.output["title"] == "Focus session"
-    assert result.views[0].component_id == "planner.dayCalendar"
-
-
-async def test_logged_focus_session_undo_cancels_the_block(db, sample_user):
-    result = await _run(
-        db,
-        sample_user,
-        "planner.create_focus_session",
-        CreateFocusSessionInput(
-            duration_minutes=60, ends_at=datetime.now(UTC) - timedelta(minutes=1)
-        ),
+        db, sample_user, "planner.finish_focus", FinishFocusInput(duration_minutes=60)
     )
     undo = _registry().get(result.undo.capability)
 
     await undo.run(_context(db, sample_user), undo.input_schema.model_validate(result.undo.params))
 
     block = await get_slot(db, sample_user.id, result.output["block_id"])
-    assert block is not None
-    assert block.status == "cancelled"
+    assert block is None or block.status == "cancelled"
 
 
-async def test_create_focus_session_derives_the_end_from_a_past_start(db, sample_user):
+async def test_a_reported_length_over_the_running_session_closes_it_and_undo_resumes_it(
+    db, sample_user
+):
+    started = await _run(
+        db, sample_user, "planner.start_focus", StartFocusInput(duration_minutes=30)
+    )
+    block_id = started.output["block_id"]
+    before = await get_slot(db, sample_user.id, block_id)
+    started_at, planned_end = before.starts_at, before.ends_at
+
+    result = await _run(
+        db,
+        sample_user,
+        "planner.finish_focus",
+        FinishFocusInput(duration_minutes=30, title="Privacy review"),
+    )
+
+    assert result.output["block_id"] == block_id
+    assert (await get_slot(db, sample_user.id, block_id)).status == "done"
+    assert "closed the session that was running" in result.output["summary"]
+    assert result.undo.capability == "planner.restore_slot"
+
+    restore = _registry().get("planner.restore_slot")
+    await restore.run(
+        _context(db, sample_user), restore.input_schema.model_validate(result.undo.params)
+    )
+    restored = await get_slot(db, sample_user.id, block_id)
+    assert restored.status == "in_progress"
+    assert (restored.starts_at, restored.ends_at) == (started_at, planned_end)
+    assert restored.title == "Focus session"
+
+
+async def test_finish_focus_with_a_length_derives_the_end_from_a_past_start(db, sample_user):
     starts_at = datetime.now(UTC) - timedelta(hours=2)
 
     result = await _run(
         db,
         sample_user,
-        "planner.create_focus_session",
-        CreateFocusSessionInput(duration_minutes=90, starts_at=starts_at),
+        "planner.finish_focus",
+        FinishFocusInput(duration_minutes=90, starts_at=starts_at),
     )
 
-    assert result.output["status"] == "done"
-    assert result.output["ends_at"] is not None
+    block = await get_slot(db, sample_user.id, result.output["block_id"])
+    assert block.status == "done"
+    assert block.ends_at - block.starts_at == timedelta(minutes=90)
+
+
+async def test_finishing_the_running_session_can_name_what_it_was_on(db, sample_user):
+    """ "I'm done, it was the report": no times ends the running one now, named."""
+    started = await _run(db, sample_user, "planner.start_focus", StartFocusInput())
+
+    result = await _run(
+        db,
+        sample_user,
+        "planner.finish_focus",
+        FinishFocusInput(title="Report", life_area="work"),
+    )
+
+    assert result.output["block_id"] == started.output["block_id"]
+    assert result.output["summary"].startswith("Focus ended")
+    block = await get_slot(db, sample_user.id, started.output["block_id"])
+    assert (block.status, block.title, block.life_area) == ("done", "Report", "work")
+
+    restore = _registry().get("planner.restore_slot")
+    await restore.run(
+        _context(db, sample_user), restore.input_schema.model_validate(result.undo.params)
+    )
+    restored = await get_slot(db, sample_user.id, block.id)
+    assert (restored.status, restored.title, restored.ends_at) == (
+        "in_progress",
+        "Focus session",
+        None,
+    )
+
+
+async def test_finish_with_nothing_running_points_at_recording_a_length(db, sample_user):
+    with pytest.raises(ValueError, match="duration_minutes"):
+        await _run(db, sample_user, "planner.finish_focus", FinishFocusInput())
+
+
+async def test_start_focus_takes_a_title_and_life_area(db, sample_user):
+    result = await _run(
+        db,
+        sample_user,
+        "planner.start_focus",
+        StartFocusInput(title="Jarvis", life_area="work"),
+    )
+
+    block = await get_slot(db, sample_user.id, result.output["block_id"])
+    assert (block.status, block.title, block.life_area) == ("in_progress", "Jarvis", "work")
 
 
 async def test_show_day_renders_the_day_calendar(db, sample_user):
@@ -389,10 +457,7 @@ async def test_a_focus_session_with_a_length_is_the_one_jarvis_finishes(db, samp
     """Phone P10 (#577): "start a 25 minute focus session", then "finish my
     focus session" ends that session; undo brings it back running."""
     created = await _run(
-        db,
-        sample_user,
-        "planner.create_focus_session",
-        CreateFocusSessionInput(duration_minutes=25),
+        db, sample_user, "planner.start_focus", StartFocusInput(duration_minutes=25)
     )
     block_id = created.output["block_id"]
     planned_end = (await get_slot(db, sample_user.id, block_id)).ends_at
