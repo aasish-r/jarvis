@@ -87,11 +87,12 @@ async def _window(db, user_id, block) -> tuple[str, str]:
 async def test_finished_focus_is_recorded_done_with_the_stated_window(
     db, sample_user, phrase, data, window
 ):
-    block, closed_running = await log_focus_session(db, sample_user.id, data, now=NOW)
+    logged = await log_focus_session(db, sample_user.id, data, now=NOW)
+    block = logged.block
 
     assert block.status == "done", phrase
     assert block.block_type == "focus"
-    assert closed_running is False
+    assert logged.absorbed is None
     assert await _window(db, sample_user.id, block) == window
     assert block.title == data.get("title", "Focus session")
     assert block.life_area == data.get("life_area", "personal")
@@ -99,9 +100,10 @@ async def test_finished_focus_is_recorded_done_with_the_stated_window(
 
 
 async def test_an_end_the_model_rounds_up_to_the_next_minute_is_now(db, sample_user):
-    block, _ = await log_focus_session(
+    logged = await log_focus_session(
         db, sample_user.id, {"duration_minutes": 30, "ends_at": _local(16, 44)}, now=NOW
     )
+    block = logged.block
 
     assert block.status == "done"
     assert block.ends_at.replace(tzinfo=UTC) == NOW
@@ -159,11 +161,12 @@ async def test_reporting_the_running_session_as_finished_closes_it_as_reported(d
         db, sample_user.id, duration_minutes=30, now=NOW - timedelta(seconds=20)
     )
 
-    block, closed_running = await log_focus_session(
+    logged = await log_focus_session(
         db, sample_user.id, {"duration_minutes": 30, "title": "Jarvis privacy"}, now=NOW
     )
+    block = logged.block
 
-    assert closed_running is True
+    assert logged.absorbed == "running"
     assert block.id == running.id
     assert block.status == "done"
     assert block.title == "Jarvis privacy"
@@ -181,11 +184,12 @@ async def test_closing_the_running_session_keeps_its_area_and_adds_the_tasks(db,
     )
 
     # Mixed work/personal links never fail on a derived area: the session's own holds.
-    block, closed_running = await log_focus_session(
+    logged = await log_focus_session(
         db, sample_user.id, {"duration_minutes": 40, "task_ids": [work.id]}, now=NOW
     )
+    block = logged.block
 
-    assert closed_running is True
+    assert logged.absorbed == "running"
     refreshed = await get_slot(db, sample_user.id, block.id)
     assert refreshed.life_area == "work"
     assert {task.id for task in refreshed.tasks} == {work.id, home.id}
@@ -196,11 +200,12 @@ async def test_focus_logged_from_earlier_in_the_day_leaves_the_running_session_a
 ):
     running, _ = await start_focus_session(db, sample_user.id, now=NOW - timedelta(minutes=10))
 
-    block, closed_running = await log_focus_session(
+    logged = await log_focus_session(
         db, sample_user.id, {"duration_minutes": 45, "starts_at": _local(10, 15)}, now=NOW
     )
+    block = logged.block
 
-    assert closed_running is False
+    assert logged.absorbed is None
     assert block.id != running.id
     assert block.status == "done"
     assert (await get_running_focus(db, sample_user.id)).id == running.id
@@ -273,3 +278,123 @@ async def test_a_running_session_keeps_its_identity_when_start_is_asked_again(db
     assert created is False
     assert again.id == running.id
     assert (again.title, again.life_area) == ("Jarvis", "personal")
+
+
+# --- A log over a planned focus slot -----------------------------------------
+
+
+async def _plan(db, user_id, start, end, *, block_type="focus", title="Deep work", task_ids=()):
+    from app.domains.planner.service import create_slot
+
+    return await create_slot(
+        db,
+        user_id,
+        {
+            "block_type": block_type,
+            "source": "manual",
+            "title": title,
+            "starts_at": start,
+            "ends_at": end,
+            "task_ids": list(task_ids),
+        },
+    )
+
+
+async def test_a_log_matching_a_planned_focus_slot_completes_that_slot(db, sample_user):
+    """The planned slot was the session: it is ticked, not duplicated."""
+    slot = await _plan(db, sample_user.id, _local(16, 13), _local(16, 43))
+
+    logged = await log_focus_session(db, sample_user.id, {"duration_minutes": 30}, now=NOW)
+
+    assert logged.absorbed == "planned"
+    assert logged.block.id == slot.id
+    assert logged.block.status == "done"
+    assert logged.block.title == "Deep work"  # its own title, none was given
+    assert logged.completion is not None and logged.completion.summary
+    assert logged.prior["status"] == "planned"
+
+
+async def test_completing_a_planned_slot_from_a_log_cancels_its_pending_check_in(db, sample_user):
+    """The tick path runs: a check-in still pending for the slot is cancelled."""
+    from sqlalchemy import select
+
+    from app.domains.notifications.models import Notification
+
+    now = datetime.now(UTC)
+    slot = await _plan(db, sample_user.id, now - timedelta(minutes=35), now - timedelta(minutes=5))
+
+    def checkin_statuses():
+        return select(Notification.status).where(
+            Notification.ref_id == slot.id, Notification.kind == "focus_checkin"
+        )
+
+    assert list((await db.execute(checkin_statuses())).scalars()) == ["pending"]
+
+    logged = await log_focus_session(db, sample_user.id, {"duration_minutes": 30})
+
+    assert logged.block.id == slot.id
+    assert list((await db.execute(checkin_statuses())).scalars()) == ["cancelled"]
+
+
+async def test_a_partly_overlapping_planned_slot_is_retimed_to_the_stated_window(db, sample_user):
+    work = Task(user_id=sample_user.id, title="Review", status="confirmed", life_area="work")
+    db.add(work)
+    await db.flush()
+    slot = await _plan(db, sample_user.id, _local(16, 0), _local(17, 0))
+
+    logged = await log_focus_session(
+        db,
+        sample_user.id,
+        {"duration_minutes": 30, "title": "Privacy review", "task_ids": [work.id]},
+        now=NOW,
+    )
+
+    assert logged.block.id == slot.id
+    assert await _window(db, sample_user.id, logged.block) == ("16:13", "16:43")
+    refreshed = await get_slot(db, sample_user.id, slot.id)
+    assert refreshed.title == "Privacy review"
+    assert {task.id for task in refreshed.tasks} == {work.id}
+
+
+async def test_of_two_overlapping_planned_slots_the_largest_overlap_wins(db, sample_user):
+    small = await _plan(db, sample_user.id, _local(16, 0), _local(16, 20), title="Small")
+    large = await _plan(db, sample_user.id, _local(16, 20), _local(17, 0), title="Large")
+
+    logged = await log_focus_session(db, sample_user.id, {"duration_minutes": 30}, now=NOW)
+
+    assert logged.block.id == large.id
+    assert (await get_slot(db, sample_user.id, small.id)).status == "planned"
+    small_window = await _window(db, sample_user.id, await get_slot(db, sample_user.id, small.id))
+    assert small_window == ("16:00", "16:20")
+
+
+async def test_a_meeting_is_never_the_logged_session(db, sample_user):
+    meeting = await _plan(
+        db, sample_user.id, _local(16, 13), _local(16, 43), block_type="meeting", title="Sync"
+    )
+
+    logged = await log_focus_session(db, sample_user.id, {"duration_minutes": 30}, now=NOW)
+
+    assert logged.absorbed is None
+    assert logged.block.id != meeting.id
+    assert (await get_slot(db, sample_user.id, meeting.id)).status == "planned"
+
+
+async def test_a_planned_slot_that_does_not_overlap_is_left_alone(db, sample_user):
+    slot = await _plan(db, sample_user.id, _local(17, 0), _local(18, 0))
+
+    logged = await log_focus_session(db, sample_user.id, {"duration_minutes": 30}, now=NOW)
+
+    assert logged.absorbed is None
+    assert (await get_slot(db, sample_user.id, slot.id)).status == "planned"
+
+
+async def test_the_running_session_wins_over_a_planned_slot(db, sample_user):
+    slot = await _plan(db, sample_user.id, _local(16, 13), _local(16, 43))
+    running, _ = await start_focus_session(db, sample_user.id, now=NOW - timedelta(minutes=20))
+
+    logged = await log_focus_session(db, sample_user.id, {"duration_minutes": 30}, now=NOW)
+
+    assert logged.absorbed == "running"
+    assert logged.block.id == running.id
+    assert (await get_slot(db, sample_user.id, slot.id)).status == "planned"

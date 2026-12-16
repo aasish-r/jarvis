@@ -156,6 +156,57 @@ async def test_finish_focus_with_a_length_derives_the_end_from_a_past_start(db, 
     assert block.ends_at - block.starts_at == timedelta(minutes=90)
 
 
+async def test_a_reported_length_over_a_planned_slot_completes_it_and_undo_restores_it(
+    db, sample_user
+):
+    from app.domains.tasks.models import Task
+
+    planned_task = Task(user_id=sample_user.id, title="Draft", status="confirmed")
+    added_task = Task(user_id=sample_user.id, title="Edit", status="confirmed")
+    db.add_all([planned_task, added_task])
+    await db.flush()
+    now = datetime.now(UTC).replace(microsecond=0)
+    slot = await _run(
+        db,
+        sample_user,
+        "planner.create_slot",
+        CreateSlotInput(
+            block_type="focus",
+            title="Deep work",
+            starts_at=now - timedelta(minutes=50),
+            ends_at=now - timedelta(minutes=10),
+            task_ids=[planned_task.id],
+        ),
+    )
+    slot_id = slot.output["block_id"]
+    before = await get_slot(db, sample_user.id, slot_id)
+    planned_window = (before.starts_at, before.ends_at)
+
+    result = await _run(
+        db,
+        sample_user,
+        "planner.finish_focus",
+        FinishFocusInput(duration_minutes=30, task_ids=[added_task.id]),
+    )
+
+    assert result.output["block_id"] == slot_id
+    assert "completed your planned slot 'Deep work'" in result.output["summary"]
+    done = await get_slot(db, sample_user.id, slot_id)
+    assert done.status == "done"
+    assert done.ends_at - done.starts_at == timedelta(minutes=30)
+    assert {task.id for task in done.tasks} == {planned_task.id, added_task.id}
+
+    restore = _registry().get(result.undo.capability)
+    await restore.run(
+        _context(db, sample_user), restore.input_schema.model_validate(result.undo.params)
+    )
+    restored = await get_slot(db, sample_user.id, slot_id)
+    assert restored.status == "planned"
+    assert (restored.starts_at, restored.ends_at) == planned_window
+    assert {task.id for task in restored.tasks} == {planned_task.id}
+    assert restored.title == "Deep work"
+
+
 async def test_finishing_the_running_session_can_name_what_it_was_on(db, sample_user):
     """ "I'm done, it was the report": no times ends the running one now, named."""
     started = await _run(db, sample_user, "planner.start_focus", StartFocusInput())

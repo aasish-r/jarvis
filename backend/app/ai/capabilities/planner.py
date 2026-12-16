@@ -890,27 +890,33 @@ async def _record_finished_focus(
     context: CapabilityContext, params: FinishFocusInput
 ) -> CapabilityResult:
     """Focus the user reports with a length or times: one done block (ADR-0064)."""
-    # Closing the running session is undone by restoring it as it was; a new
-    # record is undone by removing it.
-    running = await get_running_focus(context.db, context.user_id)
-    running_snapshot: dict | None = None
-    running_since: datetime | None = None
-    if running is not None:
-        await context.db.refresh(running, ["tasks"])
-        running_snapshot = _slot_snapshot(running)
-        running_since = running.starts_at
-    block, closed_running = await log_focus_session(
+    logged = await log_focus_session(
         context.db,
         context.user_id,
         params.model_dump(exclude={"block_id"}),
     )
+    block = logged.block
     tz = await user_tz(context.db, context.user_id)
     output = _finished_output(block, tz, "")
     output.summary = f"Logged {output.elapsed_minutes} min of focus ({_span(block, tz)}) as done."
-    if closed_running and running_snapshot is not None:
-        since = _as_utc(running_since or block.starts_at).astimezone(tz)
-        output.summary += f" This closed the session that was running since {since:%H:%M}."
-        undo = UndoSpec(capability="planner.restore_slot", params=running_snapshot)
+    if logged.absorbed is not None and logged.prior is not None:
+        prior = logged.prior
+        since = _as_utc(prior["starts_at"]).astimezone(tz)
+        if logged.absorbed == "running":
+            output.summary += f" This closed the session that was running since {since:%H:%M}."
+        else:
+            until = _as_utc(prior["ends_at"]).astimezone(tz)
+            output.summary += (
+                f" This completed your planned slot '{prior['title']}' "
+                f"({since:%H:%M}–{until:%H:%M})."
+            )
+            if logged.completion is not None:
+                output.summary += f" {logged.completion.summary}"
+        # Undo puts the absorbed block back exactly as it was.
+        undo = UndoSpec(
+            capability="planner.restore_slot",
+            params={"block_id": block.id, **{key: jsonable(v) for key, v in prior.items()}},
+        )
     else:
         undo = UndoSpec(capability="planner.delete_slot", params={"block_id": block.id})
     return CapabilityResult(
@@ -978,7 +984,7 @@ finish_focus_capability = Capability(
         "length or times: record it ('just finished 30 "
         "mins on this', 'focused 1 hour on work', 'worked 45 mins from 10:15'); "
         "a length alone ended now, never ask the start. An overlapping running "
-        "session becomes it. title/task_ids say what it was on. Report the "
+        "session or planned focus slot becomes it. title/task_ids say what it was on. Report the "
         "summary. Applies immediately; undoable."
     ),
     input_schema=FinishFocusInput,

@@ -86,6 +86,24 @@ class CompletionResult:
     milestone: str | None
 
 
+@dataclass(frozen=True)
+class FocusLog:
+    """What recording finished focus did.
+
+    ``absorbed`` names the existing block that *was* the reported session:
+    ``"running"`` (the running session, closed as reported) or ``"planned"``
+    (a planned focus slot, retimed and completed); ``None`` means a new block.
+    ``prior`` is that block's state before the write (times, status, content,
+    task ids) so a caller can restore it exactly; ``completion`` is the tick's
+    witness when a planned slot was completed.
+    """
+
+    block: TimeBlock
+    absorbed: str | None = None
+    prior: dict | None = None
+    completion: "CompletionResult | None" = None
+
+
 def _as_utc(value: datetime) -> datetime:
     return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
 
@@ -1145,13 +1163,101 @@ async def _close_running_as_logged(
     return block
 
 
+async def _block_state(db: AsyncSession, block: TimeBlock) -> dict:
+    """A block's restorable state before a log absorbs it (for an exact undo)."""
+    await db.refresh(block, ["tasks"])
+    return {
+        "status": block.status,
+        "starts_at": block.starts_at,
+        "ends_at": block.ends_at,
+        "title": block.title,
+        "life_area": block.life_area,
+        "effort_category": block.effort_category,
+        "notes": block.notes,
+        "goal_id": block.goal_id,
+        "task_ids": [task.id for task in block.tasks],
+    }
+
+
+async def _largest_planned_focus_overlap(
+    db: AsyncSession, user_id: str, starts_at: datetime, ends_at: datetime
+) -> TimeBlock | None:
+    """The planned focus slot sharing the most time with a window, if any.
+
+    Only ``focus`` blocks still ``planned`` match (a meeting is never the
+    session; a done or cancelled block is already answered). A tie goes to the
+    slot that starts first.
+    """
+    candidates = (
+        await db.scalars(
+            select(TimeBlock).where(
+                TimeBlock.user_id == user_id,
+                TimeBlock.block_type == "focus",
+                TimeBlock.status == "planned",
+                TimeBlock.ends_at.is_not(None),
+                TimeBlock.starts_at < ends_at,
+                TimeBlock.ends_at > starts_at,
+            )
+        )
+    ).all()
+
+    def overlap(block: TimeBlock) -> timedelta:
+        return min(_as_utc(block.ends_at), ends_at) - max(_as_utc(block.starts_at), starts_at)
+
+    best = max(
+        (block for block in candidates if overlap(block) > timedelta(0)),
+        key=lambda block: (overlap(block), -_as_utc(block.starts_at).timestamp()),
+        default=None,
+    )
+    return best
+
+
+async def _complete_planned_as_logged(
+    db: AsyncSession,
+    user_id: str,
+    block: TimeBlock,
+    data: dict,
+    starts_at: datetime,
+    ends_at: datetime,
+) -> CompletionResult:
+    """Complete a planned focus slot as the focus the user just reported.
+
+    It moves to the stated window and takes a given title, life area, effort,
+    notes or goal (its own otherwise; nothing is re-derived), the given tasks are
+    added, and then the ordinary tick (``complete_slot``) marks it done, so the
+    witness, momentum and check-in cancellation are exactly a tick's.
+    """
+    title = _normalize_title(data.get("title"))
+    if title:
+        block.title = title
+    for field in ("life_area", "effort_category", "notes"):
+        if data.get(field) is not None:
+            setattr(block, field, data[field])
+    if data.get("goal_id") is not None:
+        block.goal_id = await _resolve_goal_id(
+            db, user_id, explicit_goal_id=data["goal_id"], tasks=[]
+        )
+    block.starts_at = starts_at
+    block.ends_at = ends_at
+    await db.flush()
+    task_ids = data.get("task_ids") or []
+    if task_ids:
+        await _link_tasks_to_session(db, user_id, block, task_ids, add=True)
+    elif block.tasks:
+        # The slot may have moved day; its open tasks follow it (D-14).
+        await _mirror_task_days(db, block.tasks, block.starts_at, await user_tz(db, user_id))
+    completion = await complete_slot(db, user_id, block)
+    logger.info("Focus session logged over a planned slot id=%s user=%s", block.id, user_id)
+    return completion
+
+
 async def log_focus_session(
     db: AsyncSession,
     user_id: str,
     data: dict,
     *,
     now: datetime | None = None,
-) -> tuple[TimeBlock, bool]:
+) -> FocusLog:
     """Record focus the user already did as one ``done`` focus block.
 
     The past tense, and the only one: the result is always ``done`` and never
@@ -1165,7 +1271,11 @@ async def log_focus_session(
     ("I just finished a 30 min session" while one is running) — its start and
     end become the stated ones, the given title/life area/notes replace its
     own and the tasks are added — instead of leaving a second, still-running
-    block beside the record. Returns ``(block, closed_running)``.
+    block beside the record. Failing that, a **planned** focus slot that
+    overlaps the window is the session too (the one with the largest overlap;
+    meetings never match): it is retimed to the window and completed through
+    ``complete_slot``, exactly as a tick, keeping its own title unless one is
+    given and adding the tasks. Other overlapping slots are untouched.
     """
     resolved_now = _as_utc(now) if now is not None else datetime.now(UTC)
     data = dict(data)
@@ -1182,7 +1292,19 @@ async def log_focus_session(
         and running.block_type == "focus"
         and _as_utc(running.starts_at) < ends_at + _FOCUS_NOW_TOLERANCE
     ):
-        return await _close_running_as_logged(db, user_id, running, data, starts_at, ends_at), True
+        prior = await _block_state(db, running)
+        block = await _close_running_as_logged(db, user_id, running, data, starts_at, ends_at)
+        return FocusLog(block=block, absorbed="running", prior=prior)
+
+    planned = await _largest_planned_focus_overlap(db, user_id, starts_at, ends_at)
+    if planned is not None:
+        prior = await _block_state(db, planned)
+        completion = await _complete_planned_as_logged(
+            db, user_id, planned, data, starts_at, ends_at
+        )
+        return FocusLog(
+            block=completion.slot, absorbed="planned", prior=prior, completion=completion
+        )
 
     data["starts_at"] = starts_at
     data["ends_at"] = ends_at
@@ -1197,7 +1319,7 @@ async def log_focus_session(
     await db.refresh(block)
     logger.info("Focus session logged id=%s user=%s", block.id, user_id)
     await _emit_day_effects(db, user_id, block, momentum=True)
-    return block, False
+    return FocusLog(block=block)
 
 
 async def _normalize_slot_datetimes(db: AsyncSession, user_id: str, data: dict) -> None:

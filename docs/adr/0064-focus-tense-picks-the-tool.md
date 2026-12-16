@@ -67,6 +67,16 @@ The causes were structural, not wording:
    record. The summary says so, and Undo restores the running session exactly.
    So "I just finished it", whether the model passes no times or a length, has
    one outcome, and the model never has to tell the two apart.
+   If no session is running, a **planned** focus slot that overlaps the
+   reported window is the session in the same way. The slot with the largest
+   overlap wins (a tie goes to the earlier start; meetings never match). It is
+   retimed to the stated window and keeps its own title unless one is given.
+   The given tasks are added, and it is marked done through the ordinary tick
+   (`complete_slot`), so its witness, momentum and check-in cancellation are
+   exactly a tick's. Other overlapping slots stay untouched. The summary names
+   the completed slot, and Undo restores it exactly (times, status, tasks).
+   Without this, the plan stayed `planned` beside a duplicate `done` record,
+   and its check-in still fired.
 3. **`planner.start_focus` takes `title`, `life_area` and `started_at`.** An
    earlier start is allowed (up to 24 hours back). A later start is refused
    (it is a plan), and so is a start plus length that has already run out
@@ -108,6 +118,7 @@ The causes were structural, not wording:
   no body and keeps its defaults.
 - The tool-selection seed gained the two most frequent logging phrasings
   (`ts-52`, `ts-53`), and `ts-15` became "Start a work focus session".
-- Open: when a logged window covers a **planned** focus slot, the slot stays
-  planned beside the new record, and its check-in still fires. Absorbing it
-  would need a rule for partial overlaps. That is left for a later decision.
+- A planned focus slot that overlapped a logged window used to stay planned
+  beside the record. It is now the session (point 2). A later partial
+  overlap of a second slot leaves that slot as planned, so it still gets its
+  own check-in.

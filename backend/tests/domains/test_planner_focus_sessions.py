@@ -200,7 +200,7 @@ async def test_undo_start_focus_is_a_noop_for_unknown_finished_and_planned_block
     assert drain_effects() == []
 
     now = datetime.now(UTC)
-    done, _ = await log_focus_session(db, sample_user.id, {"duration_minutes": 60}, now=now)
+    done = (await log_focus_session(db, sample_user.id, {"duration_minutes": 60}, now=now)).block
     planned = await create_slot(
         db,
         sample_user.id,
