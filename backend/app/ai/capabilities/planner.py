@@ -901,7 +901,11 @@ class StartFocusInput(BaseModel):
     started_at: datetime | None = Field(
         default=None, description="Local start if it began earlier; omit for now."
     )
-    title: str | None = Field(default=None, max_length=255)
+    title: str | None = Field(
+        default=None,
+        max_length=255,
+        description="What it is on when no open task matches ('on Jarvis' → 'Jarvis').",
+    )
     life_area: LifeArea | None = None
 
 
@@ -992,7 +996,11 @@ class FinishFocusInput(BaseModel):
     )
     starts_at: datetime | None = Field(default=None, description="Local start, if given.")
     ends_at: datetime | None = Field(default=None, description="Local end, if given.")
-    title: str | None = Field(default=None, max_length=255)
+    title: str | None = Field(
+        default=None,
+        max_length=255,
+        description="What it is on when no open task matches ('on Jarvis' → 'Jarvis').",
+    )
     life_area: LifeArea | None = None
     task_ids: list[str] = Field(default_factory=list)
 
