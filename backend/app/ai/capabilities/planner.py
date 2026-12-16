@@ -985,7 +985,7 @@ start_focus_capability = Capability(
 
 class FinishFocusInput(BaseModel):
     block_id: str | None = Field(
-        default=None, description="Running focus block id; omit for the active one."
+        default=None, description="Running or planned focus block it was; omit to match."
     )
     duration_minutes: int | None = Field(
         default=None, ge=1, le=1440, description="Minutes; alone, it ended now."
@@ -1037,6 +1037,7 @@ async def _record_finished_focus(
         context.db,
         context.user_id,
         params.model_dump(exclude={"block_id"}),
+        block_id=params.block_id,
     )
     block = logged.block
     tz = await user_tz(context.db, context.user_id)
@@ -1062,6 +1063,11 @@ async def _record_finished_focus(
         )
     else:
         undo = UndoSpec(capability="planner.delete_slot", params={"block_id": block.id})
+    if logged.still_running is not None:
+        since = _as_utc(logged.still_running.starts_at).astimezone(tz)
+        output.summary += (
+            f" The session started at {since:%H:%M} is a different one and is still running."
+        )
     return CapabilityResult(
         output=output.model_dump(mode="json"),
         views=[session_resolution_view(block, None, tz)],
@@ -1087,6 +1093,13 @@ async def _run_finish_focus(
                 "No focus session is running. To record focus the user already did, "
                 "pass duration_minutes (alone, it ended now) or starts_at."
             )
+    # Check before any write: a failed call must not leave a rename behind.
+    if block.status != "in_progress" or block.block_type != "focus":
+        raise ValueError(
+            f"'{block.title}' is not a running focus session. To record it as done, "
+            "pass its block_id with duration_minutes or starts_at/ends_at; to tick a "
+            "planned slot as planned, use planner__complete_slot."
+        )
     # A session started with a length keeps that planned end; undo restores it.
     undo_params: dict = {
         "block_id": block.id,
