@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.cross_domain_reads import source_label as canonical_label
 from app.core.time import day_bounds, user_tz
-from app.domains.planner.models import SessionFeedback, TimeBlock
+from app.domains.planner.models import DELETED_STATUS, SessionFeedback, TimeBlock
 from app.domains.wellbeing.models import WellbeingEvent, WellbeingTrackedDomain
 from app.domains.wellbeing.sessions import (
     ensure_utc,
@@ -271,6 +271,8 @@ async def load_focus_facts(
         .where(
             TimeBlock.user_id == user_id,
             TimeBlock.block_type.in_(REALITY_BLOCK_TYPES),
+            # A deleted block never happened; a dropped one is listed, not counted.
+            TimeBlock.status != DELETED_STATUS,
             TimeBlock.starts_at >= window_start,
             TimeBlock.starts_at < window_end,
         )

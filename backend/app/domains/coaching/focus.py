@@ -77,7 +77,7 @@ from app.domains.mental.models import FocusPause
 from app.domains.mental.pause_themes import MIN_ANSWERS, read_theme_summary
 from app.domains.mental.reality_overlay import FocusBlockFact, FocusFacts, load_focus_facts
 from app.domains.mental.schemas import FocusPeriod, FocusTheme
-from app.domains.planner.models import TimeBlock
+from app.domains.planner.models import DELETED_STATUS, TimeBlock
 from app.domains.settings.consent import ConsentFamily
 from app.domains.settings.service import may_read
 
@@ -315,7 +315,7 @@ async def _has_history(db: AsyncSession, user_id: str, today: date, tz: ZoneInfo
             select(func.min(TimeBlock.starts_at)).where(
                 TimeBlock.user_id == user_id,
                 TimeBlock.block_type == "focus",
-                TimeBlock.status != "cancelled",
+                TimeBlock.status.not_in(("cancelled", DELETED_STATUS)),
             )
         )
     ).scalar_one_or_none()

@@ -26,7 +26,7 @@ from app.core.time import today as user_today
 from app.domains.coaching.day_items import DayItem, day_item_for_ref
 from app.domains.coaching.reasons import Reason
 from app.domains.planner import service as planner_service
-from app.domains.planner.models import TimeBlock
+from app.domains.planner.models import DELETED_STATUS, TimeBlock
 from app.domains.tasks import service as tasks_service
 from app.domains.tasks.models import Task
 
@@ -65,9 +65,11 @@ def validate_reason(reason: str | Reason | None) -> str | None:
 async def _infer_ref_type(db: AsyncSession, user_id: str, ref_id: str) -> str:
     """Name the item's own type when the caller only sent an id."""
     for ref_type, model in (("time_block", TimeBlock), ("task", Task)):
-        found = await db.scalar(
-            select(model.id).where(model.user_id == user_id, model.id == ref_id)
-        )
+        query = select(model.id).where(model.user_id == user_id, model.id == ref_id)
+        if model is TimeBlock:
+            # A deleted slot never happened, so there is nothing to resolve.
+            query = query.where(TimeBlock.status != DELETED_STATUS)
+        found = await db.scalar(query)
         if found is not None:
             return ref_type
     raise ValueError(f"No block or task '{ref_id}' was found.")
@@ -79,9 +81,10 @@ async def _load_ref(db: AsyncSession, user_id: str, ref_type: str, ref_id: str) 
         "time_block": TimeBlock,
         "task": Task,
     }[ref_type]
-    record = (
-        await db.execute(select(model).where(model.user_id == user_id, model.id == ref_id))
-    ).scalar_one_or_none()
+    query = select(model).where(model.user_id == user_id, model.id == ref_id)
+    if model is TimeBlock:
+        query = query.where(TimeBlock.status != DELETED_STATUS)
+    record = (await db.execute(query)).scalar_one_or_none()
     if record is None:
         raise ValueError(f"{ref_type} '{ref_id}' was not found.")
     return record

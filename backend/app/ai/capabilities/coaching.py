@@ -7,8 +7,9 @@ clock, so a turn that crosses local midnight stays on one day.
 
 Since ADR-0035 there is no ``coaching.disposition`` capability: a day item's
 outcome and reason live on the item, written by the planner/tasks tools
-(``planner.complete_slot``, ``planner.delete_slot``, ``tasks.*``) the Assistant
-already has.
+(``planner.complete_slot``, ``planner.cancel_slot`` for a drop, ``tasks.*``) the
+Assistant already has. ``planner.delete_slot`` is not a drop: a deleted slot is
+not a day item at all (ADR-0064).
 
 ``coaching.plan_vs_actual`` renders the ``coaching.planVsActual`` Pane; the
 others return structured JSON only, so the conversation can read them aloud.

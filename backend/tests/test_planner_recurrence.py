@@ -372,11 +372,14 @@ async def test_delete_all_nulls_past_series_links(db, sample_user):
     )
     await ensure_series_materialized(db, sample_user.id, date(2020, 1, 10))
     monday = (await list_slots_for_day(db, sample_user.id, date(2020, 1, 6)))[0]
+    tuesday = (await list_slots_for_day(db, sample_user.id, date(2020, 1, 7)))[0]
 
     await delete_slot(db, sample_user.id, monday, scope="all")
 
     assert await _series_for(db, sample_user.id) is None
-    assert (await get_slot(db, sample_user.id, monday.id)).series_id is None
+    # The occurrence the delete was aimed at is gone; earlier ones stay as one-offs.
+    assert await get_slot(db, sample_user.id, monday.id) is None
+    assert (await get_slot(db, sample_user.id, tuesday.id)).series_id is None
 
 
 async def test_recurring_slot_rejects_linked_tasks(db, sample_user):

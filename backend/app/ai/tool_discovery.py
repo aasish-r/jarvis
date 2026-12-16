@@ -241,30 +241,43 @@ class ToolDiscovery:
     # -- search internals ---------------------------------------------------
 
     def _rank(self, query: str, domain: str | None, visible: list[Capability]) -> list[Capability]:
-        """Deterministic ranking: an exact tool name wins, else token overlap."""
+        """Deterministic ranking: an exact tool name wins, else token overlap.
+
+        A tool that matches more of the query's distinct words ranks first; the
+        weighted overlap (a name word counts 3, a description word 1) orders
+        tools that match as many, and the name is the stable tie-break. Breadth
+        leads because a strong match on some words must not bury the one tool
+        that matches all of them: "delete focus session" used to rank
+        ``planner.create_focus_session`` (two name words) and every other
+        domain's ``delete`` tool ahead of ``planner.delete_slot``, the only tool
+        that matched all three words, and it fell out of the six results
+        (2026-12-15, the turn ended in report_limitation).
+        """
         exact = self._find_exact(query, domain, visible)
         if exact is not None:
             return [exact]
-        query_tokens = [token for token in _tokens(query) if len(token) > 2]
+        query_tokens = list(dict.fromkeys(token for token in _tokens(query) if len(token) > 2))
         if not query_tokens:
             return []
-        scored: list[tuple[int, str, Capability]] = []
+        scored: list[tuple[int, int, str, Capability]] = []
         for capability in visible:
             if domain is not None and _domain(capability) != domain:
                 continue
             name_tokens = set(_tokens(capability.name))
             description_tokens = set(_tokens(capability.description))
             score = 0
+            breadth = 0
             for token in query_tokens:
                 if token in name_tokens:
                     score += 3
+                    breadth += 1
                 elif token in description_tokens:
                     score += 1
+                    breadth += 1
             if score:
-                scored.append((score, capability.name, capability))
-        # Highest overlap first; alphabetical name is the stable tie-break.
-        scored.sort(key=lambda item: (-item[0], item[1]))
-        return [capability for _, _, capability in scored]
+                scored.append((breadth, score, capability.name, capability))
+        scored.sort(key=lambda item: (-item[0], -item[1], item[2]))
+        return [capability for _, _, _, capability in scored]
 
     def _find_exact(
         self, query: str, domain: str | None, visible: list[Capability]

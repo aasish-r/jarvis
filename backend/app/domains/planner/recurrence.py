@@ -21,7 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core import recurrence as core_recurrence
 from app.core.recurrence import FREQUENCIES, RecurrenceRule
 from app.core.time import user_tz
-from app.domains.planner.models import SlotSeries, TimeBlock
+from app.domains.planner.models import DELETED_STATUS, SlotSeries, TimeBlock
 
 logger = logging.getLogger(__name__)
 
@@ -112,21 +112,35 @@ def _naive_utc(value: datetime) -> datetime:
     return value if value.tzinfo is None else value.astimezone(UTC).replace(tzinfo=None)
 
 
-async def _existing_starts(
+async def _existing_occurrences(
     db: AsyncSession, series: SlotSeries, dates: list[date], tz
-) -> set[datetime]:
+) -> tuple[set[datetime], set[date]]:
+    """The series' starts already in the window, and the local days the owner deleted.
+
+    Every row counts as existing whatever its status, so a cancelled or deleted
+    occurrence is never materialized again at the same start. A deleted
+    occurrence also keeps its whole local day empty (ADR-0064): when the
+    series' time later changes, the day the owner deleted stays deleted instead
+    of coming back at the new time.
+    """
     first = datetime.combine(min(dates), time(0, 0, 0), tzinfo=tz).astimezone(UTC)
     last = datetime.combine(max(dates) + timedelta(days=1), time(0, 0, 0), tzinfo=tz).astimezone(
         UTC
     )
     result = await db.execute(
-        select(TimeBlock.starts_at).where(
+        select(TimeBlock.starts_at, TimeBlock.status).where(
             TimeBlock.series_id == series.id,
             TimeBlock.starts_at >= first,
             TimeBlock.starts_at < last,
         )
     )
-    return {_naive_utc(row[0]) for row in result.all()}
+    starts: set[datetime] = set()
+    deleted_days: set[date] = set()
+    for starts_at, status in result.all():
+        starts.add(_naive_utc(starts_at))
+        if status == DELETED_STATUS:
+            deleted_days.add(_naive_utc(starts_at).replace(tzinfo=UTC).astimezone(tz).date())
+    return starts, deleted_days
 
 
 async def _materialize_dates(
@@ -137,11 +151,11 @@ async def _materialize_dates(
     from app.domains.planner.service import sync_slot_notifications
 
     tz = await user_tz(db, user_id)
-    existing = await _existing_starts(db, series, dates, tz)
+    existing, deleted_days = await _existing_occurrences(db, series, dates, tz)
     created = 0
     for day in dates:
         starts_at = datetime.combine(day, series.start_time, tzinfo=tz).astimezone(UTC)
-        if _naive_utc(starts_at) in existing:
+        if _naive_utc(starts_at) in existing or day in deleted_days:
             continue
         block = TimeBlock(
             id=str(uuid.uuid4()),

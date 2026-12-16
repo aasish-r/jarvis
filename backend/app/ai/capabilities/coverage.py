@@ -293,6 +293,9 @@ DOMAIN_COVERAGE: Mapping[str, Coverage] = {
     "memory": Covered(primary_write="memory.remember"),
     "notes": Covered(primary_write="notes.add"),
     "nutrition": Covered(primary_write="nutrition.log_meal"),
+    # Two writes end a slot (ADR-0064): planner.cancel_slot records a drop,
+    # planner.delete_slot (destructive) removes it as if it never existed and is
+    # undone by the hidden planner.restore_deleted_slot.
     "planner": Covered(primary_write="planner.create_slot"),
     "settings": Covered(primary_write="settings.update"),
     "sleep": Covered(primary_write="sleep.log"),

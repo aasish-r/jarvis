@@ -103,12 +103,14 @@ from app.ai.capabilities.nutrition import (
     update_nutrition_log_capability,
 )
 from app.ai.capabilities.planner import (
+    cancel_slot_capability,
     complete_slot_capability,
     create_focus_session_capability,
     create_slot_capability,
     delete_slot_capability,
     finish_focus_capability,
     resolve_session_capability,
+    restore_deleted_slot_capability,
     restore_session_capability,
     restore_slot_capability,
     show_day_capability,
@@ -240,6 +242,8 @@ def build_default_registry() -> CapabilityRegistry:
         create_slot_capability,
         update_slot_capability,
         delete_slot_capability,
+        restore_deleted_slot_capability,
+        cancel_slot_capability,
         restore_slot_capability,
         restore_session_capability,
         undo_focus_start_capability,

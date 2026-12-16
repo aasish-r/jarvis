@@ -9,6 +9,8 @@ it never creates a Conversation. Chat capabilities call the service directly, so
 they record nothing here: their call is already in the history.
 """
 
+from datetime import UTC
+
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.owner_acts import record_owner_act
@@ -26,15 +28,18 @@ async def _on_what(db: AsyncSession, block: TimeBlock) -> str:
 async def record_focus_act(db: AsyncSession, user_id: str, block: TimeBlock, verb: str) -> None:
     """Append "[In the app] I <verb> the focus session…" with local times.
 
-    ``verb`` is ``started``, ``finished`` or ``cancelled``. A block that is not a
-    focus session records nothing.
+    ``verb`` is ``started``, ``finished``, ``cancelled``, ``deleted`` or
+    ``restored`` (the Undo of a delete). A block that is not a focus session
+    records nothing.
     """
     if block.block_type != "focus":
         return
     tz = await user_tz(db, user_id)
 
     def clock(value) -> str:
-        return value.astimezone(tz).strftime("%H:%M")
+        # SQLite hands back naive datetimes; they are UTC.
+        aware = value if value.tzinfo is not None else value.replace(tzinfo=UTC)
+        return aware.astimezone(tz).strftime("%H:%M")
 
     what = await _on_what(db, block)
     if verb == "started":
@@ -45,6 +50,14 @@ async def record_focus_act(db: AsyncSession, user_id: str, block: TimeBlock, ver
             f"I finished the focus session{what} at {clock(ended)} "
             f"(it began at {clock(block.starts_at)})."
         )
+    elif verb in ("deleted", "restored"):
+        window = clock(block.starts_at)
+        if block.ends_at is not None:
+            window = f"{window}\u2013{clock(block.ends_at)}"
+        if verb == "deleted":
+            act = f"I deleted the focus session{what} ({window}); it should never have existed."
+        else:
+            act = f"I undid deleting the focus session{what} ({window}); it is back."
     else:
         act = f"I cancelled the planned focus session{what} at {clock(block.starts_at)}."
     await record_owner_act(db, user_id, act)

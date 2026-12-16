@@ -60,7 +60,7 @@ from app.domains.mental.schemas import (
     PauseTrackedItem,
     PauseWindow,
 )
-from app.domains.planner.models import TimeBlock
+from app.domains.planner.models import DELETED_STATUS, TimeBlock
 from app.domains.wellbeing.models import WellbeingDevice, WellbeingTrackedDomain
 
 logger = logging.getLogger(__name__)
@@ -288,7 +288,12 @@ async def _owned_block(db: AsyncSession, user_id: str, block_id: str | None) -> 
     if not block_id:
         return None
     block = await db.get(TimeBlock, block_id)
-    if block is None or block.user_id != user_id or block.block_type != "focus":
+    if (
+        block is None
+        or block.user_id != user_id
+        or block.block_type != "focus"
+        or block.status == DELETED_STATUS
+    ):
         return None
     return block
 

@@ -1,12 +1,17 @@
 """The planning Capabilities.
 
 These are thin wrappers over `app.domains.planner.service`: slot create /
-update / delete, completing or uncompleting a block, starting/finishing a focus
-session, and resolving a session check-in. Every write returns an `UndoSpec`
-pointing at a hidden restore capability (or at `planner.delete_slot` for a
-create), so the Conversation can offer a one-click undo (ADR-0001, ADR-0002).
-`planner.delete_slot` is destructive and stages a `PendingAction` for
-confirmation.
+update / cancel / delete, completing or uncompleting a block, starting/finishing
+a focus session, and resolving a session check-in. Every write returns an
+`UndoSpec` pointing at a hidden restore capability (or at `planner.delete_slot`
+for a create), so the Conversation can offer a one-click undo (ADR-0001,
+ADR-0002).
+
+Two different jobs end a slot (ADR-0064): `planner.cancel_slot` records that it
+did not happen (a drop the coach counts), `planner.delete_slot` removes it as if
+it never existed. `planner.delete_slot` is destructive and stages a
+`PendingAction` whose card names the slot; one slot's delete undoes through the
+hidden `planner.restore_deleted_slot`.
 
 There is deliberately no plan-the-day Capability: the board→Planner handoff is
 the planner domain's deterministic `POST /api/planner/suggest` read (no LLM).
@@ -22,10 +27,13 @@ from pydantic import BaseModel, Field
 from app.ai.capabilities.contract import (
     Capability,
     CapabilityContext,
+    CapabilityPreview,
     CapabilityResult,
+    ConfirmationItem,
     PermissionScope,
     UndoSpec,
     ViewReference,
+    typed_previewer,
     typed_runner,
 )
 from app.ai.capabilities.views import render
@@ -37,16 +45,19 @@ from app.domains.planner.schemas import (
     RecurrenceOut,
 )
 from app.domains.planner.service import (
+    cancel_slot,
     complete_slot,
     create_focus_session,
     create_session_feedback,
     create_slot,
     delete_slot,
     finish_focus_session,
+    get_deleted_slot,
     get_running_focus,
     get_session_feedback,
     get_slot,
     list_slots_for_day,
+    restore_deleted_slot,
     restore_session,
     restore_slot,
     start_focus_session,
@@ -326,7 +337,11 @@ async def _run_create_slot(context: CapabilityContext, params: CreateSlotInput) 
     return CapabilityResult(
         output=_slot_output(block, tz),
         views=[day_calendar_view(_local_day(block, tz))],
-        undo=UndoSpec(capability="planner.delete_slot", params={"block_id": block.id}),
+        # Undoing a create removes what it made: a repeating slot's whole series.
+        undo=UndoSpec(
+            capability="planner.delete_slot",
+            params={"block_id": block.id, "scope": "all" if block.series_id else "this"},
+        ),
     )
 
 
@@ -372,8 +387,9 @@ class UpdateSlotInput(BaseModel):
 
 # The slot columns a write cannot restore, declared once. The restorable set is
 # derived from the model; `planner.restore_slot` is the shared inverse every
-# slot write points at.
-_SLOT_NON_RESTORABLE = frozenset({"source", "snooze_count"})
+# slot write points at. A delete has its own inverse
+# (`planner.restore_deleted_slot`), so its marker never rides a snapshot.
+_SLOT_NON_RESTORABLE = frozenset({"source", "snooze_count", "status_before_delete"})
 
 
 def _slot_snapshot(block: TimeBlock) -> dict:
@@ -418,42 +434,81 @@ update_slot_capability = Capability(
 
 
 class DeleteSlotInput(BaseModel):
-    block_id: str = Field(description="Id of the slot to delete.")
-    reason: str | None = Field(default=None, max_length=4000, description="Optional reason.")
+    block_id: str = Field(description="Id of the slot or focus session to delete.")
     scope: Literal["this", "following", "all"] | None = Field(
-        default=None, description="this, following, or all occurrences."
+        default=None,
+        description="For a repeating slot: this (default), following, or all occurrences.",
     )
 
 
 class DeleteSlotOutput(BaseModel):
     block_id: str
     title: str
+    scope: str
+    # The status the slot had before it was deleted (e.g. done for a logged session).
+    was: str
+
+
+def _delete_window(block: TimeBlock, tz: ZoneInfo) -> str:
+    """'Mon 14 Dec, 16:31–16:49' — the local day and clock the card names."""
+    start = _as_utc(block.starts_at).astimezone(tz)
+    window = f"{start.strftime('%a %d %b')}, {start.strftime('%H:%M')}"
+    if block.ends_at is not None:
+        window += f"\u2013{_as_utc(block.ends_at).astimezone(tz).strftime('%H:%M')}"
+    return window
+
+
+def _delete_summary(block: TimeBlock, scope: str, tz: ZoneInfo) -> str:
+    """The confirmation copy: which slot, when, and what a series scope also does."""
+    kind = "focus session" if block.block_type == "focus" else "slot"
+    if block.status == "in_progress":
+        kind = "running focus session"
+    what = f"Delete the {kind} '{block.title}' ({_delete_window(block, tz)})"
+    if scope == "following":
+        return f"{what} and every later occurrence; the repeat stops there"
+    if scope == "all":
+        return f"{what} and the whole repeat; earlier occurrences stay in your history"
+    return f"{what}; it disappears from your day, focus stats and momentum"
+
+
+@typed_previewer(DeleteSlotInput)
+async def _preview_delete_slot(
+    context: CapabilityContext, params: DeleteSlotInput
+) -> CapabilityPreview:
+    block = await get_slot(context.db, context.user_id, params.block_id)
+    if block is None:
+        # Already gone: say so instead of staging a card for a no-op.
+        return CapabilityPreview(
+            summary="That slot no longer exists, so there is nothing to delete.",
+            stage=False,
+        )
+    tz = await user_tz(context.db, context.user_id)
+    return CapabilityPreview(
+        summary=_delete_summary(block, params.scope or "this", tz),
+        items=[ConfirmationItem(id=block.id, label=block.title)],
+    )
 
 
 @typed_runner(DeleteSlotInput)
 async def _run_delete_slot(context: CapabilityContext, params: DeleteSlotInput) -> CapabilityResult:
     block = await _load_slot(context, params.block_id)
-    # Snapshot before the cancel so the undo can restore the prior status.
-    undo = UndoSpec(
-        capability="planner.restore_slot",
-        params={
-            "block_id": block.id,
-            "status": block.status,
-            "cancellation_reason": jsonable(block.cancellation_reason),
-        },
-    )
-    title = block.title
+    scope = params.scope or "this"
     tz = await user_tz(context.db, context.user_id)
-    await delete_slot(
-        context.db,
-        context.user_id,
-        block,
-        scope=params.scope or "this",
-        reason=params.reason,
+    day = _local_day(block, tz)
+    was = block.status
+    await delete_slot(context.db, context.user_id, block, scope=scope)
+    # One slot comes back whole on Undo. A series scope also ends or removes the
+    # repeat, which has no faithful inverse, so it offers none (the card says so).
+    undo = (
+        UndoSpec(capability="planner.restore_deleted_slot", params={"block_id": block.id})
+        if scope == "this"
+        else None
     )
     return CapabilityResult(
-        output=DeleteSlotOutput(block_id=block.id, title=title).model_dump(),
-        views=[day_calendar_view(_local_day(block, tz))],
+        output=DeleteSlotOutput(
+            block_id=block.id, title=block.title, scope=scope, was=was
+        ).model_dump(),
+        views=[day_calendar_view(day)],
         undo=undo,
     )
 
@@ -462,13 +517,101 @@ delete_slot_capability = Capability(
     name="planner.delete_slot",
     label="Delete slot",
     description=(
-        "Cancel/delete a planner slot (one occurrence by default; scope selects "
-        "the series). Destructive: requires confirmation; undoable."
+        "Delete (remove) a slot, block or focus session outright, as if it never "
+        "existed: any status, including a done focus session logged by mistake or "
+        "the running one. It disappears from the day, focus stats, momentum and the "
+        "coach. For 'remove it', 'delete it', 'that was a mistake'. If it just "
+        "didn't happen (skipped, dropped), search 'cancel slot' instead. Scope "
+        "following/all also ends a repeat. Destructive: requires confirmation; one "
+        "slot is undoable."
     ),
     input_schema=DeleteSlotInput,
     output_schema=DeleteSlotOutput,
     permission_scope=PermissionScope.destructive,
     run=_run_delete_slot,
+    preview=_preview_delete_slot,
+)
+
+
+class RestoreDeletedSlotInput(BaseModel):
+    block_id: str = Field(description="Id of the deleted slot to bring back.")
+
+
+@typed_runner(RestoreDeletedSlotInput)
+async def _run_restore_deleted_slot(
+    context: CapabilityContext, params: RestoreDeletedSlotInput
+) -> CapabilityResult:
+    block = await get_deleted_slot(context.db, context.user_id, params.block_id)
+    if block is None:
+        # Already back (a second Undo) is the stated outcome; unknown is an error.
+        block = await _load_slot(context, params.block_id)
+    else:
+        block = await restore_deleted_slot(context.db, context.user_id, block)
+    tz = await user_tz(context.db, context.user_id)
+    return CapabilityResult(
+        output=_slot_output(block, tz), views=[day_calendar_view(_local_day(block, tz))]
+    )
+
+
+restore_deleted_slot_capability = Capability(
+    name="planner.restore_deleted_slot",
+    description=(
+        "Internal: bring back a deleted planner slot with the status it had. Used "
+        "only to undo planner.delete_slot and never called directly."
+    ),
+    input_schema=RestoreDeletedSlotInput,
+    output_schema=SlotMutationOutput,
+    permission_scope=PermissionScope.write,
+    run=_run_restore_deleted_slot,
+    hidden=True,
+)
+
+
+class CancelSlotInput(BaseModel):
+    block_id: str = Field(description="Id of the planned slot that won't or didn't happen.")
+    reason: str | None = Field(
+        default=None, max_length=4000, description="Why, in the user's words; optional."
+    )
+
+
+@typed_runner(CancelSlotInput)
+async def _run_cancel_slot(context: CapabilityContext, params: CancelSlotInput) -> CapabilityResult:
+    block = await _load_slot(context, params.block_id)
+    if block.status != "planned":
+        raise ValueError(
+            f"That slot is {block.status}; only a planned slot can be dropped. To remove "
+            "it entirely, search 'delete slot'."
+        )
+    undo = UndoSpec(
+        capability="planner.restore_slot",
+        params={
+            "block_id": block.id,
+            "status": block.status,
+            "cancellation_reason": jsonable(block.cancellation_reason),
+        },
+    )
+    block = await cancel_slot(context.db, context.user_id, block, reason=params.reason)
+    tz = await user_tz(context.db, context.user_id)
+    return CapabilityResult(
+        output=_slot_output(block, tz),
+        views=[day_calendar_view(_local_day(block, tz))],
+        undo=undo,
+    )
+
+
+cancel_slot_capability = Capability(
+    name="planner.cancel_slot",
+    label="Drop slot",
+    description=(
+        "Drop (cancel, skip) a planned slot that won't or didn't happen, with an "
+        "optional reason; it stays in the day's record as dropped. To delete one "
+        "as if it never existed, search 'delete slot'. Applies immediately; "
+        "undoable."
+    ),
+    input_schema=CancelSlotInput,
+    output_schema=SlotMutationOutput,
+    permission_scope=PermissionScope.write,
+    run=_run_cancel_slot,
 )
 
 

@@ -107,7 +107,7 @@ def test_slot_capability_input_schemas_require_their_key_fields():
 
 
 @pytest.mark.asyncio
-async def test_create_slot_capability_persists_and_undo_cancels(db, sample_user):
+async def test_create_slot_capability_persists_and_undo_deletes(db, sample_user):
     result = await _create_slot(db, sample_user)
 
     block = await get_slot(db, sample_user.id, result.output["block_id"])
@@ -115,13 +115,16 @@ async def test_create_slot_capability_persists_and_undo_cancels(db, sample_user)
     assert block.status == "planned"
     assert block.title == "Original block"
     assert result.undo.capability == "planner.delete_slot"
-    assert result.undo.params == {"block_id": block.id}
+    assert result.undo.params == {"block_id": block.id, "scope": "this"}
 
     await _apply_undo(db, sample_user, result)
 
-    cancelled = await get_slot(db, sample_user.id, block.id)
-    assert cancelled.status == "cancelled"
-    assert await list_slots_for_day(db, sample_user.id, date_type(2026, 9, 20)) == []
+    # Undoing a create removes the slot; it is not left behind as a drop.
+    assert await get_slot(db, sample_user.id, block.id) is None
+    assert (
+        await list_slots_for_day(db, sample_user.id, date_type(2026, 9, 20), include_cancelled=True)
+        == []
+    )
 
 
 @pytest.mark.asyncio
@@ -189,24 +192,20 @@ async def test_update_slot_capability_changes_fields_and_undo_restores(db, sampl
 
 
 @pytest.mark.asyncio
-async def test_delete_slot_capability_cancels_and_undo_restores(db, sample_user):
+async def test_delete_slot_capability_deletes_and_undo_brings_it_back(db, sample_user):
     created = await _create_slot(db, sample_user)
     block_id = created.output["block_id"]
 
     result = (
         await _registry()
         .get("planner.delete_slot")
-        .run(
-            _context(db, sample_user),
-            DeleteSlotInput(block_id=block_id, reason="Changed plans"),
-        )
+        .run(_context(db, sample_user), DeleteSlotInput(block_id=block_id))
     )
 
-    cancelled = await get_slot(db, sample_user.id, block_id)
-    assert cancelled.status == "cancelled"
-    assert cancelled.cancellation_reason == "Changed plans"
-    assert result.undo.capability == "planner.restore_slot"
-    assert result.undo.params["status"] == "planned"
+    assert await get_slot(db, sample_user.id, block_id) is None
+    assert result.output["was"] == "planned"
+    assert result.undo.capability == "planner.restore_deleted_slot"
+    assert result.undo.params == {"block_id": block_id}
 
     await _apply_undo(db, sample_user, result)
 

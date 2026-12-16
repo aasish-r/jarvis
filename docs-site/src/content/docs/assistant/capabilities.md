@@ -87,7 +87,8 @@ More about this area: [Calendar and focus](/modules/calendar/).
 | `planner.create_focus_session` | Log a past focus session of a known length (duration_minutes and start/end; never invent one), recorded done. | Does it right away |
 | `planner.create_slot` | Plan a slot (focus or meeting) at a start/end, with optional tasks or goal. | Does it right away |
 | `planner.update_slot` | Update a slot — attach, add, or remove tasks on a running focus session — plus its title, time, type, life area, effort, notes, goal. | Does it right away |
-| `planner.delete_slot` | Cancel/delete a planner slot (one occurrence by default; scope selects the series). | Asks you first |
+| `planner.delete_slot` | Delete (remove) a slot, block or focus session outright, as if it never existed. | Asks you first |
+| `planner.cancel_slot` | Drop (cancel, skip) a planned slot that won't or didn't happen, with an optional reason. | Does it right away |
 
 ### Goals
 
@@ -281,6 +282,6 @@ Some parts of Jarvis have no assistant access on purpose. You can still use them
 
 ## Numbers
 
-- 92 actions the assistant can choose from.
-- 31 more are hidden helpers it uses only to undo a change.
+- 93 actions the assistant can choose from.
+- 32 more are hidden helpers it uses only to undo a change.
 - 20 areas covered, 12 left out on purpose (most of those are internal plumbing).

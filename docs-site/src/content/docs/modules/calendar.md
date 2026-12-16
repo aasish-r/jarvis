@@ -45,8 +45,10 @@ Jarvis also keeps a weekly timetable (sleep, work, focus windows) that it uses b
 - "I just did a one-hour focus session ending now."
 - "Start a focus session, I'm working on the report."
 - "I finished that block."
+- "Skip my 3pm block, I'm too tired." (drops it, with your reason)
+- "Delete that focus session, it was a mistake." (removes it everywhere)
 
-Changes apply straight away with an **Undo** button. Cancelling or deleting a slot shows a **Confirm** card first. Jarvis only logs a focus session when you give it the length. See [How Jarvis asks before acting](/start/trust-and-privacy/).
+Changes apply straight away with an **Undo** button. Deleting a slot shows a **Confirm** card first; deleting one slot can still be undone afterwards, deleting the rest of a repeat cannot. Jarvis only logs a focus session when you give it the length. See [How Jarvis asks before acting](/start/trust-and-privacy/).
 
 See [everything the assistant can do](/assistant/capabilities/).
 
@@ -56,3 +58,4 @@ See [everything the assistant can do](/assistant/capabilities/).
 - **Focus session**: a focus block you worked through, live or logged afterward.
 - **Check-in**: the single prompt after a focus block ends.
 - **Dropped**: a block that ended without being done. Cancelling counts as dropping it.
+- **Deleted**: a slot that should never have existed, such as a focus session logged by mistake. It disappears from the day, the Focus page, momentum and the coach, and is not counted as dropped.

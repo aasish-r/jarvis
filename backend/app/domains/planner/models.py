@@ -27,7 +27,13 @@ if TYPE_CHECKING:
     from app.domains.tasks.models import Task
 
 LifeArea = Literal["work", "personal"]
+# The statuses a live block can have; every read and every payload speaks these.
 SessionStatus = Literal["planned", "in_progress", "done", "cancelled"]
+#: A deleted block (ADR-0064): the row stays as a tombstone so Undo can bring it
+#: back and a deleted series occurrence is never re-materialized. Reads that list
+#: statuses explicitly never see it; ``status_before_delete`` keeps what Undo
+#: restores.
+DELETED_STATUS = "deleted"
 
 # M:N junction table — no payload columns (D-08).
 time_block_tasks = Table(
@@ -88,7 +94,7 @@ class TimeBlock(Base):
     __tablename__ = "time_blocks"
     __table_args__ = (
         CheckConstraint(
-            "status IN ('planned', 'in_progress', 'done', 'cancelled')",
+            "status IN ('planned', 'in_progress', 'done', 'cancelled', 'deleted')",
             name="ck_time_blocks_status",
         ),
         Index("ix_time_blocks_user_starts", "user_id", "starts_at"),
@@ -120,6 +126,8 @@ class TimeBlock(Base):
     starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     status: Mapped[str] = mapped_column(String(50), nullable=False, default="planned")
+    # Set only while ``status`` is ``deleted``: the status Undo puts back.
+    status_before_delete: Mapped[str | None] = mapped_column(String(50), nullable=True)
     snooze_count: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default="0"
     )

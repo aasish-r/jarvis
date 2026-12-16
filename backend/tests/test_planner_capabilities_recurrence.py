@@ -101,7 +101,7 @@ async def test_create_focus_session_plans_a_window_that_ends_later(db, sample_us
     assert result.views[0].component_id == "planner.dayCalendar"
 
 
-async def test_logged_focus_session_undo_cancels_the_block(db, sample_user):
+async def test_logged_focus_session_undo_deletes_the_block(db, sample_user):
     result = await _run(
         db,
         sample_user,
@@ -114,9 +114,9 @@ async def test_logged_focus_session_undo_cancels_the_block(db, sample_user):
 
     await undo.run(_context(db, sample_user), undo.input_schema.model_validate(result.undo.params))
 
-    block = await get_slot(db, sample_user.id, result.output["block_id"])
-    assert block is not None
-    assert block.status == "cancelled"
+    # Undoing a mislogged session removes it; it must not linger as a drop the
+    # coach would count as a miss (ADR-0064).
+    assert await get_slot(db, sample_user.id, result.output["block_id"]) is None
 
 
 async def test_create_focus_session_derives_the_end_from_a_past_start(db, sample_user):

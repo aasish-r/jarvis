@@ -114,7 +114,7 @@ The set of View Components the Assistant currently shows in the Side Panel for t
 _Avoid_: Focus, view set, results (Focus collides with focus sessions).
 
 **Slot**:
-A planned time block on the Planner (`time_blocks`; a repeating slot is a `slot_series` plus its materialized occurrences). It has one of two kinds: a **focus block** is work the day asks of you — a coaching day item with an end-of-slot check-in and a focus-trend entry — and a **meeting** is a fixed-time block that is the shape of the day rather than work you keep or drop. Tasks attach to either kind, and the kind is not derived from the content. `task`, `break` and `personal` were retired as kinds (ADR-0050).
+A planned time block on the Planner (`time_blocks`; a repeating slot is a `slot_series` plus its materialized occurrences). It has one of two kinds: a **focus block** is work the day asks of you — a coaching day item with an end-of-slot check-in and a focus-trend entry — and a **meeting** is a fixed-time block that is the shape of the day rather than work you keep or drop. Tasks attach to either kind, and the kind is not derived from the content. `task`, `break` and `personal` were retired as kinds (ADR-0050). A slot ends one of two ways besides done: **cancelled** (a drop: it did not happen, it stays in the record with its reason) or **deleted** (it should never have existed: it leaves every surface and Undo brings it back; ADR-0064).
 _Avoid_: Event, calendar entry (a Google Calendar event is a separate read), block type, task block.
 
 **Focus session**:

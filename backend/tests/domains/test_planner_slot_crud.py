@@ -298,10 +298,10 @@ async def test_update_slot_task_ids(client, auth_and_user, task_id):
     assert body["tasks"][0]["id"] == task_b_id
 
 
-# ---- Cancel slot (soft) ----
+# ---- Delete slot ----
 
 
-async def test_cancel_slot_soft(client, auth_and_user, task_id):
+async def test_delete_slot_leaves_linked_tasks_scheduled(client, auth_and_user, task_id):
     headers, _ = auth_and_user
     # Create slot with task.
     create_res = await client.post(
@@ -317,7 +317,7 @@ async def test_cancel_slot_soft(client, auth_and_user, task_id):
     assert create_res.status_code == 200, create_res.text
     slot_id = create_res.json()["id"]
 
-    # Cancel the slot.
+    # Delete the slot.
     del_res = await client.delete(f"/api/planner/slots/{slot_id}", headers=headers)
     assert del_res.status_code == 200
     assert del_res.json() == {"ok": True}
@@ -724,7 +724,14 @@ async def test_delete_slot_declares_day_plan_effect(client, auth_and_user):
 
     del_res = await client.delete(f"/api/planner/slots/{slot_id}", headers=headers)
     assert del_res.status_code == 200, del_res.text
-    assert del_res.headers.get("x-data-effects") == "dayPlan:2026-05-26"
+    # A deleted slot leaves every surface that counts it: the day, momentum,
+    # the coach's day loop and the Focus page (ADR-0064).
+    assert set(del_res.headers.get("x-data-effects", "").split(",")) == {
+        "dayPlan:2026-05-26",
+        "momentum:2026-05-26",
+        "coaching",
+        "mental",
+    }
 
 
 async def test_complete_slot_declares_day_plan_and_momentum(client, auth_and_user):

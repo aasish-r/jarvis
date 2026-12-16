@@ -180,6 +180,19 @@ ASSISTANT_SYSTEM_PROMPT += (
     "dropped. A note is not a lesson: save a lesson with memory__remember."
 )
 
+# Two jobs end a planner slot (ADR-0064): a drop records it did not happen, a
+# delete removes it as if it never existed. Both tools are non-core, so the
+# prose names the search, not the tool (prompt coherence). On 2026-12-15 "Delete
+# this small focus session" ended in report_limitation: the search the model ran
+# did not surface the delete tool, and the model concluded it had none.
+ASSISTANT_SYSTEM_PROMPT += (
+    " A slot or focus session the user wants deleted or removed — including a "
+    "done session logged by mistake or the running one — can be deleted: find "
+    "its id with planner__show_day, then search for 'delete slot' and use that "
+    "tool. When the user says a planned slot didn't or won't happen (skipped, "
+    "dropped, missed), search for 'cancel slot' instead, which keeps it as a drop."
+)
+
 # How many model steps one turn may take before it must answer. A realistic
 # multi-intent ask is not "call a tool, then answer": discovery costs a step, the
 # loaded tool costs another, a second tool or a claim correction costs another,

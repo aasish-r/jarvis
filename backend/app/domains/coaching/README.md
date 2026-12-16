@@ -485,7 +485,13 @@ reason live on the item the user acted on:
 - **Web cancel.** The block's X opens the compact cancel popover, which writes
   `POST /api/planner/slots/{id}/cancel` `{reason?, scope}` — `this` cancels the
   occurrence, `following`/`all` cancel it and end/delete the series through the
-  planner's scoped delete. `DELETE /slots/{id}` remains for the Assistant.
+  planner's `end_series_from`. The Assistant drops a block with
+  `planner.cancel_slot`.
+- **A deleted block is not an item (ADR-0064).** `DELETE /api/planner/slots/{id}`
+  (and `planner.delete_slot`) removes a slot that should never have existed. It
+  is not a drop: it never appears in `list_day_items`, the day line,
+  plan-vs-actual, the reasons or the weekly counts, `day_item_for_ref` and the
+  resolver treat its id as not found, and focus history ignores it.
 - **`plan_vs_actual(...)`** reports planned minutes (non-cancelled blocks that
   day) and **away** minutes: cached calendar busy time overlapping those blocks.
   It never reads focus ratings or attention telemetry and its label never claims

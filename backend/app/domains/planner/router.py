@@ -44,12 +44,15 @@ from app.domains.planner.service import (
     create_slot,
     delete_session_feedback,
     delete_slot,
+    end_series_from,
     finish_focus_session,
+    get_deleted_slot,
     get_session_feedback,
     get_slot,
     list_due_tasks,
     list_slots_for_day,
     momentum,
+    restore_deleted_slot,
     save_feedback_lesson,
     snooze_slot,
     start_focus_session,
@@ -207,22 +210,52 @@ async def update_slot_route(
 
 
 @router.delete("/slots/{slot_id}")
-async def cancel_slot_route(
+async def delete_slot_route(
     slot_id: str,
     scope: Literal["this", "following", "all"] = Query(default="this"),
-    reason: str | None = Query(default=None),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    """Delete a slot of any status, as if it never existed (ADR-0064).
+
+    Not the cancel gesture (``POST /slots/{id}/cancel`` records a drop): the
+    slot leaves the day, coaching, focus trends and momentum. ``scope`` is
+    ``this`` (undo with ``POST /slots/{id}/restore``), ``following`` or ``all``
+    for a series occurrence; a series scope on a one-off slot is ``409``.
+    """
     block = await get_slot(db, current_user.id, slot_id)
     if not block:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Slot not found")
     try:
-        await delete_slot(db, current_user.id, block, scope=scope, reason=reason)
+        await delete_slot(db, current_user.id, block, scope=scope)
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e)) from e
+    await record_focus_act(db, current_user.id, block, "deleted")
     await db.commit()
     return {"ok": True}
+
+
+@router.post("/slots/{slot_id}/restore", response_model=TimeBlockOut)
+async def restore_slot_route(
+    slot_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Undo a delete: the slot comes back with the status it had.
+
+    ``404`` unless the slot is the owner's and deleted; ``409`` when it was the
+    running focus session and another session has started since.
+    """
+    block = await get_deleted_slot(db, current_user.id, slot_id)
+    if not block:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Slot not found")
+    try:
+        restored = await restore_deleted_slot(db, current_user.id, block)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e)) from e
+    await record_focus_act(db, current_user.id, restored, "restored")
+    await db.commit()
+    return await _slot_out(db, current_user.id, restored)
 
 
 @router.post("/slots/{slot_id}/complete", response_model=CompletionOut)
@@ -308,8 +341,8 @@ async def _cancel_or_raise(
     """The cancel gesture: record the reason, and end the recurrence if asked.
 
     ``this`` cancels the one occurrence; ``following``/``all`` also end the
-    series through the planner's own scoped delete, while the occurrence itself
-    keeps the cancelled status and reason (the gesture writes the record).
+    series through ``end_series_from``, while the occurrence itself keeps the
+    cancelled status and reason (the gesture writes the record).
     """
     block = await get_slot(db, user_id, slot_id)
     if not block:
@@ -317,9 +350,11 @@ async def _cancel_or_raise(
     if block.status != "planned":
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Slot already changed")
     try:
+        if scope in ("following", "all") and block.series_id is None:
+            raise ValueError("This slot isn't part of a repeating series.")
         await cancel_slot(db, user_id, block, reason=reason)
         if scope in ("following", "all"):
-            await delete_slot(db, user_id, block, scope=scope, reason=reason)
+            await end_series_from(db, user_id, block, scope=scope)
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e)) from e
     await record_focus_act(db, user_id, block, "cancelled")

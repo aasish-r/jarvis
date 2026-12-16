@@ -25,7 +25,13 @@ from app.domains.memory.service import (
     update_memory,
 )
 from app.domains.notifications.service import cancel_by_ref, schedule, send_focus_window
-from app.domains.planner.models import SessionFeedback, SlotSeries, TimeBlock, time_block_tasks
+from app.domains.planner.models import (
+    DELETED_STATUS,
+    SessionFeedback,
+    SlotSeries,
+    TimeBlock,
+    time_block_tasks,
+)
 from app.domains.planner.recurrence import (
     cadence_label,
     ensure_series_materialized,
@@ -315,11 +321,29 @@ async def _derive_slot_title(
 
 
 async def get_slot(db: AsyncSession, user_id: str, slot_id: str) -> TimeBlock | None:
-    """Fetch a single slot by id + user_id."""
+    """Fetch a single live slot by id + user_id; a deleted slot is not found."""
     result = await db.execute(
         select(TimeBlock)
         .options(selectinload(TimeBlock.series))
-        .where(TimeBlock.id == slot_id, TimeBlock.user_id == user_id)
+        .where(
+            TimeBlock.id == slot_id,
+            TimeBlock.user_id == user_id,
+            TimeBlock.status != DELETED_STATUS,
+        )
+    )
+    return result.scalar_one_or_none()
+
+
+async def get_deleted_slot(db: AsyncSession, user_id: str, slot_id: str) -> TimeBlock | None:
+    """Fetch a deleted slot by id + user_id (the one read Undo needs)."""
+    result = await db.execute(
+        select(TimeBlock)
+        .options(selectinload(TimeBlock.series))
+        .where(
+            TimeBlock.id == slot_id,
+            TimeBlock.user_id == user_id,
+            TimeBlock.status == DELETED_STATUS,
+        )
     )
     return result.scalar_one_or_none()
 
@@ -374,6 +398,7 @@ async def _occurrence_on(
         .where(
             TimeBlock.user_id == user_id,
             TimeBlock.series_id == series_id,
+            TimeBlock.status != DELETED_STATUS,
             TimeBlock.starts_at >= start_local.astimezone(UTC),
             TimeBlock.starts_at < end_local.astimezone(UTC),
         )
@@ -537,6 +562,33 @@ async def _delete_future_planned_from(
     return len(blocks)
 
 
+async def _carry_deleted_days(
+    db: AsyncSession,
+    user_id: str,
+    series: SlotSeries,
+    new_series: SlotSeries,
+    from_date: date_type,
+) -> None:
+    """Move the old series' deleted occurrences from ``from_date`` onto its split.
+
+    A ``following`` edit continues the repeat as a new series; the days the
+    owner deleted in that range must stay deleted there too, so their tombstones
+    follow (the materializer skips a day that holds one).
+    """
+    start_utc, _ = await day_bounds(db, user_id, from_date)
+    result = await db.execute(
+        select(TimeBlock).where(
+            TimeBlock.user_id == user_id,
+            TimeBlock.series_id == series.id,
+            TimeBlock.status == DELETED_STATUS,
+            TimeBlock.starts_at >= start_utc,
+        )
+    )
+    for block in result.scalars().all():
+        block.series_id = new_series.id
+    await db.flush()
+
+
 async def _update_future_planned_metadata(
     db: AsyncSession, user_id: str, series: SlotSeries, from_date: date_type
 ) -> None:
@@ -638,6 +690,7 @@ async def _split_series(
     series.end_date = occurrence_date - timedelta(days=1)
     await db.flush()
     await _delete_future_planned_from(db, user_id, series, occurrence_date)
+    await _carry_deleted_days(db, user_id, series, new_series, occurrence_date)
     through = max(occurrence_date, await today(db, user_id) + timedelta(days=2))
     await ensure_series_materialized(db, user_id, through)
     new_block = await _occurrence_on(db, user_id, new_series.id, occurrence_date, tz)
@@ -769,35 +822,130 @@ async def delete_series(db: AsyncSession, user_id: str, series: SlotSeries) -> i
     return len(future)
 
 
-async def delete_slot(
-    db: AsyncSession,
-    user_id: str,
-    block: TimeBlock,
-    *,
-    scope: str = "this",
-    reason: str | None = None,
-) -> TimeBlock:
-    """Delete one occurrence, the rest of a series, or the whole series."""
-    scope = scope if scope in ("this", "following", "all") else "this"
-    if scope == "this":
-        return await cancel_slot(db, user_id, block, reason=reason)
+async def end_series_from(db: AsyncSession, user_id: str, block: TimeBlock, *, scope: str) -> None:
+    """End the repeat at ``block``: ``following`` stops it there, ``all`` removes it.
+
+    ``following`` ends the series the day before this occurrence and removes the
+    later planned occurrences; ``all`` deletes the series (future planned
+    occurrences go, past ones stay as one-offs). The occurrence itself is left
+    as its caller wrote it: the cancel gesture keeps it as a drop, a delete has
+    already removed it. A slot that is not part of a series is a ``ValueError``.
+    """
+    if scope not in ("following", "all"):
+        raise ValueError(f"Unknown series scope '{scope}'.")
     if block.series_id is None:
         raise ValueError("This slot isn't part of a repeating series.")
     series = await _get_series(db, user_id, block.series_id)
     if series is None:
-        return await cancel_slot(db, user_id, block, reason=reason)
+        return
     if scope == "all":
         await delete_series(db, user_id, series)
-        # Series-wide deletes touch occurrences across days; declare the whole
-        # day-plan namespace rather than guessing which days changed.
-        write_effect(EffectResource.day_plan)
-        return block
-    occurrence_date = await _local_date(db, user_id, block)
-    series.end_date = occurrence_date - timedelta(days=1)
-    await db.flush()
-    await _delete_future_planned_from(db, user_id, series, occurrence_date)
-    logger.info("Slot series ended id=%s user=%s at=%s", series.id, user_id, occurrence_date)
+    else:
+        occurrence_date = await _local_date(db, user_id, block)
+        series.end_date = occurrence_date - timedelta(days=1)
+        await db.flush()
+        await _delete_future_planned_from(db, user_id, series, occurrence_date)
+        logger.info("Slot series ended id=%s user=%s at=%s", series.id, user_id, occurrence_date)
+    # Series-wide changes touch occurrences across days; declare the whole
+    # day-plan namespace rather than guessing which days changed.
     write_effect(EffectResource.day_plan)
+
+
+async def _emit_removal_effects(db: AsyncSession, user_id: str, block: TimeBlock) -> None:
+    """A slot leaving or rejoining the record dirties every surface that counts it."""
+    await _emit_day_effects(db, user_id, block, tasks=bool(block.tasks), momentum=True)
+    # The coaching day loop and the Focus page read the same blocks.
+    write_effect(EffectResource.coaching)
+    write_effect(EffectResource.mental)
+
+
+async def delete_slot(
+    db: AsyncSession, user_id: str, block: TimeBlock, *, scope: str = "this"
+) -> TimeBlock:
+    """Delete a slot: it should never have existed (ADR-0064).
+
+    Unlike ``cancel_slot`` (a record that the slot did not happen, counted as a
+    drop), a deleted slot leaves every surface: the day grid, the coaching day
+    loop, focus trends, momentum and the phone. Any status can be deleted,
+    including a done focus session logged by mistake and the running session.
+
+    The row stays as a tombstone with ``status="deleted"`` and the status it had
+    in ``status_before_delete``, so ``restore_deleted_slot`` can undo it and a
+    deleted series occurrence is never re-materialized. Pending reminders are
+    cancelled; a running (or currently covering) focus block sends the
+    ``focus_window`` hook so the phone stops its pause at once. Linked tasks keep
+    their links and scheduled day. ``following``/``all`` also end the series
+    through ``end_series_from``; a slot outside a series rejects them
+    (``ValueError``) before anything is written.
+    """
+    scope = scope or "this"
+    if scope not in ("this", "following", "all"):
+        raise ValueError(f"Unknown delete scope '{scope}'.")
+    if scope != "this" and block.series_id is None:
+        raise ValueError("This slot isn't part of a repeating series.")
+    if block.status == DELETED_STATUS:
+        return block
+
+    was_running = block.status == "in_progress"
+    block.status_before_delete = block.status
+    block.status = DELETED_STATUS
+    await db.flush()
+    now = datetime.now(UTC)
+    # Cancels every pending reminder; a focus block whose time covers now also
+    # wakes the phone's pause watcher.
+    await sync_slot_notifications(db, block, now=now)
+    if was_running and not (block.block_type == "focus" and _covers(block, now)):
+        # A running session past its planned end is still the one the phone
+        # watches: tell it the session is gone.
+        await send_focus_window(db, user_id, block.id)
+    if scope != "this":
+        await end_series_from(db, user_id, block, scope=scope)
+    await db.refresh(block)
+    logger.info(
+        "Slot deleted id=%s user=%s scope=%s was=%s",
+        block.id,
+        user_id,
+        scope,
+        block.status_before_delete,
+    )
+    await _emit_removal_effects(db, user_id, block)
+    return block
+
+
+async def restore_deleted_slot(db: AsyncSession, user_id: str, block: TimeBlock) -> TimeBlock:
+    """Undo a delete: the slot comes back with the status it had.
+
+    The reminders are rescheduled through ``sync_slot_notifications`` and the
+    same surfaces are declared stale. A session deleted while it ran comes back
+    running, unless another session started since; then it is a ``ValueError``
+    (the one-running invariant), and the slot stays deleted.
+    """
+    if block.status != DELETED_STATUS:
+        return block
+    status = block.status_before_delete or "planned"
+    if status == "in_progress" and await get_running_focus(db, user_id) is not None:
+        raise ValueError(
+            "Another focus session is running; finish it before bringing this one back."
+        )
+    block.status = status
+    block.status_before_delete = None
+    try:
+        async with db.begin_nested():
+            await db.flush()
+    except IntegrityError as exc:
+        # Another writer started a session between the check and the write; the
+        # savepoint rolled back, so reload the row as it still is (deleted).
+        await db.refresh(block)
+        raise ValueError(
+            "Another focus session is running; finish it before bringing this one back."
+        ) from exc
+    now = datetime.now(UTC)
+    await sync_slot_notifications(db, block, now=now)
+    if status == "in_progress" and not (block.block_type == "focus" and _covers(block, now)):
+        await send_focus_window(db, user_id, block.id)
+    await db.refresh(block)
+    logger.info("Slot undeleted id=%s user=%s status=%s", block.id, user_id, block.status)
+    await _emit_removal_effects(db, user_id, block)
     return block
 
 
@@ -1604,9 +1752,13 @@ async def get_session_feedback(
     db: AsyncSession, user_id: str, block_id: str
 ) -> SessionFeedback | None:
     result = await db.execute(
-        select(SessionFeedback).where(
+        select(SessionFeedback)
+        .join(TimeBlock, TimeBlock.id == SessionFeedback.time_block_id)
+        .where(
             SessionFeedback.time_block_id == block_id,
             SessionFeedback.user_id == user_id,
+            # A deleted slot's check-in goes with it (and comes back on Undo).
+            TimeBlock.status != DELETED_STATUS,
         )
     )
     return result.scalar_one_or_none()
