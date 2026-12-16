@@ -98,6 +98,8 @@ Suggested-times rule (user-approved, `suggest.build_suggested_plan`):
 - Registered View Components: `planner.dayCalendar` (Pane) and `planner.sessionResolution` (Pane). There is no `planner.dayPlan` proposal Pane: the board handoff renders its suggestion inline in the Planner.
 - Time grid is **48px per 30-minute row** (96px/hour); 15-minute blocks render at 24px and must not be visually clamped to 30 minutes (`TimeGrid.tsx`, `PaneDayGrid.tsx`, `ResizeHandle.tsx`).
 - A Pane may mount its own `DndContext`; the day-calendar Pane supports move/resize.
+- **Slot editor and create form** (`SlotEditor.tsx`, `ManualSlotPopover.tsx`) are placed by the shared `ui/anchoredPlacement.ts` (`useAnchoredPanel`): below the slot when the panel's full content height fits, else above, else capped and scrolling inside; clamped horizontally; re-placed on content resize, window resize and scroll. They (and the ui `Popover`) close on any outside `pointerdown` caught in the capture phase (`ui/useOutsidePress.ts`), so the grid cannot swallow the press; pressing the block that owns the open editor closes it. Escape also closes.
+- **Delete** (`DELETE /slots/{id}?scope=`, restore via `POST /slots/{id}/restore`): the editor and the day-calendar Pane popover carry a Delete control for every status, including done focus sessions. A single slot is removed at once with an Undo toast (`useDeleteSlot` in `hooks/usePlannerSlots.ts`); a repeating slot first asks this / following / all, with no Undo for following/all. It removes the slot outright; "Cancel slot" is the separate gesture that records it did not happen.
 
 ## Tests
 

@@ -1,9 +1,11 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
+import { useDeleteSlot } from "../hooks/usePlannerSlots";
+import { RecurrenceScopeDialog } from "../components/RecurrenceScopeDialog";
 import { formatLocalDate } from "../lib/dates";
 import { formatEffortCategory, formatTimeRange } from "../lib/plannerSlots";
 import { cadenceLabel } from "../lib/recurrence";
-import type { DayPlan, TimeBlockOut } from "../types/planner";
+import type { DayPlan, RecurrenceScope, TimeBlockOut } from "../types/planner";
 import {
   Button,
   Chip,
@@ -12,6 +14,7 @@ import {
   LoadingText,
   Popover,
   Text,
+  useToast,
 } from "../ui";
 import { useDayPlan } from "../hooks/useDayPlan";
 import {
@@ -71,6 +74,9 @@ export function DayCalendarPane({
     x: number;
     y: number;
   } | null>(null);
+  const { deleteSlot } = useDeleteSlot();
+  const toast = useToast();
+  const [deleteTarget, setDeleteTarget] = useState<TimeBlockOut | null>(null);
   const [cancelTarget, setCancelTarget] = useState<{
     block: TimeBlockOut;
     x: number;
@@ -185,6 +191,26 @@ export function DayCalendarPane({
    * (reason stored on the block). The old `delete_slot` view action is no
    * longer invoked here.
    */
+  async function runDelete(block: TimeBlockOut, scope: RecurrenceScope) {
+    try {
+      await deleteSlot(block, scope);
+    } catch {
+      toast({
+        message: "Couldn't delete the slot. Try again.",
+        tone: "danger",
+      });
+    }
+  }
+
+  function startDelete(block: TimeBlockOut) {
+    setOpen(null);
+    if (block.series_id) {
+      setDeleteTarget(block);
+    } else {
+      void runDelete(block, "this");
+    }
+  }
+
   function openCancel(block: TimeBlockOut, anchor: HTMLElement) {
     const rect = anchor.getBoundingClientRect();
     setOpen(null);
@@ -276,8 +302,16 @@ export function DayCalendarPane({
                 ))}
               </ul>
             )}
-            {open.block.status === "planned" && (
-              <div className="flex justify-end pt-1">
+            <div className="flex justify-end gap-1 pt-1">
+              <Button
+                variant="danger"
+                size="sm"
+                data-testid="slot-delete"
+                onClick={() => startDelete(open.block)}
+              >
+                Delete
+              </Button>
+              {open.block.status === "planned" && (
                 <Button
                   variant="danger"
                   size="sm"
@@ -288,11 +322,28 @@ export function DayCalendarPane({
                 >
                   Cancel block
                 </Button>
-              </div>
-            )}
+              )}
+            </div>
           </div>
         )}
       </Popover>
+
+      <RecurrenceScopeDialog
+        open={deleteTarget !== null}
+        action="delete"
+        occurrenceDate={
+          deleteTarget ? deleteTarget.starts_at.slice(0, 10) : undefined
+        }
+        occurrenceTime={
+          deleteTarget ? deleteTarget.starts_at.slice(11, 16) : undefined
+        }
+        onSelect={(scope) => {
+          const target = deleteTarget;
+          setDeleteTarget(null);
+          if (target) void runDelete(target, scope);
+        }}
+        onClose={() => setDeleteTarget(null)}
+      />
 
       {cancelTarget && (
         <CancelBlockPopover

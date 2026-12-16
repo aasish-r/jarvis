@@ -1,14 +1,12 @@
-import { useCallback } from "react";
+import { useCallback, useRef } from "react";
 import type { GoalResponse } from "../types/goals";
 import type { SlotCreateRequest, TaskSummaryOut } from "../types/planner";
-import { Button, IconButton } from "../ui";
+import { Button, IconButton, useAnchoredPanel, useOutsidePress } from "../ui";
 import { SlotFormFields } from "./SlotFormFields";
-import {
-  BLOCK_TYPES,
-  computePopoverPosition,
-  useSlotForm,
-  useViewportClamp,
-} from "../hooks/useSlotForm";
+import { BLOCK_TYPES, useSlotForm } from "../hooks/useSlotForm";
+
+const POPOVER_WIDTH = 280;
+const POPOVER_INSET = 60;
 
 interface Props {
   selectedDate: string;
@@ -41,23 +39,36 @@ export function ManualSlotPopover({
     onClose,
   });
 
-  const computePosition = useCallback(
-    (contentRect: DOMRect, hostRect: DOMRect | null) =>
-      computePopoverPosition(contentRect, hostRect, window.innerHeight),
-    [],
+  // Anchored to the time row it was opened on (its parent), a little in from
+  // the gutter; flips above or clamps near the viewport's bottom edge.
+  const ref = useRef<HTMLFormElement | null>(null);
+  const getAnchor = useCallback(() => {
+    const host = ref.current?.parentElement?.getBoundingClientRect();
+    return host ? { top: host.top, left: host.left + POPOVER_INSET } : null;
+  }, []);
+  const { ref: panelRef, style: positionStyle } =
+    useAnchoredPanel<HTMLFormElement>({
+      getAnchor,
+      width: POPOVER_WIDTH,
+      zIndex: 40,
+    });
+  const setRefs = useCallback(
+    (node: HTMLFormElement | null) => {
+      ref.current = node;
+      panelRef.current = node;
+    },
+    [panelRef],
   );
-  const { ref, style: positionStyle } = useViewportClamp<HTMLFormElement>(
-    { top: 0, left: 60, width: 280 },
-    computePosition,
-  );
+
+  useOutsidePress({ insideRefs: [ref], onDismiss: onClose });
 
   return (
     <form
-      ref={ref}
+      ref={setRefs}
       onSubmit={form.handleSubmit}
       onClick={(event) => event.stopPropagation()}
       onPointerDown={(event) => event.stopPropagation()}
-      className="absolute z-40 rounded-lg border border-border-default bg-bg-card p-3 shadow-floating"
+      className="fixed overflow-y-auto rounded-lg border border-border-default bg-bg-card p-3 shadow-floating"
       style={positionStyle}
       aria-label={`Create slot at ${initialStartTime}`}
     >

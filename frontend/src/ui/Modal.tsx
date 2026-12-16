@@ -52,6 +52,7 @@ export function Modal({
 
   return createPortal(
     <div
+      data-overlay-layer
       className="fixed inset-0 z-50 flex items-center justify-center bg-scrim px-4 py-4"
       onMouseDown={(event) => {
         if (closeOnBackdrop && event.target === event.currentTarget) {
