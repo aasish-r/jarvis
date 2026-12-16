@@ -40,10 +40,18 @@ export function useOutsidePress({
       if (!(target instanceof Node)) return;
       if (insideRef.current.some((ref) => ref.current?.contains(target)))
         return;
-      // A modal and its scrim belong to the dialog, not the page behind it.
+      // A modal stacked above the panel's owner (opened from it, portalled
+      // elsewhere) owns its own presses. A modal that contains the panel or its
+      // anchor is the panel's own context, so a press in it is outside.
+      const overlay =
+        target instanceof Element
+          ? target.closest('[aria-modal="true"], [data-overlay-layer]')
+          : null;
       if (
-        target instanceof Element &&
-        target.closest('[aria-modal="true"], [data-overlay-layer]')
+        overlay &&
+        !insideRef.current.some(
+          (ref) => ref.current && overlay.contains(ref.current),
+        )
       )
         return;
       dismissRef.current(event);

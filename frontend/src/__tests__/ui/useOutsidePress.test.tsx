@@ -59,3 +59,39 @@ describe("useOutsidePress", () => {
     expect(onDismiss).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("useOutsidePress with modals", () => {
+  function InModal({ onDismiss }: { onDismiss: () => void }) {
+    const ref = useRef<HTMLDivElement>(null);
+    useOutsidePress({ insideRefs: [ref], onDismiss });
+    return (
+      <div data-overlay-layer>
+        <div role="dialog" aria-modal="true">
+          <div ref={ref}>anchor</div>
+          <p>elsewhere in the modal</p>
+        </div>
+      </div>
+    );
+  }
+
+  it("treats a press elsewhere in a modal that contains the panel as outside", () => {
+    const onDismiss = vi.fn();
+    render(<InModal onDismiss={onDismiss} />);
+    fireEvent.pointerDown(screen.getByText("elsewhere in the modal"));
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores a press in a modal stacked above the panel", () => {
+    const onDismiss = vi.fn();
+    render(
+      <div>
+        <Panel onDismiss={onDismiss} />
+        <div role="dialog" aria-modal="true">
+          <p>other modal</p>
+        </div>
+      </div>,
+    );
+    fireEvent.pointerDown(screen.getByText("other modal"));
+    expect(onDismiss).not.toHaveBeenCalled();
+  });
+});
