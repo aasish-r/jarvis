@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Button } from "../ui";
 import type { ViewComponentProps } from "./registry";
 import { useViewActions } from "./ViewActionsContext";
 
@@ -13,6 +14,8 @@ export interface ConfirmationPayload extends Record<string, unknown> {
 /**
  * The structured confirmation for a destructive Capability. Approval executes
  * the paused action; rejection discards it. Never a natural-language "yes".
+ * It is the Assistant's question, so it renders in the Conversation transcript
+ * (AssistantConversation), on every route.
  */
 export function ConfirmationCard({
   payload,
@@ -49,7 +52,19 @@ export function ConfirmationCard({
         ? "Rejected."
         : payload.status === "expired"
           ? "Expired."
-          : null;
+          : done
+            ? "Handled."
+            : null;
+  const summary = payload.summary ?? "The Assistant needs your confirmation.";
+
+  // An answered question collapses to one quiet line.
+  if (resolvedLabel) {
+    return (
+      <p data-testid="confirmation-card" className="text-xs text-text-dim">
+        {summary} · {resolvedLabel}
+      </p>
+    );
+  }
 
   return (
     <div
@@ -57,35 +72,28 @@ export function ConfirmationCard({
       className="rounded-md border border-border-default bg-bg-card px-3 py-3 shadow-sm"
     >
       <p className="text-body-sm text-accent-umber">Confirm</p>
-      <p className="mt-1 text-sm text-text-primary">
-        {payload.summary ?? "The Assistant needs your confirmation."}
-      </p>
-      {resolvedLabel ? (
-        <p className="mt-2 text-xs text-text-dim">{resolvedLabel}</p>
-      ) : done ? (
-        <p className="mt-2 text-xs text-text-dim">Handled.</p>
-      ) : (
-        <div className="mt-3 flex items-center gap-2">
-          <button
-            type="button"
-            data-testid="confirm-approve"
-            onClick={() => void respond("approve")}
-            disabled={busy}
-            className="rounded bg-accent-umber px-3 py-1.5 text-xs text-text-oncard-dark transition-opacity disabled:opacity-50"
-          >
-            Approve
-          </button>
-          <button
-            type="button"
-            data-testid="confirm-reject"
-            onClick={() => void respond("reject")}
-            disabled={busy}
-            className="rounded-md border border-border-default px-3 py-1.5 text-xs text-text-secondary transition-colors hover:text-text-primary disabled:opacity-50"
-          >
-            Reject
-          </button>
-        </div>
-      )}
+      <p className="mt-1 text-sm text-text-primary">{summary}</p>
+      <div className="mt-3 flex items-center gap-2">
+        <Button
+          type="button"
+          size="sm"
+          data-testid="confirm-approve"
+          onClick={() => void respond("approve")}
+          disabled={busy}
+        >
+          Approve
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          data-testid="confirm-reject"
+          onClick={() => void respond("reject")}
+          disabled={busy}
+        >
+          Reject
+        </Button>
+      </div>
       {error && <p className="mt-2 text-xs text-accent-red">{error}</p>}
     </div>
   );

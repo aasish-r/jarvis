@@ -1,5 +1,4 @@
 import { useMemo, type ReactNode } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
 import { useConversation } from "../hooks/useConversation";
 import { ViewActionsProvider } from "../viewComponents";
 import { BoardCoachProvider } from "./BoardCoachContext";
@@ -15,35 +14,10 @@ export function ConversationSpineProvider({
   children: ReactNode;
 }) {
   const conversation = useConversation();
-  const location = useLocation();
-  const navigate = useNavigate();
 
-  /**
-   * A destructive view write comes back staged, with the confirmation as the
-   * new Panel Set. The Panel Set lives at `/` (a Workspace route shows the
-   * Workspace instead), so a write staged from a Workspace — a goal card's
-   * Delete — goes home to its confirm, the way a Money review and Clear do.
-   */
-  const invokeConversationAction = conversation.invokeAction;
-  const pathname = location.pathname;
-  const invokeAction = useMemo<typeof conversation.invokeAction>(
-    () => async (componentId, actionId, params) => {
-      const result = await invokeConversationAction(
-        componentId,
-        actionId,
-        params,
-      );
-      if (
-        result.status === "pending" &&
-        result.views?.length &&
-        pathname !== "/"
-      ) {
-        navigate("/");
-      }
-      return result;
-    },
-    [invokeConversationAction, pathname, navigate],
-  );
+  // A destructive view write comes back staged; the hook puts its confirmation
+  // in the Conversation, wherever the owner is, so there is nothing to route.
+  const invokeAction = conversation.invokeAction;
 
   // Split the per-token fields from the rest, so a streamed token re-renders
   // the transcript only, not the shell, the Side Panel or the bell.
@@ -58,6 +32,8 @@ export function ConversationSpineProvider({
     loading,
     panelSet,
     paneSeq,
+    unsavedConfirmations,
+    awaitingApproval,
     send,
     clear,
     startSuggestionReview,
@@ -73,6 +49,8 @@ export function ConversationSpineProvider({
       loading,
       panelSet,
       paneSeq,
+      unsavedConfirmations,
+      awaitingApproval,
       send,
       clear,
       startSuggestionReview,
@@ -88,6 +66,8 @@ export function ConversationSpineProvider({
       loading,
       panelSet,
       paneSeq,
+      unsavedConfirmations,
+      awaitingApproval,
       send,
       clear,
       startSuggestionReview,

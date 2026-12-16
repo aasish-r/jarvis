@@ -71,7 +71,7 @@ export function useSlotCompletion({
           actionId: "complete",
           itemId: blockId,
           params: { block_id: blockId },
-          pendingMessage: "Confirm this in the panel to finish.",
+          pendingMessage: "Confirm this in the conversation to finish.",
           successMessage: (result) => completionMessage(result.output),
           failureMessage: "Couldn't mark that done. Try again.",
           onSuccess: (result) => {

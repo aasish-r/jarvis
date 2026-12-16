@@ -160,7 +160,7 @@ export function TaskSummaryList({
             footer={
               state === "pending" ? (
                 <p className="text-body-sm text-text-dim">
-                  Confirm in the panel.
+                  Confirm in the conversation.
                 </p>
               ) : undefined
             }

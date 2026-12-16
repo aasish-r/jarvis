@@ -42,7 +42,7 @@ export interface GoalRowProps {
   deadline?: string | null;
   /** Edit / Activate / Delete buttons, right-aligned. */
   actions?: ReactNode;
-  /** A line under the meta, for example "Confirm in the panel." */
+  /** A line under the meta, for example "Confirm in the conversation." */
   note?: ReactNode;
   /** Habits, nested sub-goals. */
   children?: ReactNode;

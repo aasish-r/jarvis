@@ -283,7 +283,7 @@ export function useBoardCoach({
       );
       if (result.status === "pending") {
         // A staged write has not landed; keep the suggestion available.
-        toast({ message: "Confirm in the panel." });
+        toast({ message: "Confirm in the conversation." });
         return;
       }
       handled.current.add(suggestion.id);

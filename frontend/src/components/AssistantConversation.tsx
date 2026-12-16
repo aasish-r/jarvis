@@ -16,6 +16,11 @@ import {
   Textarea,
   useToast,
 } from "../ui";
+import {
+  ConfirmationCard,
+  type ConfirmationPayload,
+} from "../viewComponents/ConfirmationCard";
+import { CONFIRMATION_COMPONENT_ID } from "../viewComponents";
 import { useRevealPane } from "./conversationReveal";
 import { HealthPrompts } from "./HealthPrompts";
 import {
@@ -35,8 +40,15 @@ interface Props {
 const NEAR_BOTTOM_PX = 80;
 
 export function AssistantConversation({ onCollapse }: Props) {
-  const { conversation, loading, send, clear, undoAction, openInPane } =
-    useConversationSpine();
+  const {
+    conversation,
+    loading,
+    send,
+    clear,
+    undoAction,
+    openInPane,
+    unsavedConfirmations = [],
+  } = useConversationSpine();
   const { pendingUser, streamingText, thinking, error, isStreaming } =
     useConversationStream();
   const [draft, setDraft] = useState("");
@@ -226,6 +238,15 @@ export function AssistantConversation({ onCollapse }: Props) {
           />
         )}
 
+        {unsavedConfirmations.map((view) => (
+          <div
+            key={String(view.params.pending_action_id)}
+            className="max-w-[80%]"
+          >
+            <ConfirmationCard payload={confirmationPayload(view)} />
+          </div>
+        ))}
+
         {error && (
           <Text as="p" variant="body" className="text-accent-red">
             {error}
@@ -374,6 +395,10 @@ function ActionList({
   );
 }
 
+function confirmationPayload(view: ViewReference): ConfirmationPayload {
+  return view.params as ConfirmationPayload;
+}
+
 function MessageBubble({
   role,
   content,
@@ -396,11 +421,14 @@ function MessageBubble({
   onOpenMemory?: (memoryId: string) => Promise<void>;
 }) {
   const isUser = role === "user";
-  // A confirmation is not something to look at again: it has its own Approve and
-  // Reject in the Pane, so it carries no reference chip.
+  // A confirmation is the Assistant's question: it renders right here with its
+  // own Approve and Reject, so it carries no reference chip.
   const chipViews = views?.filter(
-    (view) => view.component_id !== "assistant.confirmation",
+    (view) => view.component_id !== CONFIRMATION_COMPONENT_ID,
   );
+  const confirmations =
+    views?.filter((view) => view.component_id === CONFIRMATION_COMPONENT_ID) ??
+    [];
   return (
     <div className={`flex flex-col ${isUser ? "items-end" : "items-start"}`}>
       <div
@@ -418,6 +446,14 @@ function MessageBubble({
           <Markdown>{content}</Markdown>
         )}
       </div>
+      {confirmations.map((view) => (
+        <div
+          key={String(view.params.pending_action_id)}
+          className="mt-2 w-full max-w-[80%]"
+        >
+          <ConfirmationCard payload={confirmationPayload(view)} />
+        </div>
+      ))}
       {chipViews && chipViews.length > 0 && onOpenViews && (
         <div className="mt-1 flex max-w-[80%] flex-wrap gap-1">
           {chipViews.map((view) => (

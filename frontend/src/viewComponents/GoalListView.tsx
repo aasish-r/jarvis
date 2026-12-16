@@ -567,7 +567,9 @@ function GoalListViewBody({
               </>
             ) : undefined
           }
-          note={pendingById[goal.id] ? "Confirm in the panel." : undefined}
+          note={
+            pendingById[goal.id] ? "Confirm in the conversation." : undefined
+          }
         >
           <GoalCommitments
             goal={goal}
