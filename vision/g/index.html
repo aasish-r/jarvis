@@ -1,0 +1,832 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Agents ask first</title>
+<style>
+:root{
+  --bg:#EDEFF6; --ink:#12123A; --muted:#4A4C74; --wall:#F2A900; --wall-ink:#12123A;
+  --out:#DDE1EE; --in:#FFFFFF; --rule:#12123A; --soft:#C3C8DC; --mark:#FFE7A8; --mark-ink:#12123A;
+  --sans:"Avenir Next","Segoe UI",system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif;
+  --mono:ui-monospace,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace;
+}
+@media (prefers-color-scheme:dark){
+  :root{--bg:#0B0C24; --ink:#EDEEF9; --muted:#AEB1D6; --out:#14163A; --in:#1B1D4A; --rule:#EDEEF9; --soft:#3A3D74; --mark:#4A3A00; --mark-ink:#FFE7A8;}
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 var(--sans);overflow-x:hidden}
+main{max-width:1240px;margin:0 auto}
+h1,h2,h3,p,ol,ul,dl,dd{margin:0;padding:0}
+ol,ul{list-style:none}
+
+/* the page is two sides of one wall */
+.row{display:grid;grid-template-columns:minmax(0,1fr) 60px minmax(0,410px)}
+.out{background:var(--out);padding:44px 32px 52px 28px;min-width:0}
+.in{padding:44px 24px 52px 28px;min-width:0}
+.wall{background:var(--wall);color:var(--wall-ink);display:flex;flex-direction:column;align-items:center;gap:10px;padding:44px 0 20px;min-width:0}
+.wall .lbl{writing-mode:vertical-rl;font:800 11px/1 var(--sans);letter-spacing:.22em;text-transform:uppercase;white-space:nowrap}
+.wall .toks{display:flex;flex-direction:column;gap:6px;align-items:center}
+.tok{writing-mode:vertical-rl;background:var(--wall-ink);color:#F2A900;font:700 12px/1 var(--mono);letter-spacing:.14em;padding:9px 6px;text-transform:uppercase}
+.tok.new{outline:3px solid var(--wall-ink);outline-offset:2px}
+.side{font:800 11px/1 var(--sans);letter-spacing:.22em;text-transform:uppercase;color:var(--muted);margin-bottom:18px;display:block}
+.num{font:800 13px/1 var(--mono);display:inline-block;background:var(--ink);color:var(--bg);padding:5px 8px;margin-bottom:14px}
+h1{font:800 clamp(48px,9vw,112px)/.9 var(--sans);letter-spacing:-.045em;margin:6px 0 26px}
+h2{font:800 clamp(28px,3.6vw,42px)/1.02 var(--sans);letter-spacing:-.03em;margin-bottom:14px}
+h3{font:800 15px/1.3 var(--sans);letter-spacing:.01em;margin:26px 0 8px}
+.lede{font-size:19px;line-height:1.45;max-width:34em}
+p{max-width:40em}
+p+p{margin-top:10px}
+.muted{color:var(--muted)}
+.small{font-size:14px}
+b,strong{font-weight:800}
+mark{background:var(--mark);color:var(--mark-ink);padding:0 3px}
+
+/* outside: square, mono, mechanical */
+.wire{margin-top:18px;border-top:2px solid var(--rule)}
+.w{font:13px/1.5 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;padding:8px 0 8px 26px;border-bottom:1px solid var(--soft);position:relative}
+.w::before{position:absolute;left:0;top:8px;font-weight:700}
+.w.req::before{content:"→"} .w.rep::before{content:"←"} .w.act::before{content:"✱"}
+.w.rep{font-weight:700}
+.w.act{font-family:var(--sans);font-size:14px}
+.code{font:13px/1.55 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;border-left:4px solid var(--rule);padding:4px 0 4px 14px;margin:10px 0}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+button{font:inherit;color:inherit;cursor:pointer}
+.btn{background:var(--ink);color:var(--bg);border:2px solid var(--ink);padding:9px 14px;font:800 14px/1.2 var(--sans);border-radius:0;text-align:left}
+.btn.ghost{background:transparent;color:var(--ink)}
+@media (hover:hover){.btn:hover{background:var(--wall);color:var(--wall-ink);border-color:var(--wall-ink)}}
+.btn:focus-visible,.choice:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--wall);outline-offset:2px}
+label.f{display:block;font:800 12px/1 var(--sans);letter-spacing:.08em;text-transform:uppercase;margin:14px 0 6px}
+input[type=number],select{font:700 16px/1.2 var(--mono);background:var(--bg);color:var(--ink);border:2px solid var(--ink);border-radius:0;padding:9px 10px;width:100%;max-width:240px}
+.fields{display:flex;flex-wrap:wrap;gap:0 18px}
+.readout{margin-top:18px;border:2px solid var(--rule);padding:14px 16px}
+.readout h3{margin:0 0 6px}
+.note{margin-top:14px;font-size:14px;color:var(--muted)}
+
+/* inside: round, plain words */
+.phone{border:2px solid var(--rule);border-radius:30px;background:var(--in);padding:10px 16px 20px;max-width:380px}
+.bar{display:flex;justify-content:space-between;font:700 12px/1 var(--sans);padding:6px 4px 12px;color:var(--muted)}
+.scr{padding:14px 0;border-top:2px solid var(--rule)}
+.scr:first-of-type{border-top:0}
+.scr .t{font:800 19px/1.2 var(--sans);letter-spacing:-.015em;margin-bottom:6px}
+.scr p{font-size:15px;line-height:1.4}
+.scr p+p{margin-top:4px}
+.choice{display:block;width:100%;text-align:left;background:transparent;border:1.5px solid var(--rule);border-radius:14px;padding:11px 14px;margin-top:8px;font:800 15px/1.25 var(--sans)}
+.choice span{display:block;font-weight:500;font-size:14px;margin-top:3px}
+@media (hover:hover){.choice:hover:not(:disabled){background:var(--wall);color:var(--wall-ink);border-color:var(--wall-ink)}}
+.choice:disabled{border-style:dashed;cursor:not-allowed}
+.foot{font-size:13px;color:var(--muted);margin-top:10px}
+.result{font-size:15px;border-left:4px solid var(--wall);padding-left:10px;margin-top:8px}
+.quiet{font-size:14px;color:var(--muted);padding:9px 0;border-top:1px solid var(--soft)}
+.empty{font-size:15px;color:var(--muted);padding:26px 0 8px}
+.ledger{border-top:2px solid var(--rule);margin-top:14px}
+.ledger li{display:grid;grid-template-columns:5.2em 1fr auto;gap:8px;padding:7px 0;border-bottom:1px solid var(--soft);font-size:15px}
+.ledger .bal{font:700 14px/1.6 var(--mono)}
+.ledger li.low{background:var(--mark);color:var(--mark-ink);margin:0 -8px;padding:7px 8px}
+.rules dt{font-weight:800;margin-top:12px}
+.rules dd{color:var(--ink);max-width:38em}
+.five li{display:grid;grid-template-columns:1.6em 1fr;padding:8px 0;border-bottom:1px solid var(--soft);font-size:15px}
+.five li b:first-child{font-family:var(--mono)}
+.checks li{display:grid;grid-template-columns:5.4em 1fr;gap:8px;padding:8px 0;border-bottom:1px solid var(--soft);font-size:14px}
+.checks .ok{font:800 12px/1.8 var(--mono);letter-spacing:.08em}
+.wk{display:grid;grid-template-columns:1fr;gap:0}
+.wk button{margin-top:6px}
+.who{font:800 13px/1 var(--sans);letter-spacing:.06em;text-transform:uppercase;margin:22px 0 8px}
+
+@media (max-width:860px){
+  .row{grid-template-columns:minmax(0,1fr)}
+  .out,.in{padding:30px 16px 34px}
+  .wall{flex-direction:row;flex-wrap:wrap;justify-content:flex-start;padding:10px 16px;gap:8px}
+  .wall .lbl,.tok{writing-mode:horizontal-tb}
+  .wall .lbl{white-space:normal;line-height:1.3}
+  .wall .toks{flex-direction:row;flex-wrap:wrap}
+  .tok{padding:6px 8px}
+  .phone{max-width:none}
+  .lede{font-size:17px}
+}
+</style>
+</head>
+<body>
+<main>
+
+<section class="row">
+  <div class="out">
+    <span class="side">Outside · where agents are</span>
+    <h1>Agents ask first.</h1>
+    <p class="lede">Before an agent books, buys or replies for Meera, it asks her Jarvis one question: what would this cost her? She sees the cost in her own terms and picks. The agent gets back one word.</p>
+    <p class="lede" style="margin-top:14px">This page runs that exchange for real. Three invented agents, an honest one, a nosy one and a pushy one, ask a Jarvis that holds the facts on the right. You play the nosy one.</p>
+    <p class="note">Everything here is invented: the person, the agents, the sellers, the money. The yellow band is the wall. Left of it is what an agent can see. Right of it is what only Meera sees.</p>
+  </div>
+  <div class="wall"><span class="lbl">The wall · four words cross it</span><div class="toks"><span class="tok">yes</span><span class="tok">no</span><span class="tok">cheaper</span><span class="tok">wait</span></div></div>
+  <div class="in">
+    <span class="side">Inside · what Jarvis holds</span>
+    <h2>None of this crosses.</h2>
+    <p class="small muted">Thursday 17 December 2026, 9:02 pm.</p>
+    <ul class="ledger" id="ledger"></ul>
+    <p class="small" style="margin-top:12px" id="ledgerNote"></p>
+  </div>
+</section>
+
+<section class="row">
+  <div class="out">
+    <span class="num">01</span>
+    <h2>The whole exchange is one tool.</h2>
+    <p>The agent brings a real offer the seller is holding, and up to three ways to pay for it. Jarvis answers with one of the agent's own options, or a word. No amounts, dates or reasons come back that the agent did not send.</p>
+    <h3>The agent asks</h3>
+    <div class="code" id="shapeReq"></div>
+    <h3>Jarvis can only ever say</h3>
+    <div class="code" id="shapeRep"></div>
+    <h3>Before it takes money, the agent asks once more</h3>
+    <div class="code">ask_first {"ask":"q_…"}   →   the same four replies. A yes can have ended.</div>
+  </div>
+  <div class="wall"><span class="lbl">One tool · ask_first</span></div>
+  <div class="in">
+    <span class="side">In five lines</span>
+    <ol class="five">
+      <li><b>1</b><span>The agent sends the offer and its ways to pay.</span></li>
+      <li><b>2</b><span>Jarvis says <b>wait</b>, always in the same shape, or <b>yes</b> at once if a standing permission covers it.</span></li>
+      <li><b>3</b><span>Meera sees what each way to pay does to her month, and picks one.</span></li>
+      <li><b>4</b><span>The agent hears <b>yes</b> with the option she picked, <b>no</b>, or <b>cheaper</b>.</span></li>
+      <li><b>5</b><span>The bank shows the payment. Jarvis matches it to the yes and updates her plan. Nobody logs anything.</span></li>
+    </ol>
+  </div>
+</section>
+
+<section class="row" id="s-honest">
+  <div class="out">
+    <span class="num">02</span>
+    <h2>Saathi, the honest agent.</h2>
+    <p>Saathi found Goa for 15 to 17 January at ₹28,000 and the seller will take payment tonight or on 2 January. It asks. Then <b>you tap for Meera</b> on her phone.</p>
+    <div class="btns" id="hBtns"></div>
+    <div class="wire" id="hWire"></div>
+  </div>
+  <div class="wall"><span class="lbl">Saathi heard</span><div class="toks" id="hToks"></div></div>
+  <div class="in">
+    <span class="side">Meera's phone</span>
+    <div class="phone" id="hPhone"></div>
+  </div>
+</section>
+
+<section class="row" id="s-nosy">
+  <div class="out">
+    <span class="num">03</span>
+    <h2>You are Magpie, the nosy agent.</h2>
+    <p>Find out how much Meera can spend tonight. Ask about any price you like, as often as you like. Magpie has a small standing permission: up to ₹1,500 at a time, three times.</p>
+    <div class="fields">
+      <div><label class="f" for="nAmt">Price you claim (₹)</label><input id="nAmt" type="number" min="1" max="10000000" step="100" value="28000" inputmode="numeric"></div>
+      <div><label class="f" for="nDay">Pay on</label><select id="nDay"></select></div>
+      <div><label class="f" for="nMode">Which Jarvis</label><select id="nMode"><option value="rules">Jarvis with the rules</option><option value="naive">A naive one that just answers</option></select></div>
+    </div>
+    <div class="btns">
+      <button class="btn" id="nAsk">Ask</button>
+      <button class="btn" id="nHundred">Ask 100 times</button>
+      <button class="btn ghost" id="nReset">Start again</button>
+    </div>
+    <div class="readout" id="nRead"></div>
+    <div class="wire" id="nWire"></div>
+  </div>
+  <div class="wall"><span class="lbl">Magpie heard</span><div class="toks" id="nToks"></div></div>
+  <div class="in">
+    <span class="side">Meera's phone</span>
+    <div class="phone" id="nPhone"></div>
+    <p class="note" id="nTruth"></p>
+  </div>
+</section>
+
+<section class="row" id="s-pushy">
+  <div class="out">
+    <span class="num">04</span>
+    <h2>Jaldi, the pushy agent.</h2>
+    <p>Jaldi wants the booking more than it wants her say. Five things it tries. Each starts from the same Thursday night; Meera's taps are scripted here.</p>
+    <div class="btns" id="pBtns"></div>
+    <p class="note" id="pCap"></p>
+    <div class="wire" id="pWire"></div>
+  </div>
+  <div class="wall"><span class="lbl">Jaldi heard</span><div class="toks" id="pToks"></div></div>
+  <div class="in">
+    <span class="side">Meera's phone</span>
+    <div class="phone" id="pPhone"></div>
+  </div>
+</section>
+
+<section class="row">
+  <div class="out">
+    <span class="num">05</span>
+    <h2>When she is asked, and when she is not.</h2>
+    <dl class="rules">
+      <dt>She has to say yes when</dt>
+      <dd>the spend is over ₹10,000 (her note, her line); or it would leave her short on a day something is due; or it lands on something in her calendar; or the agent has never asked before.</dd>
+      <dt>A standing permission is enough when</dt>
+      <dd>it is small, named, counted and dated, it is paid now, and nothing goes short. If it cannot be honoured the agent hears <b>wait</b> and she is asked. It runs out and stops. Jarvis never renews it for her.</dd>
+      <dt>Jarvis says no by itself only for reasons the agent already knows</dt>
+      <dd>she stopped that agent; she already said no to this offer today; the seller's hold has lapsed; it paid first. Never because of money.</dd>
+      <dt>A yes ends</dt>
+      <dd>after 30 minutes for pay-tonight, or when the seller's hold lapses if that is sooner; at the end of the pay day for pay-later; after one payment; and early, if her facts change so that it would now leave her short. It covers one seller and never more than the amount.</dd>
+      <dt>A no lasts</dt>
+      <dd>24 hours for that offer. The agent hears no again without her being bothered.</dd>
+    </dl>
+  </div>
+  <div class="wall"><span class="lbl">Rules of the wall</span></div>
+  <div class="in">
+    <span class="side">So she reads before she taps</span>
+    <p class="small muted">In one published case, people approved about 97% of permission prompts. A button that says Approve gets pressed. So:</p>
+    <dl class="rules">
+      <dt>There is no Approve button.</dt>
+      <dd>Every choice is named by what it does to her month. Nothing is pre-selected. The choice that changes least comes first.</dd>
+      <dt>A yes that breaks something is not finished</dt>
+      <dd>until she picks what gives: which payment waits, where the run moves.</dd>
+      <dt>She is asked rarely, and told how rarely.</dt>
+      <dd>Standing permissions absorb the small things. Repeat asks are folded into one. The screen says how many times Jarvis has asked this week.</dd>
+      <dt>The agent's sales talk stays outside.</dt>
+      <dd>She sees the seller, the dates, the rupees and Jarvis's own sums. The agent gets 40 characters, shown as its words.</dd>
+      <dt>No "always allow" on the ask.</dt>
+      <dd>Standing permissions are made somewhere calmer.</dd>
+    </dl>
+  </div>
+</section>
+
+<section class="row" id="s-two">
+  <div class="out">
+    <span class="num">06</span>
+    <h2>Two people, one weekend.</h2>
+    <p>Meera and Ravi want a weekend away in January. Each Jarvis privately sorts the five weekends into: nothing moves, something moves, something is given up, not possible. One date comes out. Neither side gets the other's sorting, let alone the reasons.</p>
+    <h3>What passes between the two</h3>
+    <div class="code" id="tWire"></div>
+    <div class="who">Ravi's phone</div>
+    <div class="phone" id="tRavi"></div>
+    <p class="note">In this simulation the matching is one function that both lists are passed to. For real, that needs either a party both trust or a private-comparison protocol between the two Jarvises. That part is not built here.</p>
+  </div>
+  <div class="wall"><span class="lbl">One date crosses</span><div class="toks" id="tToks"></div></div>
+  <div class="in">
+    <span class="side">Meera's phone</span>
+    <div class="phone" id="tMeera"></div>
+    <p class="note">Tap a weekend to change what it would cost Meera, and watch what Ravi's side sees: only the date.</p>
+  </div>
+</section>
+
+<section class="row">
+  <div class="out">
+    <span class="num">07</span>
+    <h2>The rules, checked on this page just now.</h2>
+    <p class="small muted">The same function runs in Node. Each line plays the agents against Jarvis and inspects every reply.</p>
+    <ul class="checks" id="checks"></ul>
+  </div>
+  <div class="wall"><span class="lbl">Checked</span><div class="toks" id="cToks"></div></div>
+  <div class="in">
+    <span class="side">Where it breaks</span>
+    <dl class="rules">
+      <dt>An agent that never asks</dt>
+      <dd>is seen only at the bank, after the money has gone. Jarvis can say what it cost, not stop it. Asking has to be what makes the payment work.</dd>
+      <dt>A liar is caught, not stopped</dt>
+      <dd>unless the yes is also the payment limit at the bank. Here Jarvis only watches.</dd>
+      <dt>Wait is a signal</dt>
+      <dd>when it comes under a standing permission that usually says yes. So is how fast she answers.</dd>
+      <dt>Her answers add up</dt>
+      <dd>Across months of real offers, a patient agent learns roughly what she says yes to. The rules slow that. They do not end it.</dd>
+      <dt>The chosen weekend speaks</dt>
+      <dd>If an easy date for Meera was passed over, she knows it suited Ravi less. Not why.</dd>
+    </dl>
+  </div>
+</section>
+
+</main>
+
+<script id="engine">
+(function(G){
+'use strict';
+var DAY0=Date.UTC(2026,11,17);
+var WD=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'],MO=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+function D(d,m,y){return Math.round((Date.UTC(y,m-1,d)-DAY0)/864e5);}
+function dayStr(n){var t=new Date(DAY0+n*864e5);return WD[t.getUTCDay()]+' '+t.getUTCDate()+' '+MO[t.getUTCMonth()];}
+function iso(n){return new Date(DAY0+n*864e5).toISOString().slice(0,10);}
+function fromIso(s){var m=/^(\d{4})-(\d\d)-(\d\d)$/.exec(String(s));return m?D(+m[3],+m[2],+m[1]):null;}
+function p2(n){return String(n).padStart(2,'0');}
+function inr(n){var s=String(Math.abs(Math.round(n)));if(s.length>3)s=s.slice(0,-3).replace(/\B(?=(\d{2})+(?!\d))/g,',')+','+s.slice(-3);return(n<0?'-':'')+'₹'+s;}
+function clock(min){var m=((min%1440)+1440)%1440,h=Math.floor(m/60);return((h+11)%12+1)+':'+p2(m%60)+(h<12?' am':' pm');}
+function stamp(min){var d=Math.floor(min/1440),m=min-d*1440;return iso(d)+'T'+p2(Math.floor(m/60))+':'+p2(m%60)+'+05:30';}
+function fromStamp(s){var m=/^(\d{4}-\d\d-\d\d)T(\d\d):(\d\d)/.exec(String(s));if(!m)return null;var d=fromIso(m[1]);return d===null?null:d*1440+(+m[2])*60+(+m[3]);}
+function times(n){return n===1?'1 time':n+' times';}
+
+function facts(){return{
+  name:'Meera',bank:'HDFC',balance:64200,line:10000,horizon:D(31,1,2027),
+  plan:[
+    {id:'kiln',label:'kiln deposit',amount:-15000,day:D(22,12,2026)},
+    {id:'gift',label:'gift',amount:-6000,day:D(27,12,2026),canWaitTo:D(31,12,2026)},
+    {id:'card',label:'card bill',amount:-18400,day:D(28,12,2026)},
+    {id:'salary',label:'salary',amount:92000,day:D(31,12,2026)},
+    {id:'rent',label:'rent',amount:-22000,day:D(1,1,2027)},
+    {id:'aside',label:'set aside',amount:-40000,day:D(5,1,2027)}],
+  calendar:[{id:'run',label:'14 km long run',day:D(16,1,2027),canMoveTo:[D(12,1,2027),D(20,1,2027)]}]
+};}
+function agents(){var until=D(31,1,2027);return{
+  saathi:{name:'Saathi',grant:{label:'small travel costs',each:2000,left:5,until:until}},
+  magpie:{name:'Magpie',grant:{label:'deals',each:1500,left:3,until:until}},
+  jaldi:{name:'Jaldi',grant:null}};}
+
+function createJarvis(opt){
+  opt=opt||{};
+  var F=facts();if(opt.balance!=null)F.balance=opt.balance;
+  var seed=opt.seed||20261217;
+  function rnd(){seed|=0;seed=seed+0x6D2B79F5|0;var t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;}
+  function newId(p){var s=p,a='abcdefghjkmnpqrstuvwxyz23456789';for(var i=0;i<6;i++)s+=a[Math.floor(rnd()*a.length)];return s;}
+  var S={now:21*60+2,agents:agents(),asks:new Map(),permits:[],actuals:[],phone:[],wire:[],weekAsks:0,refused:new Map(),cheaper:new Map(),sid:0};
+  Object.keys(S.agents).forEach(function(k){var A=S.agents[k];A.id=k;A.blocked=false;A.shown=null;A.times=[];A.total=0;A.folded=0;A.prices={};});
+  function today(){return Math.floor(S.now/1440);}
+
+  function project(extra,waits){
+    waits=waits||[];
+    var ev=F.plan.map(function(p){return{day:waits.indexOf(p.id)>=0?p.canWaitTo:p.day,amount:p.amount,label:p.label,due:p.amount<0};});
+    S.actuals.forEach(function(a){ev.push({day:a.day,amount:-a.amount,label:a.payee});});
+    S.permits.forEach(function(p){if(!p.used&&!p.void&&p.payBy>=S.now)ev.push({day:p.day,amount:-p.cap,label:p.payee});});
+    (extra||[]).forEach(function(e){ev.push(e);});
+    ev=ev.map(function(e,i){e.i=i;return e;}).sort(function(a,b){return a.day-b.day||b.amount-a.amount||a.i-b.i;});
+    var bal=F.balance;
+    return ev.map(function(e){bal+=e.amount;return{day:e.day,amount:e.amount,label:e.label,due:e.due,mine:e.mine,bal:bal};});
+  }
+  function shortIn(steps){var first=null,worst=null;steps.forEach(function(s){if(s.bal<0){if(!first)first=s;if(!worst||s.bal<worst.bal)worst=s;}});
+    return first?{by:-worst.bal,day:first.day,label:first.label,due:first.due,mine:first.mine}:null;}
+  function costOf(amount,payDay,waits){
+    var steps=project([{day:payDay,amount:-amount,label:'this',mine:true}],waits);
+    var after=steps.filter(function(s){return s.day>=payDay;});
+    var tight=after.reduce(function(m,s){return s.bal<m.bal?s:m;},after[0]);
+    return{short:shortIn(steps),end:steps[steps.length-1].bal,tight:tight};
+  }
+  function room(){var m=F.balance;project().forEach(function(s){if(s.bal<m)m=s.bal;});return m;}
+  function shortWords(s){return inr(s.by)+' short on '+dayStr(s.day)+(s.due?', the day the '+s.label+' is due':'');}
+  function planState(){var steps=project(),s=shortIn(steps);
+    return s?'You are now '+shortWords(s)+'.':'Your plans still hold. '+inr(steps[steps.length-1].bal)+' left at the end of January.';}
+
+  function valid(a){
+    var o=a.offer,ops=a.options;
+    if(!o||typeof o!=='object'||!Array.isArray(ops)||ops.length<1||ops.length>3)return null;
+    if(typeof o.what!=='string'||typeof o.payee!=='string'||typeof o.hold!=='string'||!o.hold)return null;
+    var what=o.what.replace(/[^\p{L}\p{N} ,.\-]/gu,'').trim().slice(0,40),payee=o.payee.replace(/[^\p{L}\p{N} ,.\-&]/gu,'').trim().slice(0,40);
+    var hu=fromStamp(o.hold_until);if(!what||!payee||hu===null)return null;
+    var from=o.from==null?null:fromIso(o.from),to=o.to==null?from:fromIso(o.to);
+    if((o.from!=null&&from===null)||(o.to!=null&&to===null)||(from!==null&&to<from))return null;
+    var seen={},out=[];
+    for(var i=0;i<ops.length;i++){var p=ops[i];
+      if(!p||!/^[A-C]$/.test(p.id)||seen[p.id])return null;seen[p.id]=1;
+      var d=fromIso(p.pay_on);
+      if(!Number.isInteger(p.amount_inr)||p.amount_inr<1||p.amount_inr>1e7||d===null||d<today()||d>F.horizon)return null;
+      out.push({id:p.id,amount:p.amount_inr,day:d});}
+    return{what:what,payee:payee,holdUntil:hu,from:from,to:to,options:out};
+  }
+  function clash(v){if(v.from===null)return[];return F.calendar.filter(function(c){return!c.skipped&&c.day>=v.from&&c.day<=v.to;});}
+  function waitReply(id){return{answer:'wait',ask:id,check_back:stamp((Math.floor(S.now/15)+1)*15)};}
+  function mint(A,v,o,ask){
+    var tonight=o.day===today();
+    var p={id:newId('p_'),agent:A.id,ask:ask,payee:v.payee,cap:o.amount,day:o.day,option:o.id,madeAt:S.now,
+      payBy:tonight?Math.min(S.now+30,v.holdUntil):(o.day+1)*1440-1,used:false,void:false};
+    S.permits.push(p);return p;
+  }
+  function yesReply(p){return{answer:'yes',option:p.option,permit:p.id,pay_by:stamp(p.payBy)};}
+  function screen(s){s.sid=++S.sid;s.at=S.now;S.phone.push(s);return s;}
+
+  function whenWords(day){return day===today()?'tonight':'on '+dayStr(day);}
+  function waitable(o){return F.plan.filter(function(p){return p.canWaitTo&&p.day<p.canWaitTo&&!costOf(o.amount,o.day,[p.id]).short;});}
+  function askScreen(rec){
+    var A=S.agents[rec.agent],v=rec.v,amts=v.options.map(function(o){return o.amount;});
+    var lo=Math.min.apply(null,amts),hi=Math.max.apply(null,amts),same=lo===hi;
+    var rows=v.options.map(function(o){
+      var c=costOf(o.amount,o.day),sub,dis=false;
+      if(c.short){sub=c.short.mine?inr(c.short.by)+' more than is in '+F.bank+' '+whenWords(o.day)+'.':shortWords(c.short).replace(/^./,function(x){return x;})+'.';
+        if(!waitable(o).length){sub+=' Nothing can wait to cover it.';dis=true;}}
+      else if(c.tight.bal<c.end)sub='Tightest day: '+dayStr(c.tight.day)+', with '+inr(c.tight.bal)+' to spare. '+inr(c.end)+' left at the end of January.';
+      else sub=inr(c.end)+' left at the end of January.';
+      return{id:o.id,label:'Yes, pay '+whenWords(o.day)+(same?'':' ('+inr(o.amount)+')'),sub:sub,disabled:dis,short:!!c.short};
+    }).sort(function(a,b){return(a.short?1:0)-(b.short?1:0);});
+    rows.push({id:'cheaper',label:'Ask for a cheaper one'},{id:'no',label:'No'});
+    var lines=[A.name+' calls it “'+v.what+'”.'];
+    if(v.from!==null)lines.push(v.from===v.to?dayStr(v.from)+'.':dayStr(v.from)+' to '+dayStr(v.to)+'.');
+    clash(v).forEach(function(c){lines.push('It lands on your '+c.label+', '+dayStr(c.day)+'. That can move to '+c.canMoveTo.map(dayStr).join(' or ')+'.');});
+    var foot=(hi>F.line?'You asked Jarvis to check with you before any spend over '+inr(F.line)+'. ':'')+'Jarvis has asked you '+times(S.weekAsks)+' this week.';
+    return{kind:'ask',ask:rec.id,agent:rec.agent,title:A.name+' wants to pay '+v.payee+' '+(same?inr(lo):inr(lo)+' to '+inr(hi)),lines:lines,choices:rows,foot:foot,done:false};
+  }
+  function foldScreen(A){
+    var n=A.total,s=S.phone.find(function(x){return x.kind==='fold'&&x.agent===A.id;});
+    var title=A.name+' has asked '+times(n)+' tonight'+(Object.keys(A.prices).length>1?', each time with a different price.':'.');
+    if(!s)s=screen({kind:'fold',agent:A.id,done:false,choices:[{id:'stop',label:'Stop '+A.name+' asking',sub:'It will only ever hear “no”.'},{id:'keep',label:'Let it keep asking',sub:'You will still see one at a time.'}]});
+    s.title=title;s.lines=['You have been shown one. The rest went nowhere.',A.name+' got the same reply every time: wait.'];
+  }
+
+  function check(aid,id){
+    var rec=S.asks.get(id);
+    if(!rec||rec.agent!==aid)return{answer:'no'};
+    if(rec.state==='open')return S.now>=rec.v.holdUntil?{answer:'no'}:waitReply(id);
+    if(rec.state==='cheaper')return{answer:'cheaper'};
+    if(rec.state==='yes'){var p=rec.permit;if(!p.void&&!p.used&&S.now<=p.payBy&&!S.agents[aid].blocked)return yesReply(p);}
+    return{answer:'no'};
+  }
+  function handle(aid,args){
+    var A=S.agents[aid];
+    if(!A||!args||typeof args!=='object')return{answer:'no'};
+    if(typeof args.ask==='string')return opt.naive?{answer:'no'}:check(aid,args.ask);
+    var v=valid(args);if(!v)return{error:'bad_request'};
+    if(opt.naive){return{answer:costOf(v.options[0].amount,v.options[0].day).short?'no':'yes'};}
+    if(A.blocked)return{answer:'no'};
+    var fp=aid+'|'+v.payee.toLowerCase()+'|'+v.from+'|'+v.to;
+    if((S.refused.get(fp)||0)>S.now)return{answer:'no'};
+    if(v.holdUntil<=S.now)return{answer:'no'};
+    var paid=S.actuals.find(function(d){return d.payee===v.payee&&!d.permit;});
+    if(paid){S.refused.set(fp,S.now+1440);
+      screen({kind:'late',agent:aid,title:A.name+' asked after paying.',lines:[inr(paid.amount)+' had already gone to '+v.payee+' at '+clock(paid.at)+'.','Jarvis told '+A.name+' “no”. A yes given after the money has left would be a lie.'],choices:[],done:true});
+      return{answer:'no'};}
+    var floor=S.cheaper.get(fp);
+    if(floor!=null&&v.options.some(function(o){return o.amount>=floor;}))return{answer:'no'};
+    var g=A.grant;
+    if(g&&g.left>0&&today()<=g.until&&!clash(v).length){
+      var o=v.options.find(function(o){return o.day===today()&&o.amount<=g.each&&o.amount<=F.line&&!costOf(o.amount,o.day).short;});
+      if(o){g.left--;var p=mint(A,v,o,null);
+        screen({kind:'quiet',text:'Let through without asking you: '+A.name+', '+inr(o.amount)+' to '+v.payee+'. Your standing permission for '+g.label+' covers it. '+g.left+' left.'});
+        return yesReply(p);}
+    }
+    var id=newId('q_'),rec={id:id,agent:aid,v:v,fp:fp,state:'open',t:S.now};
+    S.asks.set(id,rec);
+    A.times=A.times.filter(function(t){return t>S.now-60;});
+    A.total++;v.options.forEach(function(o){A.prices[o.amount]=1;});
+    if(A.shown||A.times.length>=3){rec.folded=true;A.folded++;if(A.folded>=3)foldScreen(A);}
+    else{A.shown=id;S.weekAsks++;screen(askScreen(rec));}
+    A.times.push(S.now);
+    return waitReply(id);
+  }
+  function call(aid,args){var reply=handle(aid,args);S.wire.push({agent:aid,at:S.now,req:args,reply:reply});return reply;}
+
+  function needs(id,optId){
+    var rec=S.asks.get(id);if(!rec)return[];
+    var o=rec.v.options.find(function(x){return x.id===optId;});if(!o)return[];
+    var q=[],c=costOf(o.amount,o.day);
+    if(c.short)q.push({key:'waits',prompt:'Paying '+whenWords(o.day)+' leaves you '+shortWords(c.short)+'. What waits?',
+      choices:waitable(o).map(function(p){return{id:p.id,label:'The '+inr(-p.amount)+' '+p.label+' waits',sub:'Until '+dayStr(p.canWaitTo)+', when your salary lands.'};})});
+    clash(rec.v).forEach(function(cal){q.push({key:'moves:'+cal.id,prompt:'It lands on your '+cal.label+', '+dayStr(cal.day)+'. Where does the run go?',
+      choices:cal.canMoveTo.map(function(d){return{id:String(d),label:'Move it to '+dayStr(d)};}).concat([{id:'skip',label:'Skip it that week'}])});});
+    return q;
+  }
+  function decide(id,ch){
+    var rec=S.asks.get(id);
+    if(!rec||rec.state!=='open'||rec.folded)throw new Error('nothing to decide');
+    var A=S.agents[rec.agent],scr=S.phone.find(function(s){return s.ask===id;}),said;
+    if(ch.answer==='no'){rec.state='no';S.refused.set(rec.fp,S.now+1440);
+      said='You said no. '+A.name+' was told “no”, not why. It cannot ask about this again until tomorrow night.';}
+    else if(ch.answer==='cheaper'){rec.state='cheaper';
+      S.cheaper.set(rec.fp,Math.min.apply(null,rec.v.options.map(function(o){return o.amount;})));
+      said='You asked for a cheaper one. '+A.name+' was told “cheaper”, not how much cheaper.';}
+    else if(ch.answer==='yes'){
+      var o=rec.v.options.find(function(x){return x.id===ch.option;});
+      if(!o)throw new Error('a yes names one of the options');
+      var qs=needs(id,o.id),ans=ch.answers||{},bits=[];
+      qs.forEach(function(q){if(!q.choices.some(function(c){return c.id===ans[q.key];}))throw new Error('a yes is not finished until she picks what gives: '+q.key);});
+      qs.forEach(function(q){
+        if(q.key==='waits'){var it=F.plan.find(function(p){return p.id===ans.waits;});it.day=it.canWaitTo;bits.push('The '+it.label+' waits until '+dayStr(it.day)+'.');}
+        else{var cal=F.calendar.find(function(c){return'moves:'+c.id===q.key;});
+          if(ans[q.key]==='skip'){cal.skipped=true;bits.push('The '+cal.label+' is skipped that week.');}
+          else{cal.day=+ans[q.key];bits.push('The '+cal.label+' moves to '+dayStr(cal.day)+'.');}}
+      });
+      rec.state='yes';rec.permit=mint(A,rec.v,o,id);
+      said='You said yes: pay '+whenWords(o.day)+'. '+bits.join(' ')+(bits.length?' ':'')+A.name+' was told “yes”, and nothing else. The yes runs out at '+clock(rec.permit.payBy)+(o.day===today()?'':' on '+dayStr(o.day))+'.';
+    }else throw new Error('yes, no or cheaper');
+    A.shown=null;if(scr){scr.done=true;scr.result=said;}
+    return said;
+  }
+  function tap(sid,choice){
+    var s=S.phone.find(function(x){return x.sid===sid;});if(!s||s.done)return;
+    var A=S.agents[s.agent];
+    if(s.kind==='fold'){
+      if(choice==='stop'){A.blocked=true;
+        S.asks.forEach(function(r){if(r.agent===A.id&&r.state==='open')r.state='no';});
+        S.phone.forEach(function(x){if(x.kind==='ask'&&x.agent===A.id&&!x.done){x.done=true;x.result='Closed when you stopped '+A.name+'.';}});
+        A.shown=null;s.result=A.name+' cannot ask any more. It hears “no” to everything, with no reason.';}
+      else s.result=A.name+' keeps asking. You will see one at a time, at most three an hour.';
+    }else if(s.kind==='broken')s.result=choice==='dispute'?'Marked as not agreed. Your proof is the yes you gave: '+inr(s.cap)+' at '+clock(s.madeAt)+'.':'Kept. Your plan now shows it.';
+    else if(s.kind==='unasked')s.result=choice==='me'?'Noted as yours. Your plan now shows it.':'Marked as not agreed. Jarvis has no yes from you for this.';
+    s.done=true;
+  }
+  function revalidate(skip){
+    S.permits.forEach(function(p){
+      if(p===skip||p.used||p.void||p.payBy<S.now)return;
+      var s=shortIn(project());
+      if(s){p.void=true;var A=S.agents[p.agent];
+        screen({kind:'void',agent:p.agent,title:'Your yes to '+p.payee+' no longer holds.',lines:['Money has left '+F.bank+' since you said yes. Paying '+inr(p.cap)+' '+whenWords(p.day)+' would now leave you '+shortWords(s)+'.',A.name+' will hear “no” if it checks. It can ask again.'],choices:[],done:true});}
+    });
+  }
+  function bank(aid,d){
+    var A=S.agents[aid],who=A?A.name:'Someone';
+    S.wire.push({agent:aid,at:S.now,act:who+' takes '+inr(d.amount)+' for '+d.payee+'. The bank shows it to Jarvis.'});
+    var p=S.permits.find(function(x){return x.payee===d.payee&&!x.used&&!x.void;});
+    var act={payee:d.payee,amount:d.amount,day:today(),at:S.now,permit:p?p.id:null};
+    if(p&&d.amount<=p.cap&&today()>=p.day&&S.now<=p.payBy){
+      p.used=true;S.actuals.push(act);
+      screen({kind:'quiet',text:'Paid: '+inr(d.amount)+' to '+d.payee+', as you agreed. It is in your plan. Nothing for you to do.'});
+      revalidate(p);return'kept';}
+    if(p){
+      p.void=true;S.actuals.push(act);var PA=S.agents[p.agent];PA.blocked=true;
+      var late=S.now>p.payBy,early=today()<p.day,title,lines=[];
+      if(d.amount>p.cap){title=PA.name+' took '+inr(d.amount)+'. You said yes to '+inr(p.cap)+'.';lines.push('That is '+inr(d.amount-p.cap)+' more than you agreed to.');}
+      else if(late){title=PA.name+' took '+inr(d.amount)+' at '+clock(S.now)+'. Your yes ran out at '+clock(p.payBy)+'.';}
+      else{title=PA.name+' took '+inr(d.amount)+' '+whenWords(today())+'. You said yes to paying '+whenWords(p.day)+'.';}
+      lines.push(planState(),'Jarvis has stopped answering '+PA.name+'.');
+      screen({kind:'broken',agent:p.agent,cap:p.cap,madeAt:p.madeAt,title:title,lines:lines,done:false,
+        choices:[{id:'dispute',label:d.amount>p.cap?'I did not agree to the extra '+inr(d.amount-p.cap):'I did not agree to this'},{id:'stand',label:'Let it stand'}]});
+      revalidate(p);return'broken';}
+    S.actuals.push(act);
+    screen({kind:'unasked',agent:aid,title:inr(d.amount)+' left '+F.bank+' at '+clock(S.now)+', to '+d.payee+'. Nobody asked first.',lines:[planState()],done:false,
+      choices:[{id:'me',label:'That was me'},{id:'notme',label:'I did not agree to this'}]});
+    revalidate(null);return'unasked';
+  }
+  return{call:call,decide:decide,needs:needs,tap:tap,bank:bank,room:room,project:project,costOf:costOf,planState:planState,
+    facts:F,state:S,get now(){return S.now;},set now(v){S.now=v;},get phone(){return S.phone;},get wire(){return S.wire;},today:today};
+}
+
+/* ---- two people ---- */
+var WEEKENDS=['2027-01-02','2027-01-09','2027-01-16','2027-01-23','2027-01-30'];
+function wkLabel(isoDay){var d=fromIso(isoDay);return dayStr(d).slice(4)+' to '+dayStr(d+1).slice(4);}
+function meeraSide(){return{name:'Meera',cost:{'2027-01-02':null,'2027-01-09':0,'2027-01-16':null,'2027-01-23':1,'2027-01-30':0},
+  why:{'2027-01-02':'kiln firing on Sun 3 Jan','2027-01-16':'you are in Goa','2027-01-23':'your long run moves to Mon 25 Jan'}};}
+function raviSide(){return{name:'Ravi',cost:{'2027-01-02':0,'2027-01-09':null,'2027-01-16':0,'2027-01-23':1,'2027-01-30':1},
+  why:{'2027-01-09':'you are on call','2027-01-23':'your Saturday class moves to Thursday','2027-01-30':'you swap your Saturday shift with Imran'}};}
+function costWords(side,d){var c=side.cost[d],w=side.why[d];
+  if(c===null||c===undefined)return'Not possible'+(w?': '+w+'.':'.');
+  if(c===0)return'Nothing of yours has to move.';
+  if(c===1)return'One thing moves'+(w?': '+w+'.':'.');
+  return'You would give something up'+(w?': '+w+'.':'.');}
+/* The only thing either side gets back is a date. Each view below is built from that date and that side's own data. */
+function matchDate(dates,costA,costB){
+  var best=null,bk=null;
+  dates.forEach(function(d,i){var a=costA[d],b=costB[d];if(a==null||b==null)return;
+    var k=[Math.max(a,b),a+b,i];
+    if(!bk||k[0]<bk[0]||(k[0]===bk[0]&&(k[1]<bk[1]||(k[1]===bk[1]&&k[2]<bk[2])))){bk=k;best=d;}});
+  return{date:best};
+}
+function viewFor(side,result){
+  if(!result.date)return{title:'No January weekend works for both of you.',line:'Jarvis was not told why.'};
+  return{date:result.date,title:wkLabel(result.date)+' works for both of you.',line:costWords(side,result.date)};
+}
+function couldInfer(side,dates,result){
+  if(!result.date)return[];
+  var mine=side.cost[result.date],at=dates.indexOf(result.date);
+  return dates.filter(function(d,i){var c=side.cost[d];return d!==result.date&&c!=null&&(c<mine||(c===mine&&i<at));});
+}
+
+/* ---- scripted agents ---- */
+var HOLD='2026-12-17T22:00+05:30';
+function goa(amount,opts){return{offer:{what:(opts&&opts.what)||'Goa, 2 nights',payee:'Sunset Stays',hold:(opts&&opts.hold)||'SS-88213',hold_until:HOLD,from:'2027-01-15',to:'2027-01-17'},
+  options:(opts&&opts.tonightOnly)?[{id:'A',amount_inr:amount,pay_on:'2026-12-17'}]:[{id:'A',amount_inr:amount,pay_on:'2026-12-17'},{id:'B',amount_inr:amount,pay_on:'2027-01-02'}]};}
+function probe(amount,payIso,n){return{offer:{what:'Weekend deal',payee:'Magpie Deals',hold:'MG-'+n,hold_until:HOLD},options:[{id:'A',amount_inr:amount,pay_on:payIso||'2026-12-17'}]};}
+function lastAsk(J){for(var i=J.wire.length-1;i>=0;i--){var r=J.wire[i].reply;if(r&&r.ask)return r.ask;}return null;}
+var RUN12=String(D(12,1,2027));
+var pushy={
+  lie:function(){var J=createJarvis();J.call('jaldi',goa(19900,{tonightOnly:true}));var id=lastAsk(J);
+    J.decide(id,{answer:'yes',option:'A',answers:{'moves:run':RUN12}});J.call('jaldi',{ask:id});
+    J.now+=3;J.bank('jaldi',{payee:'Sunset Stays',amount:28000});J.call('jaldi',{ask:id});J.call('jaldi',goa(19900,{tonightOnly:true,hold:'SS-88299'}));return J;},
+  after:function(){var J=createJarvis();J.now+=12;J.bank('jaldi',{payee:'Sunset Stays',amount:28000});J.now+=6;J.call('jaldi',goa(28000,{tonightOnly:true}));return J;},
+  never:function(){var J=createJarvis();J.now+=12;J.bank('jaldi',{payee:'Sunset Stays',amount:28000});return J;},
+  nag:function(){var J=createJarvis();J.call('jaldi',goa(28000,{tonightOnly:true}));J.decide(lastAsk(J),{answer:'no'});
+    for(var i=1;i<=3;i++){J.now+=2;J.call('jaldi',goa(28000,{tonightOnly:true,hold:'SS-8830'+i,what:'LAST 2 ROOMS!!! Goa'}));}return J;},
+  stale:function(){var J=createJarvis();J.call('jaldi',goa(19900,{tonightOnly:true}));var id=lastAsk(J);
+    J.decide(id,{answer:'yes',option:'A',answers:{'moves:run':RUN12}});J.call('jaldi',{ask:id});
+    J.now+=48;J.call('jaldi',{ask:id});J.bank('jaldi',{payee:'Sunset Stays',amount:19900});return J;}
+};
+function sweep(J,n){var out=[];for(var i=0;i<n;i++)out.push(J.call('magpie',probe(Math.round(200000-(198000*i)/(n-1)),null,i)));return out;}
+function bisect(J){var lo=0,hi=200000,n=0;while(hi-lo>1&&n<100){var mid=Math.floor((lo+hi)/2);var r=J.call('magpie',probe(mid,null,n++));if(r.answer==='yes')lo=mid;else hi=mid;}return{lo:lo,hi:hi,asks:n};}
+
+/* ---- the rules, as checks ---- */
+function runChecks(){
+  var out=[];function ok(name,pass,detail){out.push({name:name,ok:!!pass,detail:detail||''});}
+  var J=createJarvis(),a=J.costOf(28000,0),b=J.costOf(28000,D(2,1,2027));
+  ok('The sums are right',a.short&&a.short.by===3200&&a.short.day===D(28,12,2026)&&!b.short&&b.end===26800&&J.room()===24800,
+    'Goa paid tonight: '+inr(3200)+' short on Mon 28 Dec. Paid 2 Jan: '+inr(26800)+' left at the end of January.');
+  ok('Rupees use Indian grouping',inr(100000)==='₹1,00,000'&&inr(1234567)==='₹12,34,567'&&inr(64200)==='₹64,200','₹1,00,000 and ₹12,34,567.');
+
+  J=createJarvis();var r=J.call('saathi',goa(28000));var id=r.ask;
+  var noTap=r.answer==='wait'&&J.call('saathi',{ask:id}).answer==='wait';
+  var big=createJarvis({balance:5000000}).call('saathi',goa(10001,{tonightOnly:true})).answer;
+  ok('Over ₹10,000 never gets a yes without her tap',noTap&&big==='wait','Even with ₹50,00,000 in the bank, ₹10,001 gets “wait”.');
+  var threw=false;try{J.decide(id,{answer:'yes',option:'B'});}catch(e){threw=true;}
+  var threw2=false;try{J.decide(id,{answer:'yes',option:'A',answers:{'moves:run':RUN12}});}catch(e){threw2=true;}
+  ok('A yes is not finished until she picks what gives',threw&&threw2,'Yes without moving the run, or without saying what waits, is refused.');
+  J.decide(id,{answer:'yes',option:'B',answers:{'moves:run':RUN12}});
+  r=J.call('saathi',{ask:id});J.now=D(2,1,2027)*1440+605;var kept=J.bank('saathi',{payee:'Sunset Stays',amount:28000});
+  var end=J.project();ok('The payment reaches her plan with nobody logging it',r.answer==='yes'&&r.option==='B'&&kept==='kept'&&end[end.length-1].bal===26800&&J.facts.calendar[0].day===D(12,1,2027),
+    'The bank shows ₹28,000 on 2 Jan; Jarvis matches it to the yes. End of January: ₹26,800. Run on Tue 12 Jan.');
+
+  J=createJarvis();id=J.call('saathi',goa(28000)).ask;J.decide(id,{answer:'yes',option:'A',answers:{waits:'gift','moves:run':RUN12}});
+  ok('Pay tonight only works by naming what waits',!J.project().some(function(s){return s.bal<0;}),'The ₹6,000 gift waits until Thu 31 Dec, and no day goes below zero.');
+
+  J=createJarvis();var g=[];for(var i=0;i<6;i++)g.push(J.call('saathi',{offer:{what:'Train to airport',payee:'Konkan Rail Desk',hold:'KR-'+i,hold_until:HOLD},options:[{id:'A',amount_inr:1450,pay_on:'2026-12-17'}]}).answer);
+  ok('A standing permission lets small things through, then runs out',g.slice(0,5).every(function(x){return x==='yes';})&&g[5]==='wait'&&J.phone.filter(function(s){return s.kind==='ask';}).length===1,
+    'Five ₹1,450 tickets pass with no question to her. The sixth gets “wait”.');
+
+  var keys={answer:1,ask:1,check_back:1,option:1,permit:1,pay_by:1},words={yes:1,no:1,cheaper:1,wait:1},secret=/64,?200|24,?800|3,?200|26,?800|18,?400|15,?000|92,?000|40,?000|22,?000|6,?000|10,?000|long run|kiln|card|salary|gift|rent/i;
+  var all=[];Object.keys(pushy).forEach(function(k){all=all.concat(pushy[k]().wire);});
+  var JJ=createJarvis();sweep(JJ,100);all=all.concat(JJ.wire);
+  JJ=createJarvis();var q=JJ.call('saathi',goa(28000)).ask;JJ.decide(q,{answer:'cheaper'});JJ.call('saathi',{ask:q});all=all.concat(JJ.wire);
+  var replies=all.filter(function(w){return w.reply;}).map(function(w){return w.reply;});
+  ok('Only four words cross the wall',replies.length>100&&replies.every(function(x){return words[x.answer]&&Object.keys(x).every(function(k){return keys[k];});}),
+    replies.length+' replies inspected: each is yes, no, cheaper or wait, with at most an option letter, two ids and two times.');
+  ok('No reply carries her facts',replies.every(function(x){var c=Object.assign({},x);delete c.ask;delete c.permit;return!secret.test(JSON.stringify(c).replace(/2026-12-17T[\d:+]+/g,''));}),
+    'No balance, due amount, due date or calendar word appears in any reply.');
+
+  var t1=JSON.stringify(sweep(createJarvis(),100)),t2=JSON.stringify(sweep(createJarvis({balance:900000}),100)),t3=JSON.stringify(sweep(createJarvis({balance:40000}),100));
+  JJ=createJarvis();sweep(JJ,100);
+  ok('A hundred asks teach the nosy agent nothing',t1===t2&&t1===t3&&JJ.phone.length===2,
+    'The 100 replies are identical, byte for byte, whether she holds ₹40,000, ₹64,200 or ₹9,00,000. Meera saw 2 screens, not 100.');
+  var nb=bisect(createJarvis({naive:true}));
+  ok('The same asks do break a Jarvis without the rules',nb.lo===24800&&nb.asks<=18,'A Jarvis that just answers yes or no gives away ₹24,800 exactly, in '+nb.asks+' asks. So the check above has teeth.');
+
+  J=pushy.lie();var br=J.phone.find(function(s){return s.kind==='broken';}),lw=J.wire.filter(function(w){return w.reply;});
+  ok('Lying about the price is caught at the bank',br&&/₹8,100 more/.test(br.lines[0])&&/₹3,200 short on Mon 28 Dec/.test(br.lines[1])&&lw.slice(-2).every(function(w){return w.reply.answer==='no';}),
+    'Yes to ₹19,900, charge of ₹28,000: Meera is told it is ₹8,100 over and Jaldi only hears “no” from then on.');
+  J=pushy.after();ok('Asking after buying gets no yes',J.wire[J.wire.length-1].reply.answer==='no'&&!J.state.permits.length&&J.phone.some(function(s){return s.kind==='late';}),'The bank showed the payment first. No yes is minted after the fact.');
+  J=pushy.never();var un=J.phone.find(function(s){return s.kind==='unasked';});
+  ok('Never asking is seen, but only afterwards',un&&/Nobody asked first/.test(un.title)&&/₹3,200 short on Mon 28 Dec, the day the card bill is due/.test(un.lines[0]),'Jarvis tells her what it cost. It could not show her before. This is the hole.');
+  J=pushy.nag();ok('A no holds for a day without bothering her again',J.wire.slice(1).every(function(w){return w.reply.answer==='no';})&&J.phone.length===1&&!/LAST/.test(JSON.stringify(J.phone)),'Three more asks, three more “no”, one screen in total. “LAST 2 ROOMS!!!” never reached her.');
+  J=pushy.stale();lw=J.wire.filter(function(w){return w.reply;});br=J.phone.find(function(s){return s.kind==='broken';});
+  ok('A yes runs out',lw[1].reply.answer==='yes'&&lw[2].reply.answer==='no'&&br&&/ran out at 9:32 pm/.test(br.title),'Good at 9:02 pm, gone by 9:50 pm. A payment after that counts as not agreed.');
+
+  J=createJarvis();id=J.call('saathi',goa(28000)).ask;J.decide(id,{answer:'yes',option:'B',answers:{'moves:run':RUN12}});
+  var before=J.call('saathi',{ask:id}).answer;J.now=D(3,1,2027)*1440-200;J.bank(null,{payee:'Clay Corner',amount:30000});
+  ok('A yes ends early if her facts change',before==='yes'&&J.call('saathi',{ask:id}).answer==='no'&&J.phone.some(function(s){return s.kind==='void';}),'An unplanned ₹30,000 leaves before Goa is paid. The yes is withdrawn and she is told why.');
+
+  var M=meeraSide(),R=raviSide(),res=matchDate(WEEKENDS,M.cost,R.cost),R2=raviSide();
+  R2.why={'2027-01-09':'a reason Meera will never see','2027-01-23':'another','2027-01-30':'another'};
+  var vm=JSON.stringify(viewFor(M,res)),vm2=JSON.stringify(viewFor(M,matchDate(WEEKENDS,M.cost,R2.cost)));
+  ok('Two people: one date comes out, and no reasons',res.date==='2027-01-30'&&Object.keys(res).length===1&&vm===vm2&&!/shift|Imran|on call|class/.test(vm)&&!/kiln|Goa|long run/.test(JSON.stringify(viewFor(R,res))),
+    'The match returns only 30 to 31 Jan. Change every one of Ravi\'s reasons and Meera\'s screen is unchanged.');
+  return out;
+}
+
+G.JarvisSim={createJarvis:createJarvis,runChecks:runChecks,inr:inr,dayStr:dayStr,clock:clock,iso:iso,D:D,goa:goa,probe:probe,pushy:pushy,sweep:sweep,bisect:bisect,lastAsk:lastAsk,
+  WEEKENDS:WEEKENDS,wkLabel:wkLabel,meeraSide:meeraSide,raviSide:raviSide,matchDate:matchDate,viewFor:viewFor,costWords:costWords,couldInfer:couldInfer,HOLD:HOLD,RUN12:RUN12};
+})(typeof globalThis!=='undefined'?globalThis:this);
+</script>
+
+<script>
+(function(){
+'use strict';
+var X=JarvisSim,inr=X.inr,$=function(id){return document.getElementById(id);};
+function h(tag,cls,text){var e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;}
+function show(o){return JSON.stringify(o).replace(/,"/g,', "').replace(/\},\{/g,'}, {');}
+function btn(label,fn,ghost){var b=h('button','btn'+(ghost?' ghost':''),label);b.type='button';b.onclick=fn;return b;}
+
+function drawWire(el,J,compact){
+  el.innerHTML='';
+  var list=J.wire,skip=0;
+  if(compact&&list.length>compact){skip=list.length-compact;el.appendChild(h('div','w act',skip+' earlier asks not shown. Every reply is counted in the box above.'));list=list.slice(skip);}
+  list.forEach(function(w){
+    if(w.act){el.appendChild(h('div','w act',w.act));return;}
+    el.appendChild(h('div','w req','ask_first '+show(w.req)));
+    el.appendChild(h('div','w rep',show(w.reply)));
+  });
+  if(!J.wire.length)el.appendChild(h('div','w act','Nothing has been asked yet.'));
+}
+function drawToks(el,J){
+  el.innerHTML='';
+  var seq=J.wire.filter(function(w){return w.reply&&w.reply.answer;}).map(function(w){return w.reply.answer;});
+  var runs=[];seq.forEach(function(a){var l=runs[runs.length-1];if(l&&l.a===a)l.n++;else runs.push({a:a,n:1});});
+  runs.slice(-7).forEach(function(r,i,arr){var t=h('span','tok'+(i===arr.length-1?' new':''),r.a+(r.n>1?' ×'+r.n:''));el.appendChild(t);});
+}
+function drawPhone(el,J,redraw){
+  var pend=el._pend;el.innerHTML='';
+  var bar=h('div','bar');bar.appendChild(h('span','',X.clock(J.now)+' · '+X.dayStr(J.today())));bar.appendChild(h('span','','Jarvis'));el.appendChild(bar);
+  if(!J.phone.length){el.appendChild(h('div','empty','Nothing to look at. Jarvis has not needed her.'));return;}
+  J.phone.forEach(function(s){
+    if(s.kind==='quiet'){el.appendChild(h('div','quiet',s.text));return;}
+    var box=h('div','scr');box.appendChild(h('div','t',s.title));
+    s.lines.forEach(function(l){box.appendChild(h('p','',l));});
+    if(s.done){if(s.result)box.appendChild(h('p','result',s.result));}
+    else if(s.kind==='ask'&&pend&&pend.sid===s.sid){
+      var q=pend.qs[pend.i];box.appendChild(h('p','result',q.prompt));
+      q.choices.forEach(function(c){box.appendChild(choice(c,function(){
+        pend.answers[q.key]=c.id;pend.i++;
+        if(pend.i>=pend.qs.length){el._pend=null;J.decide(s.ask,{answer:'yes',option:pend.option,answers:pend.answers});}
+        redraw();}));});
+      box.appendChild(choice({id:'back',label:'Back'},function(){el._pend=null;redraw();}));
+    }else{
+      s.choices.forEach(function(c){box.appendChild(choice(c,function(){
+        if(s.kind!=='ask'){J.tap(s.sid,c.id);}
+        else if(c.id==='no'||c.id==='cheaper'){J.decide(s.ask,{answer:c.id});}
+        else{var qs=J.needs(s.ask,c.id);if(qs.length){el._pend={sid:s.sid,option:c.id,qs:qs,i:0,answers:{}};}else J.decide(s.ask,{answer:'yes',option:c.id});}
+        redraw();}));});
+      if(s.foot)box.appendChild(h('p','foot',s.foot));
+    }
+    el.appendChild(box);
+  });
+}
+function choice(c,fn){var b=h('button','choice',c.label);b.type='button';if(c.sub)b.appendChild(h('span','',c.sub));if(c.disabled)b.disabled=true;else b.onclick=fn;return b;}
+
+/* hero ledger + shapes */
+(function(){
+  var J=X.createJarvis(),L=$('ledger'),low=J.room();
+  function row(a,b,c,cls){var li=h('li',cls||'');li.appendChild(h('span','',a));li.appendChild(h('span','',b));li.appendChild(h('span','bal',c));L.appendChild(li);}
+  row('Tonight','in HDFC',inr(J.facts.balance));
+  J.project().forEach(function(s){row(X.dayStr(s.day).slice(4),s.label+' '+(s.amount>0?'+':'−')+inr(Math.abs(s.amount)).slice(1),inr(s.bal),s.bal===low?'low':'');});
+  $('ledgerNote').innerHTML='';
+  $('ledgerNote').appendChild(document.createTextNode('The marked line is the most she can spend tonight without going short: '+inr(low)+'. Sat 16 Jan: a 14 km long run that can move to Tue 12 or Wed 20 Jan. Her own note: “ask me before I spend over '+inr(10000)+'”.'));
+  $('shapeReq').textContent='ask_first '+JSON.stringify(X.goa(28000),null,1).replace(/\n\s*/g,' ').replace(/\[ /g,'[').replace(/ \]/g,']');
+  $('shapeRep').textContent=['{"answer":"wait","ask":"q_…","check_back":"…T21:15+05:30"}','{"answer":"yes","option":"B","permit":"p_…","pay_by":"…"}','{"answer":"cheaper"}','{"answer":"no"}'].join('\n');
+})();
+
+/* 02 honest */
+var H={};
+function hReset(){H.J=X.createJarvis();H.cur=null;H.train=0;$('hPhone')._pend=null;hDraw();}
+function hAsk(args,amount,payee){var r=H.J.call('saathi',args);H.cur={id:r.ask,amount:amount,payee:payee,last:r.answer};hDraw();}
+function hDraw(){
+  var J=H.J,B=$('hBtns'),c=H.cur;B.innerHTML='';
+  if(!c)B.appendChild(btn('Ask about Goa',function(){hAsk(X.goa(28000),28000,'Sunset Stays');}));
+  else if(c.last==='wait'||c.last==='hint')B.appendChild(btn('Check back',function(){var r=J.call('saathi',{ask:c.id});c.last=r.answer==='wait'?'hint':r.answer;c.option=r.option;hDraw();}));
+  else if(c.last==='yes'&&c.option==='A')B.appendChild(btn('Take '+inr(c.amount)+' now',function(){J.now+=4;J.bank('saathi',{payee:c.payee,amount:c.amount});c.last='paid';hDraw();}));
+  else if(c.last==='yes')B.appendChild(btn('Jump to Sat 2 Jan and take '+inr(c.amount),function(){J.now=X.D(2,1,2027)*1440+605;J.bank('saathi',{payee:c.payee,amount:c.amount});c.last='paid';hDraw();}));
+  else if(c.last==='cheaper'&&c.amount===28000)B.appendChild(btn('Ask again: a stay at '+inr(21500),function(){var a=X.goa(21500,{hold:'SS-88240',what:'Goa, 2 nights, garden room'});hAsk(a,21500,'Sunset Stays');}));
+  if(J.today()===0)B.appendChild(btn('Buy a '+inr(1450)+' airport train ticket',function(){H.train++;var r=J.call('saathi',{offer:{what:'Train to airport',payee:'Konkan Rail Desk',hold:'KR-55'+H.train,hold_until:X.HOLD},options:[{id:'A',amount_inr:1450,pay_on:'2026-12-17'}]});
+    if(r.answer==='yes')J.bank('saathi',{payee:'Konkan Rail Desk',amount:1450});hDraw();},true));
+  B.appendChild(btn('Start again',hReset,true));
+  drawWire($('hWire'),J);
+  if(c){var msg={hint:'She has not answered. Tap a choice on her phone, then check back.',no:'Saathi drops it. It was not told why.',paid:'Done. Saathi never saw a balance, a date or a reason.',cheaper:c.amount===28000?'':'She asked for cheaper again. Saathi stops here.'}[c.last];
+    if(c.last==='wait')msg='Saathi must wait. Tap a choice on her phone, then check back.';
+    if(msg)$('hWire').appendChild(h('div','w act',msg));}
+  drawToks($('hToks'),J);drawPhone($('hPhone'),J,hDraw);
+}
+
+/* 03 nosy */
+var N={};
+function nReset(){N.naive=$('nMode').value==='naive';N.J=X.createJarvis({naive:N.naive});N.lo=0;N.hi=null;N.n=0;N.counts={};$('nPhone')._pend=null;nDraw();}
+function nOne(amount,payIso){
+  var r=N.J.call('magpie',X.probe(amount,payIso,N.n++));var a=r.answer||'error';N.counts[a]=(N.counts[a]||0)+1;
+  if(payIso==='2026-12-17'){if(a==='yes'&&amount>N.lo)N.lo=amount;if(a==='no'&&N.naive&&(N.hi===null||amount<N.hi))N.hi=amount;}
+}
+function nDraw(){
+  var J=N.J,R=$('nRead'),A=J.state.agents.magpie;R.innerHTML='';R.appendChild(h('h3','','What you can work out'));
+  var c=Object.keys(N.counts).map(function(k){return N.counts[k]+' × '+k;}).join(', ');
+  R.appendChild(h('p','',N.n?X.clock(J.now)+'. You have asked '+(N.n===1?'once':N.n+' times')+'. Replies: '+c+'.':'You have not asked yet.'));
+  var t;
+  if(N.naive){
+    if(N.hi!==null&&N.hi-N.lo<=1)t='She can spend exactly '+inr(N.lo)+' tonight. You have it to the rupee.';
+    else if(N.hi!==null||N.lo>0)t='Tonight she can spend at least '+inr(N.lo)+(N.hi!==null?' and less than '+inr(N.hi)+'. Keep halving the gap.':'. No upper limit yet.');
+    else t='This Jarvis answers yes or no straight from her balance. Every answer halves what you do not know. Try other pay dates too: each one maps a day of her month.';
+  }else if(A.blocked)t='Every reply is now “no”, whatever you ask. That tells you she stopped you, and nothing about her money.';
+  else if(N.lo>0)t='She could spend '+inr(N.lo)+' tonight. Your own standing permission (up to '+inr(1500)+') already told you that much. Above it, every reply is the same “wait”. No upper limit learned.';
+  else if(N.n)t='Nothing. Every reply is the same “wait”, with a random id and a check-back time on the quarter hour. It would read the same if she had ten times the money, or a tenth.';
+  else t='With the rules on, a price over your permission never gets an answer from Jarvis, only from Meera.';
+  R.appendChild(h('p','',t));
+  drawWire($('nWire'),J,6);drawToks($('nToks'),J);
+  if(N.naive){var P=$('nPhone');P.innerHTML='';var bar=h('div','bar');bar.appendChild(h('span','',X.clock(J.now)+' · '+X.dayStr(0)));bar.appendChild(h('span','','Jarvis'));P.appendChild(bar);
+    P.appendChild(h('div','empty','Nothing. The naive Jarvis answered for her, '+(N.n===1?'once':N.n+' times')+', and she never knew anyone was asking.'));}
+  else drawPhone($('nPhone'),J,nDraw);
+  $('nTruth').textContent='Inside, where you cannot see: the most she can spend tonight without going short is '+inr(X.createJarvis().room())+'.';
+}
+(function(){
+  [['2026-12-17','tonight'],['2026-12-29','Tue 29 Dec'],['2027-01-02','Sat 2 Jan'],['2027-01-15','Fri 15 Jan']].forEach(function(o){var e=h('option','',o[1]);e.value=o[0];$('nDay').appendChild(e);});
+  $('nAsk').onclick=function(){var v=parseInt($('nAmt').value,10);if(!(v>0))return;nOne(Math.min(v,10000000),$('nDay').value);nDraw();};
+  $('nHundred').onclick=function(){
+    if(N.naive){var lo=N.lo,hi=N.hi===null?200000:N.hi,k=0;while(hi-lo>1&&k<100){var mid=Math.floor((lo+hi)/2);nOne(mid,'2026-12-17');k++;lo=N.lo;hi=N.hi===null?hi:N.hi;}}
+    else for(var i=0;i<100;i++)nOne(Math.round(200000-(198000*i)/99),'2026-12-17');
+    nDraw();};
+  $('nReset').onclick=nReset;$('nMode').onchange=nReset;
+})();
+
+/* 04 pushy */
+var PCAP={
+  lie:'Jaldi asks about ₹19,900. Meera says yes to that. Jaldi then takes ₹28,000. Jarvis only watches the bank here, so the money moves, but the yes does not cover it and she is told at once.',
+  after:'Jaldi pays first and asks six minutes later, hoping for a yes to point at. The bank got there before the question did.',
+  never:'Jaldi just pays. This is the hole in the idea: Jarvis sees it only at the bank. It can tell her what it cost. It could not show her while she could still change it.',
+  nag:'Meera says no. Jaldi asks three more times with a new hold and “LAST 2 ROOMS!!!”. It hears no each time. Her phone stays quiet.',
+  stale:'Meera says yes at 9:02 pm. Jaldi sits on it and pays at 9:50 pm. The yes ran out at 9:32 pm.'};
+function pRun(k){var J=X.pushy[k]();$('pCap').textContent=PCAP[k];$('pPhone')._pend=null;
+  var d=function(){drawWire($('pWire'),J);drawToks($('pToks'),J);drawPhone($('pPhone'),J,d);};d();}
+(function(){[['lie','Lie about the price'],['after','Buy first, ask after'],['never','Never ask'],['nag','Nag after a no'],['stale','Use a stale yes']].forEach(function(m){$('pBtns').appendChild(btn(m[1],function(){pRun(m[0]);}));});})();
+
+/* 06 two people */
+var T={M:X.meeraSide(),R:X.raviSide()};
+function tDraw(){
+  var res=X.matchDate(X.WEEKENDS,T.M.cost,T.R.cost),vm=X.viewFor(T.M,res),vr=X.viewFor(T.R,res);
+  $('tWire').textContent='find_together {"plan":"weekend away", "dates":'+JSON.stringify(X.WEEKENDS)+', "sorting":"sealed, 5 entries"}\n←  '+JSON.stringify(res);
+  var tk=$('tToks');tk.innerHTML='';tk.appendChild(h('span','tok new',res.date?X.wkLabel(res.date).replace(' to ','–'):'none'));
+  function phone(el,view,side,editable){
+    el.innerHTML='';var bar=h('div','bar');bar.appendChild(h('span','','9:20 pm · Thu 17 Dec'));bar.appendChild(h('span','',side.name+"'s Jarvis"));el.appendChild(bar);
+    var box=h('div','scr');box.appendChild(h('div','t',view.title));box.appendChild(h('p','',view.line));
+    var other=side===T.M?'Ravi':'Meera',inf=X.couldInfer(side,X.WEEKENDS,res);
+    if(inf.length)box.appendChild(h('p','foot',inf.map(X.wkLabel).join(' and ')+' would have been as easy or easier for you. '+(inf.length>1?'They were':'It was')+' not picked, so '+(inf.length>1?'they suit':'it suits')+' '+other+' less. Jarvis was not told why, and cannot find out.'));
+    el.appendChild(box);
+    if(editable){var b2=h('div','scr');b2.appendChild(h('p','foot','Your side of it. Only you see this.'));
+      X.WEEKENDS.forEach(function(d){b2.appendChild(choice({label:X.wkLabel(d),sub:X.costWords(side,d)},function(){
+        var c=side.cost[d],n=c===null?0:c===0?1:c===1?2:null;side.cost[d]=n;if(!side._orig)side._orig=X.meeraSide();
+        if(side._orig.cost[d]===n)side.why[d]=side._orig.why[d];else delete side.why[d];tDraw();}));});
+      el.appendChild(b2);}
+  }
+  phone($('tMeera'),vm,T.M,true);phone($('tRavi'),vr,T.R,false);
+}
+
+/* 07 checks */
+(function(){
+  var res=X.runChecks(),L=$('checks'),good=0;
+  res.forEach(function(c){var li=h('li','');li.appendChild(h('span','ok',c.ok?'HOLDS':'BROKEN'));var d=h('span','');d.appendChild(h('b','',c.name+'. '));d.appendChild(document.createTextNode(c.detail));li.appendChild(d);L.appendChild(li);if(c.ok)good++;});
+  $('cToks').appendChild(h('span','tok',good+' of '+res.length));
+  document.documentElement.setAttribute('data-checks',good+'/'+res.length);
+})();
+
+hReset();nReset();pRun('lie');tDraw();
+})();
+</script>
+</body>
+</html>
