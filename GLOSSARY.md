@@ -2,6 +2,8 @@
 
 Jarvis is a personal life-management product. Its primary interface is a conversation with an assistant that can both answer questions and perform actions across the product modules it exposes — `backend/app/ai/capabilities/coverage.py` records which, and why the rest are exempt.
 
+The product's goal is stated in [`docs/vision/README.md`](docs/vision/README.md); this glossary adds no nouns for it.
+
 ## Language
 
 **Conversation**:

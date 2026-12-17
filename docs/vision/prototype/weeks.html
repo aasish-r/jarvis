@@ -1,0 +1,164 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Jarvis, made of days</title>
+<meta name="claude:search" content="A tappable phone prototype of a life assistant that starts from what a person wants. The screen is made of days and weeks; coloured blocks for each want are put into them, and other plans visibly move. Very few words; money appears only when it decides something. Includes a first run, an outside agent asking, sharing a fault safely, and a glimpse of 2036. The person is invented.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..700&family=Hanken+Grotesk:wght@400..700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* one phone made of weeks; colour = a want; dotted = don't know; movement = cost */
+:root{--wall:#E4E8E3;--bg:#F6F7F4;--ink:#131A22;--soft:#55616c;--line:#c0c8c3;--goa:#6cc3c0;--shop:#e9b44c;--race:#f08a5d;--fam:#b99bdc;--wheel:#8cc084;--new:#ee9fbb;--own:#8e3a7a;--f:"Hanken Grotesk",system-ui,"Segoe UI",sans-serif;--d:"Bricolage Grotesque","Hanken Grotesk",system-ui,sans-serif;--mo:"JetBrains Mono",ui-monospace,Menlo,monospace;color-scheme:light}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--wall:#0A0F13;--bg:#131B22;--ink:#EAF0F2;--soft:#a3b0ba;--line:#3b4853;--own:#e7acd9;color-scheme:dark}}
+:root[data-theme="dark"]{--wall:#0A0F13;--bg:#131B22;--ink:#EAF0F2;--soft:#a3b0ba;--line:#3b4853;--own:#e7acd9;color-scheme:dark}
+*{box-sizing:border-box;margin:0}html,body{height:100%}body{background:var(--wall);color:var(--ink);font:500 17px/1.35 var(--f);display:grid;place-items:center;font-variant-numeric:tabular-nums}
+button,input{font:inherit;color:inherit}button{background:none;border:0;padding:0;cursor:pointer;text-align:left}
+:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+#ph{width:390px;height:min(812px,100vh);background:var(--bg);border-radius:44px;display:flex;flex-direction:column;overflow:hidden}
+main{flex:1;min-height:0;overflow-y:auto;padding:30px 24px 12px;display:flex;flex-direction:column}
+footer{padding:8px 24px 22px}nav{display:flex;gap:22px;padding:6px 0 12px}nav button{font-weight:600;color:var(--soft);padding:6px 0}nav button[aria-current=true]{color:var(--ink);box-shadow:inset 0 -3px var(--ink)}
+form{display:flex;gap:10px}#say{flex:1;min-width:0;height:50px;border:2px solid var(--line);border-radius:25px;background:none;padding:0 20px}#say::placeholder{color:var(--soft);opacity:1}
+.go{width:50px;height:50px;border-radius:50%;background:var(--ink);color:var(--bg);font-size:22px;text-align:center}
+.s{color:var(--soft)}h1{font:650 52px/1 var(--d);letter-spacing:-.03em}h2{font:650 27px/1.1 var(--d);letter-spacing:-.02em;text-wrap:balance}
+.b{border-radius:14px;color:#14181c;font-weight:600;padding:0 16px;display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0;min-height:40px;width:100%}
+.b span{font-weight:500;font-size:15px;white-space:nowrap}
+.big{min-height:104px;align-items:flex-end;padding:14px 16px;font:650 24px/1 var(--d);border-radius:16px}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:16px}
+.row{display:grid;grid-template-columns:62px 1fr;align-items:center;gap:10px;margin-bottom:6px;flex:none}.row>.s{font-size:15px}
+.no{background:none;border:2px dashed var(--line);color:var(--soft)}.can{border-color:var(--ink)}
+.mv{margin-left:24px;width:calc(100% - 24px);min-height:34px;font-size:15px;border-radius:11px}
+.wk{display:grid;grid-template-columns:50px repeat(5,1fr) 3.9fr;gap:3px;align-items:center;height:30px;margin-bottom:6px;flex:none}
+.wk>.l,.hd{font:400 12px var(--mo);color:var(--soft)}.wk>.c{height:26px;border-radius:5px;display:grid;place-items:center;font:400 12px var(--mo);color:var(--soft)}.wk>.c.dot::after{content:"";width:3px;height:3px;border-radius:50%;background:var(--line)}
+.wk>.c.t{box-shadow:inset 0 0 0 2px var(--ink);color:var(--ink);font-weight:600}.wk .w{height:30px;border-radius:7px;font:600 14px var(--f);color:#131A22;display:flex;align-items:center;justify-content:center;gap:3px;min-width:0;width:100%;margin-left:0;white-space:nowrap}
+.wk .w.no{border:1.5px dotted var(--soft);background:none;color:var(--soft)}.wk .w.no.can{border:1.5px dashed var(--ink)}.wk .duo{display:grid;grid-template-columns:1fr 1fr;gap:3px;width:100%;height:30px}.wk .duo .w{font-size:13px;letter-spacing:-.02em;overflow:hidden}.wk .duo .w:nth-child(2):last-child{font-size:12px}.fade{opacity:.16}
+.hr{display:grid;grid-template-columns:58px 1fr;gap:12px;align-items:baseline;padding:7px 0;flex:none}.hr>span:first-child{font:400 13px var(--mo);color:var(--soft)}.q{border-bottom:2px dotted var(--soft)}
+.nowl{display:flex;align-items:center;gap:10px;font:600 13px var(--mo);margin:12px 0 20px}.nowl::after{content:"";flex:1;height:2px;background:var(--ink)}
+.bars{display:flex;gap:7px;align-items:flex-end;height:190px;margin:34px 0 10px}.bars i{flex:1;border-radius:5px;background:var(--ink)}.bars i.x{background:none;border:2px dotted var(--soft);height:100%}
+.sheet{margin-top:auto;padding:12px 0 4px;position:sticky;bottom:-12px;background:var(--bg)}main.a{padding-top:20px}main.a .row{margin-bottom:5px}main.a .row .b{min-height:34px;border-radius:12px}main.a .mv{min-height:30px}.tray{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.tray .b{width:auto;min-height:44px}.tray [aria-pressed=true]{box-shadow:0 0 0 3px var(--bg),0 0 0 6px var(--ink)}
+.act{display:flex;gap:10px;margin-top:14px}.act button{min-height:50px;border-radius:25px;padding:0 22px;font-weight:600;border:2px solid var(--ink)}.act .y{background:var(--ink);color:var(--bg);flex:1;text-align:center}
+.why{text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:2px;margin-top:6px;padding:4px 0}
+.bar{position:relative;display:flex;height:40px;margin:14px 0 8px;gap:2px}.bar i{font:600 13px/40px var(--f);color:#14181c;padding-left:7px;overflow:hidden;white-space:nowrap;border-radius:6px}.bar u{position:absolute;top:-6px;bottom:-6px;width:3px;background:var(--ink)}
+svg{width:100%;height:auto;display:block}svg text{font:500 13px var(--f);fill:var(--soft)}
+.own{color:var(--own);font:650 36px/1.1 var(--d);letter-spacing:-.025em;margin:auto 0}
+body{grid-template-columns:auto;gap:28px}#mo{display:flex;flex-direction:column;gap:4px;width:200px}#mo a{color:var(--soft);text-decoration:none;font-weight:600;padding:7px 0}#mo a[aria-current=true]{color:var(--ink);text-decoration:underline;text-underline-offset:5px;text-decoration-thickness:2px}#mo summary{display:none}
+@media(min-width:760px){body{grid-template-columns:auto auto;place-content:center;align-items:center}}
+@media(max-width:759px){body{display:flex;flex-direction:column;gap:0;justify-content:center;align-items:center}#mo{order:-1;width:100%;max-width:390px;flex-direction:row;overflow-x:auto;gap:18px;padding:4px 24px;flex:none}#mo a{white-space:nowrap;font-size:14px}#ph{flex:1;min-height:0}}
+.copy{font:600 17px/1.5 var(--mo);background:var(--shop);color:#131A22;border-radius:14px;padding:16px;margin:14px 0}.stay{font:400 13px/1.55 var(--mo);color:var(--soft);border:1.5px dotted var(--soft);border-radius:14px;padding:14px 16px}
+.n3{display:grid;grid-template-columns:78px 1fr;gap:6px 14px;align-items:baseline;margin-top:26px}.n3 b{font:650 44px/1.05 var(--d);text-align:right}
+@media(max-width:480px){#ph{width:100%;border-radius:0}}
+@media(prefers-reduced-motion:reduce){::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation:none!important}}
+::view-transition-group(*){animation-duration:.45s}
+</style></head><body><nav id="mo" aria-label="Moments in this prototype"></nav><div id="ph"><main id="m" aria-live="polite"></main><footer id="ft"><nav id="n"></nav><form id="f"><input id="say" autocomplete="off" aria-label="Say anything" placeholder="Say anything"><button class="go" aria-label="Send">↑</button></form></footer></div>
+<script>// Room: what is already spoken for, and what is left. Sums over known facts only; unknowns are carried beside the number, never inside it.
+const Room=(()=>{
+const day=s=>Math.round(Date.parse(s+'T00:00Z')/864e5),iso=n=>new Date(n*864e5).toISOString().slice(0,10),wd=n=>new Date(n*864e5).getUTCDay();
+function money(w,until,extra=[]){
+  const now=day(w.today),end=day(until),known=w.accounts.filter(a=>a.balance!=null&&now-day(a.seen)<=w.freshDays),unknown=w.accounts.filter(a=>!known.includes(a));
+  const lines=[...w.money,...extra.filter(e=>e.amount)].filter(m=>day(m.date)>=now&&day(m.date)<=end).sort((a,b)=>day(a.date)-day(b.date));
+  let run=known.reduce((s,a)=>s+a.balance,0),low={left:run,date:w.today};const start=run,steps=[];
+  for(const m of lines){run+=m.amount;steps.push({...m,left:run});if(run<low.left)low={left:run,date:m.date}}
+  const weeks=(end-now)/7;
+  return{start,left:run,low,steps,unknown,everyday:{lo:w.everyday.lo,hi:w.everyday.hi,weeks,fits:run-w.everyday.hi*weeks>=0?'yes':run-w.everyday.lo*weeks>=0?'if lean':'no'}};
+}
+function weekends(w,until,extra=[]){
+  const now=day(w.today),end=day(until),out=[];let d=now;while(wd(d)!==6)d++;
+  for(;d+1<end;d+=7){const by=[...w.time,...extra.filter(e=>e.from)].filter(t=>t.takes!=='part'&&day(t.from)<=d+1&&day(t.to||t.from)>=d);out.push({sat:iso(d),by})}
+  return out;
+}
+function cost(w,c,until){
+  const a=money(w,until),b=money(w,until,[c]),race=w.goals.find(g=>g.weekends),wa=weekends(w,race.date),wb=weekends(w,race.date,[c]),hit=!c.from?[]:w.time.filter(t=>day(t.from)<=day(c.to||c.from)&&day(t.to||t.from)>=day(c.from));
+  return{money:{before:a,after:b},open:{before:wa.filter(x=>!x.by.length).length,after:wb.filter(x=>!x.by.length).length},hits:hit.map(t=>({...t,moves:(t.canMove||[]).filter(m=>!(day(m)>=day(c.from)&&day(m)<=day(c.to||c.from)))})),notes:w.notes.filter(n=>c.amount&&-c.amount>n.over)};
+}
+return{money,weekends,cost,day,iso};
+})();
+const MEERA={today:'2026-12-17',freshDays:7,accounts:[{name:'HDFC',balance:64200,seen:'2026-12-17'},{name:'SBI',balance:11300,seen:'2026-12-02'}],everyday:{lo:2100,hi:6800,basis:'last 12 weeks, from mail'},
+money:[{what:'Kiln deposit',date:'2026-12-22',amount:-15000},{what:'Dad’s 60th gift',date:'2026-12-27',amount:-6000},{what:'Card bill',date:'2026-12-28',amount:-18400},{what:'Salary',date:'2026-12-31',amount:92000},{what:'Rent',date:'2027-01-01',amount:-22000},{what:'Shop',date:'2027-01-05',amount:-10000},{what:'Savings',date:'2027-01-05',amount:-30000}],
+time:[{what:'Dad’s 60th',from:'2026-12-26',to:'2026-12-27'},{what:'Kiln install',from:'2027-01-09',to:'2027-01-10'},{what:'Cousin’s wedding',from:'2027-01-23',to:'2027-01-24'},{what:'Pottery fair',from:'2027-02-06',to:'2027-02-07'},{what:'Long run, 14 km',from:'2027-01-16',takes:'part',canMove:['2027-01-12','2027-01-20']},{what:'Shop, 5 hours',from:'2027-01-16',takes:'part'}],
+goals:[{what:'Half marathon',date:'2027-02-21',weekends:true},{what:'Pottery shop opens',date:'2027-02-28'},{what:'₹2,00,000 saved',date:'2027-03-31'}],notes:[{text:'Ask me before I spend over ₹10,000',over:10000}]};
+const GOA={what:'Goa with Ravi',date:'2027-01-15',from:'2027-01-15',to:'2027-01-17',amount:-28000};
+</script><script>
+const W=MEERA,$=i=>document.getElementById(i),R=n=>'₹'+Math.round(n).toLocaleString('en-IN');
+const NAMES={'2026-12-26':['Dad’s 60th','fam'],'2027-01-09':['Kiln install','shop'],'2027-01-23':['Wedding','fam'],'2027-02-06':['Pottery fair','shop']};
+let S={v:'now',hold:'goa',at:null,yes:false,why:false,said:[],more:[],own:null};
+const WHEEL={what:'Wheel',date:'2027-01-20',amount:-24000};
+const el=(t,c,x,a)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;for(const k in a||{})k==='on'?e.onclick=a.on:k==='vt'?e.style.viewTransitionName=a.vt:k==='bg'?(e.style.background=`var(--${a.bg})`,a.bg==='line'&&(e.style.color='var(--ink)')):k==='style'?e.style.cssText+=';'+a.style:e.setAttribute(k,a[k]);return e};
+const add=(p,...c)=>(c.forEach(x=>x&&p.append(x)),p);
+const d=s=>new Date(s+'T00:00Z').toLocaleDateString('en-GB',{day:'numeric',month:'short',timeZone:'UTC'}),plus=(s,n)=>Room.iso(Room.day(s)+n);
+const set=o=>{Object.assign(S,o);const go=()=>draw();document.startViewTransition&&!matchMedia('(prefers-reduced-motion:reduce)').matches?document.startViewTransition(go):go()};
+function trip(sat){const pay=sat<'2026-12-31'?W.today:sat<'2027-02-01'?plus(sat,-1):sat;return{what:'Goa',from:plus(sat,-1),to:plus(sat,1),date:pay,amount:-28000}}
+function verdict(sat){const t=trip(sat),c=Room.cost(W,t,'2027-01-31'),m=c.money.after,feb=sat>'2027-01-31',short=m.low.left<0;
+ const moves=c.hits.filter(h=>h.takes==='part');
+ return{t,moves,short,feb,tight:!feb&&!short&&m.everyday.fits!=='yes',m,head:short?'Too soon. The card bill won’t clear.':sat==='2027-02-13'?'That’s the weekend before the race.':moves.length?'It fits. Shop hours lose their day.':'It fits. Nothing I know of has to move.'}}
+
+const MON='2026-12-14',ENDS={'2027-02-20':['Half marathon','race'],'2027-02-27':['Shop opens','shop']},CELL={'2026-12-18':['shop','Kiln supplier call']};
+const initial=['M','T','W','T','F'];
+function week(i,o){const mon=plus(MON,i*7),sat=plus(mon,5),r=el('div','wk'),only=o.only,fd=k=>only&&k!==only?' fade':'',goa=S.at===sat&&!o.plain;
+ add(r,el('span','l',d(mon)));
+ for(let k=0;k<5;k++){const x=plus(mon,k);if(goa&&k===4)break;const run=S.at==='2027-01-16'&&x==='2027-01-12'&&!o.plain,c=CELL[x],t=x===W.today,e=el('div','c'+(t?' t':run||c||o.num?'':' dot'),t||o.num?+x.slice(8):'');
+  if(run){e.style.background='var(--race)';e.style.viewTransitionName='run';e.setAttribute('aria-label','Long run moved to Tuesday 12');e.className+=fd('race')}
+  else if(c&&!o.num){e.style.background=`var(--${c[0]})`;e.setAttribute('aria-label',c[1]);e.className+=fd(c[0])}
+  if(t&&only==='shop'&&S.said.some(z=>/shop|amma/i.test(z)))e.style.cssText+=';background:var(--own);color:var(--bg)';
+  add(r,e)}
+ const k=NAMES[sat]||ENDS[sat];
+ if(goa)add(r,el(S.yes?'div':'button','w'+fd('goa'),'Goa',{bg:'goa',vt:'goa',style:'grid-column:6/8',...(S.yes?{}:{on:()=>set({at:null,why:false})})}));
+ else if(k)add(r,el(ENDS[sat]&&!o.plain?'button':'div','w'+fd(k[1]),k[0],{bg:k[1],...(ENDS[sat]&&!o.plain?{on:()=>set(only?{only:null,v:'ahead'}:k[1]==='shop'?{v:'shop'}:{v:'race'})}:{})}));
+ else{const can=o.pick&&S.hold==='goa'&&!S.yes,put={on:()=>can&&set({at:sat,why:false}),'aria-label':'Put Goa on the weekend of '+d(sat)};
+  if(sat==='2027-01-16'&&!o.plain)add(r,add(el(can?'button':'div','duo','',can?put:{}),el('span','w'+fd('race'),'Run',{bg:'race',vt:'run'}),el('span','w'+fd('shop'),'Shop',{bg:'shop',vt:'hrs'})));
+  else add(r,el(can?'button':'div','w no'+(can?' can':'')+(only?' fade':''),'',can?put:{}))}
+ return r}
+const head=()=>{const r=el('div','wk',null,{style:'height:18px;margin-bottom:4px'});add(r,el('span'));initial.forEach(x=>add(r,el('span','hd',x,{style:'text-align:center'})));return add(r,el('span','hd','weekend',{style:'text-align:center'}))};
+function now(m){
+ add(m,head(),el('button','','',{'aria-label':'Open the weeks ahead',style:'width:100%;margin-bottom:22px',on:()=>set({v:'ahead',at:S.yes?S.at:null})}));m.lastChild.append(week(0,{num:1,plain:1}));
+ const row=(a,n)=>{const x=el('div','hr');add(x,el('span','',a));x.append(n);return x};
+ add(m,row('07:00',el('span','','Pottery')),row('11:00',el('span','','Dentist')),row('18:30',S.run?el('button','','Run',{on:()=>set({run:false})}):add(el('button','','',{'aria-label':'Run, no record. Tap if you ran',on:()=>set({run:true})}),el('span','q','Run?'))),el('div','nowl','19:40'),
+  add(el('h1'),el('button','',S.dad?'Nothing left tonight':'Call Dad',{'aria-label':S.dad?'Nothing left tonight. Tap to undo':'Call Dad. Tap when done',style:'font:inherit;letter-spacing:inherit',on:()=>set({dad:!S.dad})})));
+ const z=el('div','sheet'),feb=S.yes&&S.at>'2027-01-31',G=c=>el('button','b big','Goa',{bg:'goa',vt:'goa',on:()=>set({v:'ahead',hold:'goa',at:S.at||'2027-01-16',why:false})}),both=Room.money(W,'2027-01-31',[trip('2027-01-16'),WHEEL]),one=both.left<W.everyday.lo*both.everyday.weeks;
+ if(S.yes)add(z,el('h2','',feb?'Goa is on. January can have the wheel.':'Goa is on.'),add(el('div','pair'),G(),el('button','b big'+(feb?'':' no'),feb?'Wheel':'Wheel, later',{...(feb?{bg:'wheel'}:{}),vt:'wheel',on:()=>set({v:'wheel'})})));
+ else if(one)add(z,el('h2','','January has room for one'),add(el('div','pair'),G(),el('button','b big','Wheel',{bg:'wheel',vt:'wheel',on:()=>set({v:'wheel'})})));
+ add(m,z)}
+function ahead(m,only){
+ const vd=S.at&&S.hold==='goa'?verdict(S.at):null;add(m,head());for(let i=0;i<11;i++)add(m,week(i,{pick:!only,only}));
+ if(only)return;const z=el('div','sheet');
+ if(vd&&!S.yes){add(z,el('h2','',vd.head));
+  if(vd.moves.length)add(z,el('div','b no','Shop, 5 h',{vt:'hrs',style:'width:auto;display:inline-flex;min-height:32px;margin-top:10px;font-size:15px'}));
+  if(vd.short||vd.tight||vd.feb)add(z,add(el('div'),el('button','why s',vd.short?'Show me':vd.tight?'January gets tight':'I can’t see February’s money yet',{on:()=>!vd.feb&&set({why:!S.why})})));
+  if(S.why&&!vd.feb)add(z,bar(vd));
+  add(z,add(el('div','act'),el('button','y',vd.moves.length?'Yes, and move the run':'Yes, '+(vd.t.from.slice(5,7)===vd.t.to.slice(5,7)?+vd.t.from.slice(8):d(vd.t.from))+' to '+d(vd.t.to),{on:()=>set({yes:true,v:S.ag?'heard':'now',why:false})}),el('button','','No',{on:()=>set({at:null,why:false,v:S.ag?'heard':'now',no:!!S.ag})})))}
+ else if(!S.yes){add(z,el('p','s',S.hold==='goa'?'Put Goa on a weekend':'No day yet. That’s fine.'));const t=el('div','tray');[['goa','Goa'],['wheel','Wheel'],...S.more.map((x,i)=>['m'+i,x])].forEach(([k,n])=>add(t,el('button','b',n,{bg:k[0]==='m'?'new':k,vt:k,'aria-pressed':S.hold===k,on:()=>k==='wheel'?set({v:'wheel'}):set({hold:k,at:null})})));add(z,t)}
+ add(m,z)}
+function bar(v){const w=el('div'),b=el('div','bar');let tot,parts,end;
+ if(v.short){tot=64200;parts=[['Goa',28000,'goa'],['Kiln',15000,'shop'],['',6000,'fam'],['Card bill',18400,'line']];end=R(-v.m.low.left)+' short on 28 Dec'}
+ else{const left=v.m.left;tot=left+28000;parts=[['Goa',28000,'goa'],['Everything else',left,'line']];end=R(left)+' for six weeks. You usually need '+R(W.everyday.lo*6)+' to '+R(W.everyday.hi*6)+'.'}
+ const max=Math.max(tot,parts.reduce((s,p)=>s+p[1],0));parts.forEach(([n,a,c])=>add(b,el('i','',n,{style:`width:${a/max*100}%;background:var(--${c})${c==='line'?';color:var(--ink)':''}`})));
+ add(b,el('u','','',{style:`left:${tot/max*100}%`}));return add(w,b,el('p','s',end))}
+function wheel(m){add(m,el('div','b big','Wheel',{bg:'wheel',vt:'wheel',style:'min-height:150px;font-size:44px'}));
+ const z=el('div','sheet');add(z,el('h2','',S.yes?(S.at>'2027-01-31'?'January.':'Not in January, now Goa’s on.'):'January, if Goa waits.'),el('p','s',S.yes?S.at>'2027-01-31'?'It fits, now Goa is in February.':'I can’t see February’s money yet. I’ll tell you when I can.':'Both won’t fit.',{style:'margin-top:10px'}));
+ if(!S.yes)add(z,add(el('div','act'),el('button','y','Look at Goa',{on:()=>set({v:'ahead',hold:'goa',at:'2027-01-16'})})));add(m,z)}
+
+function shop(m){ahead(m,'shop');const z=el('div','sheet'),q=S.said.filter(x=>/shop|amma/i.test(x)).pop();add(z,el('h2','','Shop'));if(q)add(z,el('p','','“'+q+'”',{style:'color:var(--own);margin-top:8px;font-weight:600;overflow-wrap:anywhere'}));add(m,z)}
+function race(m){ahead(m,'race');const z=el('div','sheet');add(z,el('h2','','Half marathon'),add(el('div'),el('button','why s','How have I slept?',{on:()=>set({v:'sleep'})})));add(m,z)}
+function sleep(m){const H=[6.7,7.0,6.9,6.6,7.1,6.8,6.5,6.9,7.0,0,6.8];const b=el('div','bars','',{role:'img','aria-label':'Eleven weeks of sleep, about 6 hours 50 a night. The week of 7 December is mostly missing.'});H.forEach(h=>add(b,el('i',h?'':'x','',h?{style:`height:${h/8*100}%`}:{})));
+ add(m,el('h2','','Sleep'),b,add(el('div','hd',null,{style:'display:flex;justify-content:space-between'}),el('span','','Oct'),el('span','','now')));const z=el('div','sheet');add(z,el('h2','','About 6 h 50 a night'),el('p','s','One week missing',{style:'margin-top:6px'}));add(m,z)}
+function own(m){add(m,el('p','own',S.own,{style:'overflow-wrap:anywhere'}),el('p','s','Kept. Just your words.'))}
+const acts=(...b)=>add(el('div','act'),...b),btn=(x,o,y)=>el('button',y?'y':'',x,{on:()=>set(o)});
+function agent(m){add(m,el('p','s','Saathi, your travel agent, asks'),el('div','b big','Goa',{bg:'goa',vt:'goa',style:'min-height:150px;font-size:44px;margin-top:16px;flex:none'}));
+ add(m,add(el('div','sheet'),el('h2','','15 to 17 January?'),acts(btn('See what moves',{v:'ahead',hold:'goa',at:'2027-01-16',why:false,yes:false,ag:true},1),btn('No',{v:'heard',no:true,yes:false,at:null}))))}
+function heard(m){add(m,el('p','s','All Saathi hears'),el('h1','',S.no?'No':'Yes, pay in January',{style:'margin-top:16px;text-wrap:balance'}),add(el('div','sheet'),el('h2','','Not your balance. Not why.'),acts(btn('Done',{v:'now',no:false,ag:false},1))))}
+function wrong(m){const s=S.w||0;
+ if(s===0)add(m,el('p','s','From a bank mail'),el('h1','','Spent ₹1',{style:'margin-top:16px'}),add(el('div','sheet'),el('h2','','That’s not right?'),acts(btn('It was ₹1,24,500',{w:1},1),btn('It’s fine',{v:'now'}))));
+ else if(s===1)add(m,el('h2','','Fixed. Help us fix it for everyone?'),el('div','copy','Rs.8,00,000 debited',{style:'margin-top:22px'}),el('p','s','A made-up copy with the same fault. This is all that leaves.'),el('div','stay','Rs.1,24,500.00 debited from **4821 to SUNDARI RENTALS on 03-11-26. Avl bal Rs.2,18,340.55',{style:'margin-top:26px'}),el('p','s','Yours stays here.',{style:'margin-top:10px'}),add(el('div','sheet'),el('p','s','It does tell us you had a big payment.'),acts(btn('Send the copy',{w:2},1),btn('No',{v:'now',w:0}))));
+ else add(m,el('h1','','Sent'),el('p','s','Delete it any time.',{style:'margin-top:14px'}),add(el('div','sheet'),el('p','s','This is a prototype, so nothing really left.'),acts(btn('Done',{v:'now',w:0},1))))}
+function start(m){const s=S.st||0,nm=S.first||'Goa';
+ if(s===0)add(m,el('h1','','What do you want?',{style:'text-wrap:balance'}),add(el('div','tray',null,{style:'margin-top:26px'}),...['A trip to Goa','Run a half marathon','My sister’s wedding'].map(x=>el('button','b',x,{bg:'new',style:'width:auto',on:()=>set({first:x,st:1})}))),add(el('div','sheet'),el('p','s','Or say it below.')));
+ else if(s===1||s===2){add(m,head());for(let i=0;i<11;i++){const mon=plus(MON,i*7),sat=plus(mon,5),w=add(el('div','wk'),el('span','l',d(mon)));for(let k=0;k<5;k++){const x=plus(mon,k)===W.today;w.append(el('div','c'+(x?' t':' dot'),x?'17':''))}
+   w.append(S.fw===sat?el('div','w','',{bg:'new',vt:'first',style:'overflow:hidden'}):el(s===1?'button':'div','w no'+(s===1?' can':''),'',s===1?{'aria-label':'Weekend of '+d(sat),on:()=>set({fw:sat,st:2})}:{}));if(S.fw===sat)w.lastChild.append(el('span','',nm,{style:'overflow:hidden;text-overflow:ellipsis;padding:0 8px'}));add(m,w)}
+  add(m,s===1?add(el('div','sheet'),el('h2','','When?'),acts(btn('Not sure yet',{st:2,fw:null}))):add(el('div','sheet'),el('h2','','What else is coming? Your mail knows.'),el('p','s','I’d read bank, card and booking mail. Nothing else.',{style:'margin-top:8px'}),acts(btn('Read it',{st:3},1),btn('Not now',{v:'now',st:0}))))}
+ else{add(m,head());for(let i=0;i<11;i++){const w=week(i,{});if(S.fw===plus(MON,i*7+5)){const mine=el('div','w','',{bg:'new',vt:'first',style:'overflow:hidden'});mine.append(el('span','',nm,{style:'overflow:hidden;text-overflow:ellipsis;padding:0 6px'}));const old=w.lastChild;if(old.classList.contains('no'))old.replaceWith(mine);else{const duo=el('div','duo');old.replaceWith(duo);duo.append(mine,old)}}add(m,w)}add(m,add(el('div','sheet'),el('h2','','Your card bill lands 3 days before payday.'),acts(btn('Good to know',{v:'now',st:0},1))))}}
+function y2036(m){add(m,el('p','s','Tuesday 4 March 2036'),el('h1','','14 agents asked',{style:'margin-top:14px;text-wrap:balance'}));const g=el('div','n3');[['11','fine'],['2','turned away'],['1','for you']].forEach(([a,b])=>add(g,el('b','',a),el('span','',b)));
+ add(m,g,add(el('div','sheet'),el('h2','','Ravi’s Jarvis found a weekend that suits you both.'),add(el('div','pair',null,{style:'grid-template-columns:1fr'}),el('div','b big','Goa, again',{bg:'goa',vt:'goa'}))))}
+const V={now,ahead:m=>ahead(m),wheel,shop,race,sleep,own,agent,heard,wrong,start,y2036};
+const MO=[['thursday','A Thursday',{v:'now',ag:false,no:false}],['first-time','First time',{v:'start',st:0,fw:null,first:null}],['agent-asks','An agent asks',{v:'agent',yes:false,at:null,no:false}],['something-wrong','Something’s wrong',{v:'wrong',w:0}],['sleep','Sleep',{v:'sleep'}],['in-2036','In 2036',{v:'y2036'}]];
+const jump=()=>{const x=MO.find(q=>'#'+q[0]===location.hash);if(x)set({...x[2]});return!!x};addEventListener('hashchange',jump);
+function draw(){const m=$('m');m.textContent='';m.className=/ahead|shop|race/.test(S.v)||S.v==='start'&&S.st?'a':'';V[S.v](m);m.scrollTop=0;const solo=/start|agent|heard|wrong|y2036/.test(S.v),mo=$('mo');$('n').style.display=solo?'none':'';$('ft').style.display=solo&&!(S.v==='start'&&!S.st)?'none':'';mo.textContent='';MO.forEach(([h,n,o])=>add(mo,el('a','',n,{href:'#'+h,'aria-current':(S.v===o.v||(h==='thursday'&&!solo&&S.v!=='sleep'&&!S.ag)||(h==='agent-asks'&&(S.v==='heard'||S.ag))),on:()=>{if(location.hash==='#'+h)jump()}})));const n=$('n');n.textContent='';[['now','Now'],['ahead','Ahead']].forEach(([k,t])=>add(n,el('button','',t,{'aria-current':S.v===k,on:()=>set({v:k,...(k==='ahead'&&!S.yes?{at:null,hold:'goa'}:{})})})))}
+$('f').onsubmit=e=>{e.preventDefault();const t=$('say').value.trim();if(!t)return;$('say').value='';$('say').blur();if(S.v==='start'){const c=t.replace(/^i(?:'d| would)? (?:want|like)(?: to)? /i,'').replace(/[.!]+$/,'').slice(0,40);return set({first:c[0].toUpperCase()+c.slice(1),st:1})}const w=t.match(/^i(?:'d| would)? (?:want|like)(?: to)? (.{2,40})$/i);
+ if(/\bgoa\b/i.test(t))set({v:'ahead',hold:'goa',at:S.at||'2027-01-16'});else if(w){const n=w[1].replace(/[.!]+$/,'');S.more.push(n[0].toUpperCase()+n.slice(1));set({v:'ahead',hold:'m'+(S.more.length-1),at:S.yes?S.at:null})}
+ else if(/\b(sleep|slept)\b/i.test(t)&&t.length<40)set({v:'sleep'});else{S.said.push(t);set({v:'own',own:t})}};
+const hot=window.claude?.hot;hot?.snapshot?.(()=>S);const boot=x=>{if(x&&x.v){S=x;draw()}else if(!jump())draw()};hot?.ready?hot.ready(boot):boot(hot?.data);
+</script></body></html>

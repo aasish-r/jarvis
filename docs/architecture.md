@@ -2,6 +2,8 @@
 
 Jarvis is a personal life-management product whose primary surface is a **Conversation** with a single Assistant that both answers questions and performs actions across the modules it exposes to the Assistant. That is deliberately narrower than "every module": the reviewed [coverage contract](#assistant-coverage-contract) records which domains are Assistable and why the rest are exempt. Domain vocabulary lives in [`GLOSSARY.md`](../GLOSSARY.md); durable decisions are recorded in [`docs/adr/`](./adr/).
 
+What the product is for is stated in [`docs/vision/README.md`](./vision/README.md); this document describes how it is built today.
+
 ## System overview
 
 ```

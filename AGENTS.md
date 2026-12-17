@@ -2,6 +2,8 @@
 
 Personal life-management product. A conversation with an assistant is the primary interface: it answers questions and performs actions across the modules it exposes (`backend/app/ai/capabilities/coverage.py` is the coverage contract; update it when a domain gains or loses a surface). Domain vocabulary lives in `GLOSSARY.md`; architecture in `docs/architecture.md`.
 
+**Goal.** Every yes takes something from something else you want. Jarvis shows you what, while you can still change it. This is the direction, not a description of today's app; see [`docs/vision/README.md`](docs/vision/README.md).
+
 ## Commands
 
 | Task | Command |
@@ -50,6 +52,7 @@ Requires `ANDROID_HOME` with platform `android-36` and JDK 17+.
 
 ## Rules
 
+- **The goal is the first test**: before shaping a feature, ask whether it helps someone see what a yes would take from something else they want (`docs/vision/README.md`, last section).
 - **Powerful but simple**: the product gets more powerful by making a few primitives do more, never by adding modes, screens, nouns or confirmations. A capability should ride on an action the user already takes on the object; when a flow needs a second surface to explain the first, a parallel control for an action that already exists, or a step to record something the model could derive, fix the model instead of the UI. If two affordances do the same job, delete one.
 - **Feature work**: every enhancement runs the build loop (`docs/agents/loop.md`), starting with `/shape`. Bug fixes skip Shape and Plan (`/diagnosing-bugs`, `/production-debug`) but still finish with Verify.
 - **Debugging**: `/diagnosing-bugs` for the hard or intermittent ones; `/production-debug` for anything on the live production instance (Azure VM; the GCP VM is staging only) — pull real logs and data, never guess from local code.
