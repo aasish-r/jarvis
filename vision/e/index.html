@@ -1,0 +1,563 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jarvis · direction E · One line, three inks</title>
+<style>
+:root{
+  --bg:#F1F3F4; --ink:#101316; --mute:#47525C; --rule:#C3CAD0; --paper:#FFFFFF; --soft:#E6EAED;
+  --hi:#FFD60A; --hi-ink:#101316;
+  --mono: ui-monospace,"SF Mono","JetBrains Mono",Menlo,Consolas,"Liberation Mono",monospace;
+  --sans: system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans",Arial,sans-serif;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0C0F11; --ink:#F2F4F5; --mute:#A9B3BB; --rule:#343C43; --paper:#15191C; --soft:#1F252A;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0C0F11; --ink:#F2F4F5; --mute:#A9B3BB; --rule:#343C43; --paper:#15191C; --soft:#1F252A;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 var(--sans);overflow-x:hidden}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+.wrap{max-width:1080px;margin:0 auto;padding:0 16px}
+mark{background:var(--hi);color:var(--hi-ink);padding:.05em .22em;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+
+/* ---------- page head ---------- */
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:18px 0;border-bottom:2px solid var(--ink)}
+.top p{margin:0;font:600 12px/1.3 var(--mono);letter-spacing:.04em;text-transform:uppercase}
+.top button{background:none;border:2px solid var(--ink);padding:6px 10px;font:600 12px/1 var(--mono);text-transform:uppercase;letter-spacing:.04em;white-space:nowrap}
+h1{font-weight:800;font-size:clamp(44px,11vw,124px);line-height:.9;letter-spacing:-.05em;margin:36px 0 20px}
+h1 span{display:block}
+.lede{font-size:clamp(18px,2.4vw,23px);line-height:1.35;max-width:34em;margin:0 0 30px}
+.inks{list-style:none;margin:0 0 8px;padding:0;border-top:2px solid var(--ink)}
+.inks li{display:grid;grid-template-columns:92px 1fr;gap:14px;align-items:center;padding:14px 0;border-bottom:1px solid var(--rule)}
+.inks b{display:block;font-weight:800}
+.inks span{color:var(--mute);font-size:15px}
+.swatch{height:30px;display:block}
+.swatch.s{background:var(--ink)}
+.swatch.g{border:2px dashed var(--ink)}
+.swatch.b,.unk{background:repeating-linear-gradient(135deg,var(--rule) 0 2px,transparent 2px 7px)}
+
+/* ---------- sections ---------- */
+section{padding:56px 0 8px}
+.sec{display:grid;grid-template-columns:auto 1fr;gap:0 16px;align-items:end;border-bottom:2px solid var(--ink);padding-bottom:12px;margin-bottom:26px}
+.sec .n{font:800 clamp(40px,8vw,76px)/.85 var(--mono);letter-spacing:-.06em}
+.sec h2{margin:0;font-size:clamp(24px,4.2vw,40px);line-height:1;letter-spacing:-.035em;font-weight:800}
+.sec p{grid-column:1/-1;margin:12px 0 0;color:var(--mute);max-width:44em}
+
+/* ---------- phone ---------- */
+.phone{width:100%;max-width:372px;border:2px solid var(--ink);border-radius:34px;background:var(--paper);padding:10px;margin:0 auto}
+.screen{border-radius:24px;overflow:hidden;display:flex;flex-direction:column;background:var(--paper)}
+.player .screen{height:680px}
+.bar{display:flex;justify-content:space-between;gap:8px;padding:10px 12px 9px;font:600 11.5px/1.2 var(--mono);border-bottom:2px solid var(--ink)}
+.body{padding:14px 12px 16px;overflow-y:auto;flex:1;font-size:15px;line-height:1.42}
+.body>*{margin:0 0 12px}
+.body>*:last-child{margin-bottom:0}
+.j{border-left:4px solid var(--ink);padding-left:10px}
+.j p{margin:0 0 7px}.j p:last-child{margin:0}
+.u{margin-left:auto!important;max-width:86%;width:fit-content;background:var(--ink);color:var(--paper);padding:8px 11px;border-radius:14px 14px 2px 14px}
+.big{font-size:23px;line-height:1.2;font-weight:800;letter-spacing:-.025em}
+.fine{font-size:13px;color:var(--mute);line-height:1.4}
+.fine b{color:var(--ink)}
+.lbl{font:700 11px/1.2 var(--mono);text-transform:uppercase;letter-spacing:.06em;color:var(--mute)}
+.chips{display:flex;flex-wrap:wrap;gap:7px}
+.chips button,.btn{border:2px solid var(--ink);background:var(--paper);color:var(--ink);padding:8px 12px;border-radius:999px;font-weight:650;font-size:14px;line-height:1.2;text-align:left}
+.btn{display:block;width:100%;border-radius:12px;padding:12px 14px;font-size:15px}
+.btn.go{background:var(--hi);color:var(--hi-ink);border-color:var(--hi-ink)}
+:root[data-theme="dark"] .btn.go{border-color:var(--hi)}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .btn.go{border-color:var(--hi)}}
+.type{display:flex;gap:8px;align-items:stretch;border:2px solid var(--ink);border-radius:14px;padding:6px 6px 6px 12px;width:100%;background:var(--paper);text-align:left}
+.type span{flex:1;font-size:14.5px;line-height:1.35;padding:4px 0}
+.type em{font-style:normal;background:var(--hi);color:var(--hi-ink);font:700 12px/1 var(--mono);text-transform:uppercase;padding:0 10px;border-radius:9px;display:flex;align-items:center}
+.ghost{border:2px dashed var(--rule);border-radius:14px;padding:10px 12px;color:var(--mute);font-size:14.5px}
+.q{font:12px/1.5 var(--mono);background:var(--soft);padding:10px;border-radius:8px;overflow-wrap:anywhere;word-break:break-word}
+ol.pts{margin:0 0 12px;padding:0;list-style:none;counter-reset:p}
+ol.pts li{counter-increment:p;display:grid;grid-template-columns:22px 1fr;gap:6px;padding:9px 0;border-top:1px solid var(--rule);font-size:14.5px}
+ol.pts li::before{content:counter(p);font:700 12px/1.7 var(--mono)}
+.sheet{background:var(--soft);border-radius:14px;padding:16px 14px;text-align:center}
+.sheet p{margin:0 0 10px}
+
+/* ---------- the line ---------- */
+ol.line{list-style:none;padding:0;margin:0 0 12px}
+.row{display:grid;grid-template-columns:4.5rem minmax(0,1fr) auto;column-gap:0;align-items:start}
+.row .d{font:600 11.5px/1.3 var(--mono);padding:9px 6px 9px 0}
+.row .d small{display:block;font-weight:500;color:var(--mute)}
+.row .w{position:relative;border-left:2px solid var(--ink);padding:7px 8px 9px 14px;min-width:0}
+.row .w::before{content:"";position:absolute;left:-6px;top:12px;width:10px;height:10px;background:var(--ink)}
+.row .w b{display:block;font-weight:700;font-size:14.5px;line-height:1.25}
+.row .w small{display:block;color:var(--mute);font-size:12.5px;line-height:1.35;margin-top:2px}
+.row .a{font:700 13.5px/1.3 var(--mono);text-align:right;padding:8px 0 0 4px;white-space:nowrap}
+.row .a small{display:block;font:500 11px/1.1 var(--mono);color:var(--mute)}
+.row.guess .w{border-left-style:dashed}
+.row.guess .w::before{background:var(--paper);border:2px dashed var(--ink);border-radius:50%;left:-7px;width:12px;height:12px}
+.row.guess .a u{text-decoration:underline dashed;text-underline-offset:4px;text-decoration-thickness:1.5px}
+.row.blank .w{border-left:2px dotted var(--mute)}
+.row.blank .w::before{display:none}
+.row.blank .w b{font-weight:600;color:var(--mute)}
+.unk{display:inline-block;padding:2px 6px;border:1px solid var(--rule);font:600 11px/1.3 var(--mono);color:var(--ink);border-radius:2px;white-space:nowrap}
+.row.now .d{background:var(--hi);color:var(--hi-ink);padding-left:5px}
+.row.now .d small{color:inherit}
+.row.new{animation:in .45s ease-out both}
+@keyframes in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.row.new{animation:none}}
+
+/* the sum */
+dl.sum{margin:0 0 12px;border-top:2px solid var(--ink)}
+dl.sum div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;padding:8px 0;border-bottom:1px solid var(--rule)}
+dl.sum dt{font-weight:650;font-size:14.5px;line-height:1.25}
+dl.sum dt small{display:block;font-weight:400;color:var(--mute);font-size:12.5px;line-height:1.35;margin-top:2px}
+dl.sum dd{margin:0;font:700 13.5px/1.3 var(--mono);text-align:right;white-space:nowrap}
+dl.sum dd small{display:block;font:500 11px/1.1 var(--mono);color:var(--mute)}
+dl.sum dd u{text-decoration:underline dashed;text-underline-offset:4px}
+dl.sum .tot{border-bottom:2px solid var(--ink);border-top:1px solid var(--ink)}
+.tally{font:12.5px/1.5 var(--mono);border:1px solid var(--rule);border-radius:8px;padding:9px 10px}
+.tally b{font-size:22px;display:block;line-height:1.1}
+
+/* ---------- player frame ---------- */
+.play{display:grid;grid-template-columns:minmax(0,1fr);gap:26px}
+.clock{display:flex;align-items:baseline;justify-content:space-between;gap:10px;max-width:372px;margin:0 auto 10px}
+.clock b{font:800 34px/1 var(--mono);letter-spacing:-.04em}
+.clock span{font:600 12px/1.2 var(--mono);color:var(--mute);text-transform:uppercase;letter-spacing:.05em}
+.ctl{display:flex;gap:8px;max-width:372px;margin:10px auto 0}
+.ctl button{flex:1;background:none;border:2px solid var(--ink);padding:8px;font:600 12px/1 var(--mono);text-transform:uppercase;letter-spacing:.04em}
+.ctl button:disabled{color:var(--mute);border-style:dashed;border-color:var(--mute);cursor:default}
+ol.tt{list-style:none;margin:0 0 22px;padding:0;border-top:2px solid var(--ink)}
+ol.tt li{border-bottom:1px solid var(--rule)}
+ol.tt button{display:grid;grid-template-columns:3.4rem 1fr;gap:8px;width:100%;text-align:left;background:none;border:0;padding:9px 6px;font-size:15px}
+ol.tt button span{font:600 13px/1.6 var(--mono)}
+ol.tt button[aria-current="step"]{background:var(--ink);color:var(--paper);font-weight:700}
+.needs{display:grid;grid-template-columns:minmax(0,1fr);gap:0 28px;margin:0 0 8px}
+.needs h4{margin:0;padding:8px 0 6px;font:700 11.5px/1.2 var(--mono);text-transform:uppercase;letter-spacing:.06em;border-top:2px solid var(--ink)}
+.needs ul{margin:0 0 16px;padding:0 0 0 18px;font-size:15px}
+.needs li{margin:0 0 6px}
+code{font:13px/1.4 var(--mono);background:var(--soft);padding:1px 4px;border-radius:3px;overflow-wrap:anywhere}
+.stage{display:grid;grid-template-columns:minmax(0,1fr);gap:26px;align-items:start;margin-bottom:28px}
+.cap{max-width:372px;margin:0 auto 8px;font:600 12px/1.3 var(--mono);text-transform:uppercase;letter-spacing:.05em;color:var(--mute)}
+.absent{list-style:none;margin:0 0 20px;padding:0;columns:2;column-gap:24px;font-size:15px}
+.absent li{padding:6px 0;border-bottom:1px solid var(--rule);break-inside:avoid;text-decoration:line-through;text-decoration-thickness:2px}
+.work{border-top:2px solid var(--ink);margin:0 0 20px}
+.work>div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 14px;padding:12px 0;border-bottom:1px solid var(--rule)}
+.work b{font-weight:750}
+.work i{font:700 14px/1.5 var(--mono);font-style:normal;white-space:nowrap}
+.work p{grid-column:1/-1;margin:0;color:var(--mute);font-size:14.5px}
+.work .sumrow{border-bottom:2px solid var(--ink)}
+footer{padding:26px 0 60px;color:var(--mute);font-size:14.5px;max-width:46em}
+@media (min-width:860px){
+  .play{grid-template-columns:minmax(0,1fr) 392px;gap:48px}
+  .play .dev{order:2;position:sticky;top:16px;align-self:start}
+  .needs{grid-template-columns:1fr 1fr}
+  .stage{grid-template-columns:372px 372px minmax(0,1fr);gap:28px}
+  .stage.one{grid-template-columns:372px minmax(0,1fr)}
+  .stage .phone,.stage .cap{margin-left:0}
+  .stage .needs{grid-template-columns:minmax(0,1fr)}
+  .inks li{grid-template-columns:120px 9em 1fr}
+  .inks b{display:inline}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<div class="top">
+  <p>Jarvis · direction E · a sketch, not the product</p>
+  <button id="theme" type="button" aria-label="Switch between light and dark">Light / dark</button>
+</div>
+
+<h1><span>One line.</span><span>Three <mark>inks.</mark></span></h1>
+<p class="lede">People left because Jarvis had to be fed. This direction asks a stranger for one sentence, then draws a single dated line from today to the thing they are worried about. It fills the line from their bank's own mail, and it never pretends to know more than it does.</p>
+
+<ul class="inks" aria-label="The three inks">
+  <li><i class="swatch s"></i><b>Solid</b><span>Printed in a mail from your bank, or said by you. The row says which, and when.</span></li>
+  <li><i class="swatch g"></i><b>Dashed</b><span>Added up or guessed. Always says "about", and says what it rests on.</span></li>
+  <li><i class="swatch b"></i><b>Blank</b><span>"I don't know." Never filled with an average, a category guess or a zero.</span></li>
+</ul>
+
+<!-- ============ 01 ============ -->
+<section id="five">
+  <div class="sec"><span class="n">01</span><h2>The first five minutes</h2>
+    <p>Farhan, 29, Pune. Salary on the 1st, two credit cards, his sister's wedding in February. Sunday 6 December, 9:41 pm. Play it: tap what he would tap.</p></div>
+  <div class="play player">
+    <div class="dev">
+      <div class="clock"><b id="clk">0:00</b><span id="ttl">Open</span></div>
+      <div class="phone"><div class="screen">
+        <div class="bar"><span>Sun 6 Dec · 9:41 pm</span><span>Jarvis</span></div>
+        <div class="body" id="scr" aria-live="polite"></div>
+      </div></div>
+      <div class="ctl"><button id="back" type="button">← Back</button><button id="again" type="button">Start again</button></div>
+    </div>
+    <div>
+      <ol class="tt" id="tt" aria-label="The five minutes, step by step"></ol>
+      <div class="needs" id="need"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 02 ============ -->
+<section id="thu">
+  <div class="sec"><span class="n">02</span><h2>An ordinary Thursday</h2>
+    <p>17 December, week two. Nothing was sent to him; there is no badge and no count of days. He is in a shop on MG Road holding a sherwani, and he remembers the one habit he was offered: say it before you pay.</p></div>
+  <div class="stage">
+    <div><p class="cap">1:12 pm · he opens it</p><div class="phone"><div class="screen"><div class="bar"><span>Thu 17 Dec · 1:12 pm</span><span>Jarvis</span></div><div class="body" id="t1"></div></div></div></div>
+    <div><p class="cap">1:13 pm · he asks</p><div class="phone"><div class="screen"><div class="bar"><span>Thu 17 Dec · 1:13 pm</span><span>Jarvis</span></div><div class="body" id="t2"></div></div></div></div>
+    <div class="needs">
+      <div><h4>Already there</h4><ul>
+        <li>Mail is read every 10 minutes, so the line was current before he opened it.</li>
+        <li>A card's closing day and due date, worked out from when its statement mails arrived (marked as a guess).</li>
+        <li>A card bill is seen as paid when the payment reaches its amount.</li>
+        <li>A plan's cost and what has been spent against it (Planned and Actual cost on a task).</li>
+        <li>A locked statement opens from a date of birth; asked only when it buys him a firm date.</li>
+      </ul></div>
+      <div><h4>To build</h4><ul>
+        <li><b>"Just looking"</b>: given an amount, a card and a day, say which bill it joins and what that does to each stretch of the line. A pure function beside <code>finance/card_bills.py</code>, exposed on <code>finance.summary</code>. Nothing is written. 1.5 days.</li>
+        <li><b>"Since you looked"</b>: keep the figures last shown, show the difference and how far each guess was off. <code>UserSettings</code> plus the line view. 1 day.</li>
+        <li>No pushes at all in the first two weeks. The return has to be earned by the shop moment, or this direction is wrong.</li>
+      </ul></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 03 ============ -->
+<section id="back3">
+  <div class="sec"><span class="n">03</span><h2>After three silent weeks</h2>
+    <p>Thursday 7 January. He has not opened it since the shop. The bank kept writing to him, so there is nothing to catch up on. The screen is the same screen, with today's numbers.</p></div>
+  <div class="stage">
+    <div><p class="cap">8:05 am · he opens it</p><div class="phone"><div class="screen"><div class="bar"><span>Thu 7 Jan · 8:05 am</span><span>Jarvis</span></div><div class="body" id="r1"></div></div></div></div>
+    <div><p class="cap">8:06 am · one sentence</p><div class="phone"><div class="screen"><div class="bar"><span>Thu 7 Jan · 8:06 am</span><span>Jarvis</span></div><div class="body" id="r2"></div></div></div></div>
+    <div>
+      <p class="lbl" style="margin:0 0 6px">Not on this screen</p>
+      <ul class="absent"><li>Welcome back</li><li>Days away</li><li>What you missed</li><li>Unread badge</li><li>Catch-up form</li><li>Anything in red</li></ul>
+      <div class="needs">
+        <div><h4>Already there</h4><ul>
+          <li>Salary seen landing, rent matched to its Bill, the card bill for the closed cycle, the running one for the next.</li>
+          <li>Payments it could not place are kept out of every total and shown as one quiet estimate.</li>
+          <li>Changing the plan's cost by saying so (<code>finance.set_task_cost</code>, with undo).</li>
+        </ul></div>
+        <div><h4>To build</h4><ul>
+          <li>Nothing new. It is the same line read as the first day.</li>
+          <li>One rule to hold: no copy anywhere may mention the gap.</li>
+        </ul></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 04 ============ -->
+<section id="nomail">
+  <div class="sec"><span class="n">04</span><h2>If he never connects mail</h2>
+    <p>He still gets the line and the same sum. Every number is his own word with its date on it. The price is plain: blanks stay blank, and a number he gave goes stale and is dropped, not quietly reused.</p></div>
+  <div class="stage">
+    <div><p class="cap">Sun 6 Dec · three numbers instead</p><div class="phone"><div class="screen"><div class="bar"><span>Sun 6 Dec · 9:44 pm</span><span>Jarvis</span></div><div class="body" id="n1"></div></div></div></div>
+    <div><p class="cap">Thu 17 Dec · in the shop</p><div class="phone"><div class="screen"><div class="bar"><span>Thu 17 Dec · 1:12 pm</span><span>Jarvis</span></div><div class="body" id="n2"></div></div></div></div>
+    <div class="needs">
+      <div><h4>Already there</h4><ul>
+        <li>Bills and salary from a sentence (<code>finance.set_bill</code>, <code>finance.set_salary</code>).</li>
+        <li>A bank balance with the day it was stated (<code>balance_as_of</code>), through the Money page.</li>
+        <li>The same Available sum, whoever supplied the numbers.</li>
+        <li>Calendar as a smaller yes: it stores busy hours only, never titles.</li>
+      </ul></div>
+      <div><h4>To build</h4><ul>
+        <li>Say a balance and a payday in chat. I found no capability for either. <code>ai/capabilities/finance.py</code>. 1 day.</li>
+        <li>A stated balance older than 7 days is shown crossed out and not used. <code>finance/service.py</code>. Half a day.</li>
+        <li>Calendar is empty until its first 6-hourly sync; fetch once on connect. <code>gcal/service.py</code>. Small.</li>
+      </ul></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 05 ============ -->
+<section id="work">
+  <div class="sec"><span class="n">05</span><h2>What it takes</h2>
+    <p>About twelve working days on top of today's product. The first three rows are the first five minutes. Days are my estimate from reading the domain records, not from the code.</p></div>
+  <div class="work">
+    <div><b>The line</b><i>3.5 d</i><p>Chain payday windows from today to a dated plan; unknowns stay null and render blank. <code>finance/windows.py</code>, <code>service.py</code>, <code>schemas.py</code>, <code>ai/capabilities/finance.py</code>, a new View Component.</p></div>
+    <div><b>Honest connect</b><i>2 d</i><p>Show the real search before the Google screen; first read is bank and card senders only (that query form exists); "Forget my mail" deletes stored copies and the key (no purge exists today). <code>finance/capture/gmail_query.py</code>, <code>gmail_service.py</code>, <code>router.py</code>.</p></div>
+    <div><b>First read, in order</b><i>2 d</i><p>On first connect, run passes back to back until the oldest unpaid card cycle is covered (today: 200 mails a pass, every 10 minutes); balance and card mail first; report what was thrown out. <code>capture/gmail_service.py</code>, <code>processor.py</code>.</p></div>
+    <div><b>First-run opening</b><i>1 d</i><p>One question, the empty line, payday chips. <code>frontend/src/pages/Home.tsx</code>, conversation seed.</p></div>
+    <div><b>Just looking</b><i>1.5 d</i><p>Where a spend would land, without booking it. Beside <code>finance/card_bills.py</code>.</p></div>
+    <div><b>Since you looked</b><i>1 d</i><p>Last-shown figures and how far each guess was off. Can be cut first.</p></div>
+    <div><b>No-mail path</b><i>1.5 d</i><p>Balance and payday from chat; stale numbers dropped. <code>ai/capabilities/finance.py</code>, <code>finance/service.py</code>.</p></div>
+    <div class="sumrow"><b>Total</b><i>12.5 d</i><p>Nothing here adds a screen, a mode or a form. The line is one View Component in the Conversation.</p></div>
+  </div>
+</section>
+
+<footer>
+  <p>Farhan and every figure on this page are invented. Rupee amounts are exact arithmetic on those invented figures; any sum that contains a guess is written "about". The Google permission screen is not drawn. What was not checked is listed in REPORT.md beside this file.</p>
+</footer>
+</div>
+
+<script>
+(function(){
+"use strict";
+/* ---------- helpers ---------- */
+var UNK='<span class="unk">I don\'t know</span>';
+function row(d,w,s,a,k){return '<li class="row '+(k||'')+'"><span class="d">'+d+'</span><span class="w"><b>'+w+'</b>'+(s?'<small>'+s+'</small>':'')+'</span><span class="a">'+(a||'')+'</span></li>';}
+function g(a){return '<small>about</small><u>'+a+'</u>';}
+function line(rows){return '<ol class="line">'+rows.join('')+'</ol>';}
+function sum(rows){return '<dl class="sum">'+rows.map(function(r){return '<div'+(r[3]?' class="tot"':'')+'><dt>'+r[0]+(r[1]?'<small>'+r[1]+'</small>':'')+'</dt><dd>'+r[2]+'</dd></div>';}).join('')+'</dl>';}
+function j(h){return '<div class="j">'+h+'</div>';}
+function u(t){return '<div class="u">'+t+'</div>';}
+function $(id){return document.getElementById(id);}
+
+/* ---------- theme ---------- */
+$('theme').addEventListener('click',function(){
+  var r=document.documentElement,cur=r.getAttribute('data-theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');
+  r.setAttribute('data-theme',cur==='dark'?'light':'dark');
+});
+
+/* ---------- rows used more than once ---------- */
+var WED=row('Sun 14 Feb','Sister\'s wedding','your number, said today','−₹1,50,000');
+var QUERY='from:(alerts@hdfcbank.net OR credit_cards@icicibank.com OR … every bank and card sender on the list) after:2026/06/06';
+
+/* ---------- the five minutes ---------- */
+var S=[
+{t:'0:00',n:'Open',
+ h:function(){return j('<p>I keep one line for you: what is coming, and what you have room for before it gets here.</p><p>It starts empty. I don\'t guess.</p>')+
+   line([row('Sun 6 Dec','Today','','', 'now'),row('','Everything after today','',UNK,'blank')])+
+   j('<p><b>What is the next big thing you will have to pay for?</b></p>')+
+   '<button class="type" data-go="1" type="button"><span>My sister\'s wedding, 14 Feb. My part is about 1.5 lakh</span><em>Send</em></button>'+
+   '<p class="fine">In this sketch, tap the message to send what Farhan types.</p>';},
+ have:['The Conversation is already the front door.','A sentence already becomes a dated task with a Planned cost (<code>finance.set_task_cost</code>).','He needs an account first: the Register page. Its friction is not designed here.'],
+ build:['A first-run opening: one question and an empty line, in place of the full Home. <code>frontend/src/pages/Home.tsx</code>. 1 day.']},
+
+{t:'0:35',n:'One plan on the line',
+ h:function(){return u('My sister\'s wedding, 14 Feb. My part is about 1.5 lakh')+
+   j('<p>It is on the line. 70 days from today.</p>')+
+   line([row('Sun 6 Dec','Today','','', 'now'),row('','Between now and then','',UNK,'blank'),WED])+
+   j('<p><b>Which day does your salary land?</b></p><p class="fine">I won\'t ask how much.</p>')+
+   '<div class="chips"><button data-go="2" type="button">1st</button><button data-go="2" type="button">7th</button><button data-go="2" type="button">25th</button><button data-go="2" type="button">Last working day</button><button data-go="2" type="button">Another day</button></div>';},
+ have:['Tasks with a date; Planned cost kept by the finance domain.','A payday setting per person (it defaults to the 29th, so it has to be asked once).'],
+ build:['Payday chips that write the setting from the Conversation. Half a day, counted in the opening.']},
+
+{t:'1:00',n:'The fork',
+ h:function(){return u('1st')+
+   j('<p>Two salaries land before the wedding. I don\'t know how much they are, or what goes out in between.</p>')+
+   line([row('Sun 6 Dec','Today','','', 'now'),row('Fri 1 Jan','Salary','',UNK,'blank'),row('Mon 1 Feb','Salary','',UNK,'blank'),row('','Bills and cards','',UNK,'blank'),WED])+
+   j('<p><b>Two ways to fill the blanks.</b></p>')+
+   '<button class="btn go" data-go="3" type="button">Read my bank and card mail. Show me exactly what first</button>'+
+   '<button class="btn" data-jump="nomail" type="button">I\'ll tell you three numbers instead</button>';},
+ have:['Payday windows are already pure date arithmetic (<code>finance/windows.py</code>).'],
+ build:['<b>The line itself</b>: today\'s read stops at the payday after next. Chain the same windows out to the plan\'s date and leave unknown stretches null. 3.5 days with its view.']},
+
+{t:'1:20',n:'Before he says yes',
+ h:function(){return '<p class="big">Before you say yes</p>'+
+   '<ol class="pts">'+
+   '<li><span>Google\'s screen will ask to let me <b>view your email</b>. Google has no narrower permission. So this is the exact search I run. Mail outside it is never fetched:<span class="q" style="display:block;margin:8px 0">'+QUERY+'</span><span class="fine">Paste it into your own Gmail first and see what comes up.</span></span></li>'+
+   '<li><span>I can\'t send, delete or change anything.</span></li>'+
+   '<li><span>OTPs, offers and mails with no amount are thrown out by plain code before anything reads them.</span></li>'+
+   '<li><span>What is left, a language model reads, one alert at a time, cut short. Then code checks the amount is really printed in the mail. If it isn\'t, I don\'t count it.</span></li>'+
+   '<li><span>I keep a locked copy of each alert so you can open the proof behind any number. It starts with the last 6 months and later goes back 2 years. <b>Forget my mail</b> deletes the copies and the key.</span></li>'+
+   '</ol>'+
+   '<button class="btn go" data-go="4" type="button">Connect Gmail, read-only</button>'+
+   '<button class="btn" data-jump="nomail" type="button">Not now. Three numbers instead</button>';},
+ have:['A separate read-only Gmail grant; Jarvis composes the search itself (<code>capture/gmail_query.py</code>).','A bank-and-card-only form of that search (used today for the 2-year extension).','Throw-outs before any model call (Pre-triage); amount and sender proven by code.','Mail bodies stored encrypted.'],
+ build:['Show the search before connecting, and use the bank-and-card-only form for the first read. Receipts become a later, separate yes.','"Forget my mail": today disconnect keeps the stored copies and no purge exists. 2 days for both.']},
+
+{t:'1:50',n:'Google\'s own screen',
+ h:function(){return '<div class="sheet"><p class="lbl">Google\'s screen opens here</p><p>It is Google\'s page, not mine, so it is not drawn in this sketch. I never see your password.</p><p class="fine">It asks for one thing: permission to view your email.</p></div>'+
+   '<button class="btn go" data-go="5" type="button">He taps Allow</button>'+
+   '<button class="btn" data-go="3" type="button">He backs out</button>';},
+ have:['The finance OAuth round trip and its callback.'],
+ build:['Nothing. But if Google shows an "unverified app" warning for this permission, most strangers stop here. Not checked.']},
+
+{t:'2:10',n:'Reading',
+ h:function(){return j('<p>Reading bank and card mail, newest first, back to 19 Oct. That is where your oldest unpaid card bill starts.</p>')+
+   '<div class="tally"><b id="cnt">0</b>mails fetched<br><span id="tal">&nbsp;</span></div>'+
+   '<ol class="line" id="found"></ol><div id="after"></div>';},
+ have:['The sync, the throw-outs and their reasons, "Reading N of M".','Bank balance read by code from the bank\'s daily balance mail (no model).','Salary learned from the rise in balance around payday.','Card cycle and due date from statement mail dates when the PDF is locked.'],
+ build:['First connect reads in passes of 200 mails every 10 minutes. Run them back to back until the oldest unpaid card cycle is covered, balance and card mail first. Until it is covered, the card row stays blank. 2 days.','Not checked: whether about 130 model reads finish in 80 seconds.'],
+ run:reading},
+
+{t:'3:30',n:'The first true thing',
+ h:function(){return '<p class="big"><mark>Before salary on 1 Jan you have room for about ₹10,490.</mark></p>'+
+   sum([['In HDFC Bank ••3307','the bank\'s own mail, Sat 5 Dec','₹61,240'],
+        ['HDFC card ••8842, due about Tue 8 Dec','23 alerts added up. Statement locked, not opened','<small>about</small><u>−₹17,650</u>'],
+        ['ICICI card ••5120, due about Wed 16 Dec','19 alerts added up','<small>about</small><u>−₹23,100</u>'],
+        ['Kept aside','my default. Say "keep 5,000 aside" to change it','−₹10,000'],
+        ['For 26 days','','<small>about</small>₹10,490',1]])+
+   j('<p>Both card bills land in the next 10 days. The first is the day after tomorrow.</p>')+
+   '<p class="fine"><b>What I can\'t see:</b> cash, any other bank account, anything not paid by card or from this account.</p>'+
+   '<button class="btn go" data-go="7" type="button">And the wedding?</button>';},
+ have:['This whole sum is today\'s Available read, itemised.','"About" dates and amounts for a card whose statement could not be opened.','The ₹10,000 kept aside is a real default he never chose, so the row says so.','Every row opens its mail in Gmail.'],
+ build:['Wording only: a sum that contains a guess says "about" and each row names what it rests on. In the line view.']},
+
+{t:'4:10',n:'The wedding, on the line',
+ h:function(){return fullLine(false)+
+   j('<p><b>About ₹1,66,890 reaches 14 Feb.</b> The wedding is ₹1,50,000.</p><p>That is before rent, food, or anything else you buy in January and February.</p>')+
+   j('<p>One payment I can\'t place: <b>₹24,000 to S Kulkarni</b> on Sat 5 Dec. It is not counted yet.</p>')+
+   '<div class="chips"><button data-go="8" type="button">Rent, every month</button><button data-go="8" type="button">Family</button><button data-go="8" type="button">Something else</button></div>';},
+ have:['"After salary" already adds the salary and takes off the next stretch\'s bills.','The running card bill ("so far"), rising as alerts arrive.','A payment to a person waits as one Money question and counts in nothing.'],
+ build:['The line read (counted at the fork).']},
+
+{t:'4:40',n:'What he did not know',
+ h:function(){return u('Rent, every month')+
+   '<p class="big"><mark>About ₹1,18,890 reaches 14 Feb. The wedding is ₹1,50,000.</mark></p>'+
+   j('<p>Short by about ₹31,110, before food or anything else in January and February.</p><p class="fine">This is arithmetic on the rows below. It is not a forecast.</p>')+
+   fullLine(true)+
+   j('<p>You have 70 days. Three things can still change: the ₹1,50,000, when things get paid, and money I can\'t see. Tell me if any of them is different.</p><p>Nothing to set up, nothing to log. The line moves by itself as your bank writes to you.</p><p><b>One habit, if you want it: before you pay for something big, say it here first.</b> I\'ll show where it lands.</p>')+
+   '<p class="fine">286 mails read · <b>See them</b> · <b>Forget my mail</b></p>'+
+   '<button class="btn" data-go="0" type="button">Play it again</button>';},
+ have:['Answering in his own words posts the payment and teaches the payee.','<code>finance.set_bill</code> makes rent a monthly Bill matched to that payee.'],
+ build:['The Assistant makes the Bill in the same answer, so January and February fill in at once. A line in the tool description. Small.','No push permission is asked for. Ending on a request would spend what the number just earned.']}
+];
+
+function fullLine(rent){
+  var r=[row('Sun 6 Dec','Today, room before salary','after both card bills and ₹10,000 kept aside',g('₹10,490'),'guess now'),
+    row('Fri 1 Jan','Salary','seen once: the balance rose by this on 1 Dec','+₹92,000')];
+  if(rent) r.push(row('Tue 5 Jan','Rent','from your answer, a minute ago','−₹24,000','new'));
+  r.push(row('<small>about</small>Thu 7 Jan','HDFC card, so far','still rising. Closes about 18 Dec',g('−₹21,480'),'guess'),
+    row('<small>about</small>Sat 16 Jan','ICICI card, so far','still rising',g('−₹6,120'),'guess'),
+    row('Mon 1 Feb','Salary','same as January, until I see otherwise','+₹92,000'));
+  if(rent) r.push(row('Fri 5 Feb','Rent','','−₹24,000','new'));
+  r.push(row('Feb','February\'s card bills','',UNK,'blank'),WED);
+  return line(r);
+}
+
+/* reading animation */
+var timer=null;
+function reading(){
+  var found=[
+    row('Sat 5 Dec','HDFC Bank ••3307','the bank\'s own balance mail','₹61,240','new'),
+    row('Tue 1 Dec','Salary landed','the balance rose by this. Seen once','+₹92,000','new'),
+    row('<small>about</small>Tue 8 Dec','HDFC card ••8842','23 alerts, 19 Oct to 18 Nov. Statement locked',g('−₹17,650'),'guess new'),
+    row('<small>about</small>Wed 16 Dec','ICICI card ••5120','19 alerts added up',g('−₹23,100'),'guess new'),
+    row('Sat 5 Dec','₹24,000 to S Kulkarni','I can\'t place it. Not counted',UNK,'blank new')];
+  var total=286,n=0,i=0,cnt=$('cnt'),tal=$('tal'),box=$('found'),after=$('after');
+  var quick=matchMedia('(prefers-reduced-motion: reduce)').matches||window.__fast;
+  function done(){
+    cnt.textContent=total;
+    tal.innerHTML='thrown out unread: 51 OTPs · 88 offers · 13 with no amount<br>read: 134';
+    box.innerHTML=found.join('');
+    after.innerHTML='<button class="btn go" data-go="6" type="button">What does this mean?</button>';
+  }
+  if(quick){done();return;}
+  timer=setInterval(function(){
+    n=Math.min(total,n+11);cnt.textContent=n;
+    if(n>40) tal.innerHTML='thrown out unread: '+Math.round(n*.18)+' OTPs · '+Math.round(n*.31)+' offers';
+    var want=Math.floor(n/total*found.length);
+    while(i<want&&i<found.length){box.insertAdjacentHTML('beforeend',found[i++]);}
+    if(n>=total){clearInterval(timer);timer=null;done();}
+  },130);
+}
+
+/* player */
+var cur=0,scr=$('scr'),tt=$('tt');
+tt.innerHTML=S.map(function(s,i){return '<li><button type="button" data-go="'+i+'"><span>'+s.t+'</span>'+s.n+'</button></li>';}).join('');
+function show(i,keep){
+  if(timer){clearInterval(timer);timer=null;}
+  cur=i;var s=S[i];
+  scr.innerHTML=s.h();scr.scrollTop=0;
+  $('clk').textContent=s.t;$('ttl').textContent=s.n;
+  $('back').disabled=i===0;
+  [].forEach.call(tt.querySelectorAll('button'),function(b,k){if(k===i)b.setAttribute('aria-current','step');else b.removeAttribute('aria-current');});
+  $('need').innerHTML='<div><h4>Already there</h4><ul>'+s.have.map(function(x){return '<li>'+x+'</li>';}).join('')+'</ul></div><div><h4>To build</h4><ul>'+s.build.map(function(x){return '<li>'+x+'</li>';}).join('')+'</ul></div>';
+  if(s.run) s.run();
+}
+document.addEventListener('click',function(e){
+  var b=e.target.closest('[data-go],[data-jump]');if(!b)return;
+  if(b.hasAttribute('data-jump')){var el=$(b.getAttribute('data-jump'));el.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});return;}
+  show(+b.getAttribute('data-go'));
+});
+$('back').addEventListener('click',function(){if(cur>0)show(cur-1);});
+$('again').addEventListener('click',function(){show(0);});
+window.__show=show;
+show(0);
+
+/* ---------- 02 Thursday ---------- */
+$('t1').innerHTML=
+  '<p class="lbl">Since you looked on Sun 6 Dec</p>'+
+  '<p class="big"><mark>Room before 1 Jan: ₹3,104.</mark></p>'+
+  '<p class="fine">No "about" today: nothing more is due before salary, and the balance is the bank\'s own.</p>'+
+  line([
+    row('Tue 8 Dec','HDFC card, paid','I said about ₹17,650. I was ₹162 under','−₹17,812'),
+    row('Tue 15 Dec','ICICI card, paid','I said about ₹23,100. I was ₹312 under','−₹23,412'),
+    row('Wed 16 Dec','In HDFC Bank ••3307','the bank\'s own mail','₹13,104'),
+    row('Thu 17 Dec','Today, after ₹10,000 kept aside','','₹3,104','now'),
+    row('<small>about</small>Thu 7 Jan','HDFC card, so far','was ₹21,480. Closes about tomorrow',g('−₹31,260'),'guess'),
+    row('<small>about</small>Sat 16 Jan','ICICI card, so far','was ₹6,120',g('−₹9,880'),'guess')])+
+  j('<p><b>About ₹97,964 reaches 14 Feb.</b> It was ₹1,18,890 on 6 Dec.</p><p class="fine">The ₹20,926 difference: ₹13,540 more on the two cards, ₹7,386 less in the bank.</p>')+
+  '<div class="ghost">About to pay for something? Say it first.</div>';
+
+$('t2').innerHTML=
+  u('sherwani 14,500 on the hdfc card')+
+  j('<p>Nothing is paid and nothing is booked. Just looking.</p>')+
+  '<p class="lbl">Pay today or tomorrow</p>'+
+  line([row('<small>about</small>Thu 7 Jan','Joins the bill that closes Fri 18 Dec','that bill: ₹31,260 → ₹45,760','−₹14,500','guess'),
+        row('January','Room after salary, cards and rent','₹29,964 → ₹15,464',g('₹15,464'),'guess')])+
+  '<p class="lbl">Pay from Sat 19 Dec</p>'+
+  line([row('<small>about</small>Sun 7 Feb','Joins the next bill, closes Mon 18 Jan','due one week before the wedding','−₹14,500','guess'),
+        row('January','Room stays as it is','',g('₹29,964'),'guess')])+
+  '<p class="lbl">From the bank today</p>'+
+  line([row('Thu 17 Dec','Doesn\'t fit','₹13,104 is there and ₹10,000 is kept aside','₹3,104')])+
+  j('<p class="fine"><b>This rests on little:</b> I\'m guessing the 18th from the days two statement mails arrived. If the card closes a day early, today\'s purchase lands in February instead. Tell me your date of birth and I can open a statement and be sure.</p>')+
+  j('<p>Is the sherwani part of the wedding\'s ₹1,50,000?</p>')+
+  '<div class="chips"><button type="button">Part of it</button><button type="button">Extra</button></div>'+
+  '<p class="fine">If it is part of it, the gap to 14 Feb stays about ₹52,036 either way. Only the due date moves.</p>';
+
+/* ---------- 03 return ---------- */
+$('r1').innerHTML=
+  '<p class="big"><mark>Room before 1 Feb: about ₹11,138.</mark></p>'+
+  line([
+    row('Fri 1 Jan','Salary landed','','+₹92,000'),
+    row('Tue 5 Jan','Rent, paid','','−₹24,000'),
+    row('Wed 6 Jan','In HDFC Bank ••3307','the bank\'s own mail','₹71,318'),
+    row('<small>about</small>Thu 7 Jan','HDFC card, due about today','no payment seen yet',g('−₹38,940'),'guess now'),
+    row('<small>about</small>Sat 16 Jan','ICICI card','',g('−₹11,240'),'guess'),
+    row('','Kept aside','','−₹10,000'),
+    row('Mon 1 Feb','Salary','','+₹92,000'),
+    row('Fri 5 Feb','Rent','','−₹24,000'),
+    row('<small>about</small>Sun 7 Feb','HDFC card, so far','still rising',g('−₹8,420'),'guess'),
+    row('Sun 14 Feb','Sister\'s wedding','your number, said 6 Dec','−₹1,50,000')])+
+  j('<p><b>About ₹70,718 reaches 14 Feb.</b> The wedding is ₹1,50,000. 38 days.</p>')+
+  j('<p>Is ₹1,50,000 still your number?</p>')+
+  '<div class="chips"><button type="button">Still ₹1,50,000</button><button type="button">It changed</button><button type="button">Some is already paid</button></div>'+
+  '<p class="fine">2 payments I couldn\'t place, ₹4,300 together. They are counted in nothing. Answer them or leave them.</p>';
+
+$('r2').innerHTML=
+  u('parents are paying for the hall. my part is 80k now')+
+  j('<p>Changed. Undo if I got that wrong.</p>')+
+  line([row('Sun 14 Feb','Sister\'s wedding','your number, said today. Was ₹1,50,000 on 6 Dec','−₹80,000','new')])+
+  '<p class="big"><mark>About ₹70,718 reaches 14 Feb. Your part is ₹80,000.</mark></p>'+
+  j('<p>Short by about ₹9,282, with 38 days to go.</p><p class="fine">February\'s card bill is still rising, so this will move. It moves the other way if any of January\'s room is left on 1 Feb.</p>')+
+  line([row('Thu 7 Jan','Today','about ₹11,138 of room until 1 Feb',g('₹11,138'),'guess now'),
+        row('Sun 14 Feb','What is left to find','',g('₹9,282'),'guess')])+
+  '<div class="ghost">About to pay for something? Say it first.</div>';
+
+/* ---------- 04 no mail ---------- */
+$('n1').innerHTML=
+  j('<p>Fine. Nothing is connected and nothing will be read.</p><p><b>What does your bank app show right now, and what do your cards want?</b> Any words will do.</p>')+
+  u('61k in hdfc. hdfc card 17,650 due on the 8th, icici 23,100 on the 16th. salary is 92k')+
+  '<p class="big"><mark>Room before 1 Jan: ₹10,250, on your numbers.</mark></p>'+
+  line([
+    row('Sun 6 Dec','In HDFC Bank','you said, today','₹61,000','now'),
+    row('Tue 8 Dec','HDFC card','you said, today','−₹17,650'),
+    row('Wed 16 Dec','ICICI card','you said, today','−₹23,100'),
+    row('','Kept aside','my default. Say so to change it','−₹10,000'),
+    row('Fri 1 Jan','Salary','you said, today','+₹92,000'),
+    row('Jan','January\'s card bills, rent','',UNK,'blank'),
+    row('Mon 1 Feb','Salary','','+₹92,000'),
+    row('Feb','February\'s card bills, rent','',UNK,'blank'),
+    row('Sun 14 Feb','Sister\'s wedding','you said, today','−₹1,50,000')])+
+  j('<p>₹1,94,250 reaches 14 Feb on your numbers, with four blanks still in the way.</p><p class="fine">With your bank\'s mail I could fill those blanks myself. Without it they stay blank until you tell me. Your call, any time.</p>');
+
+$('n2').innerHTML=
+  '<p class="big">Room before 1 Jan: '+UNK+'</p>'+
+  line([row('Sun 6 Dec','In HDFC Bank','<s>₹61,000</s> you said, 11 days ago. Too old to use',UNK,'blank'),
+        row('Tue 8 Dec','HDFC card','due date has passed. I take it as paid','<s>₹17,650</s>'),
+        row('Wed 16 Dec','ICICI card','due date has passed. I take it as paid','<s>₹23,100</s>')])+
+  j('<p><b>What does your bank app say right now?</b></p><p class="fine">Type it, or paste the bank\'s message.</p>')+
+  u('13,104')+
+  '<p class="big"><mark>Room before 1 Jan: ₹3,104.</mark></p>'+
+  u('sherwani 14,500 on the hdfc card')+
+  j('<p>Nothing is booked. Just looking.</p>')+
+  line([row('Thu 17 Dec','From the bank','doesn\'t fit: ₹13,104 is there, ₹10,000 kept aside','₹3,104','now'),
+        row('','On the HDFC card: which bill it joins','tell me the day its statement usually arrives',UNK,'blank')])+
+  '<p class="fine">Calendar is a smaller yes than mail: I keep busy hours only, never what the events are. With it, this row could add "Sat 19 Dec: nothing in your calendar until 4 pm".</p>';
+})();
+</script>
+</body>
+</html>
