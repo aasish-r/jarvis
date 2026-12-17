@@ -1,0 +1,496 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jarvis, direction B: words first</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,300..800&display=swap" rel="stylesheet">
+<style>
+:root{
+  --wall:#E4E8E4; --page:#FAFBF9; --ink:#131B18; --soft:#4A5651; --line:#C6CEC9;
+  --touch:#2445C7; --warn:#A8351A; --hers:#7A2E63; --wash:#ECEFEC;
+  color-scheme:light dark;
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --wall:#090D0C; --page:#131917; --ink:#EEF2EF; --soft:#B1BCB6; --line:#35423C;
+    --touch:#A3B6FF; --warn:#FF9E80; --hers:#EDADD9; --wash:#1B2320;
+  }
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{
+  background:var(--wall); color:var(--ink);
+  font-family:"Bricolage Grotesque","Avenir Next","Segoe UI",system-ui,-apple-system,Roboto,"Helvetica Neue",Arial,sans-serif;
+  font-size:17px; line-height:1.42; -webkit-font-smoothing:antialiased;
+  font-variant-numeric:tabular-nums; overflow-x:hidden;
+}
+p,h1,h2,h3{margin:0}
+.intro{max-width:800px; margin:0 auto; padding:44px 24px 8px}
+.intro h1{font-size:34px; line-height:1.08; font-weight:750; letter-spacing:-.02em}
+.intro p{margin-top:14px; color:var(--soft); max-width:62ch}
+.intro .key{margin-top:18px; color:var(--ink); line-height:2}
+.wall{display:flex; flex-wrap:wrap; gap:44px 36px; justify-content:center; align-items:flex-start; padding:32px 24px 80px}
+.shot{width:390px; max-width:100%}
+.cap{font-size:14.5px; line-height:1.4; color:var(--soft); padding:0 4px 12px; min-height:5.6em}
+.cap b{color:var(--ink); font-weight:700}
+.cap .n{display:inline-block; min-width:1.5em; font-weight:750; color:var(--ink)}
+
+/* phone */
+.phone{
+  width:390px; max-width:100%; min-height:844px; background:var(--page);
+  border:1px solid var(--line); border-radius:40px; overflow:hidden;
+  display:flex; flex-direction:column; position:relative;
+}
+.phone.short{min-height:0}
+.status{display:flex; justify-content:space-between; padding:16px 30px 0; font-size:14px; font-weight:650}
+.status i{font-style:normal; color:var(--soft); font-weight:500}
+.page{flex:1; padding:22px 24px 26px}
+.page > * + *{margin-top:18px}
+
+/* the writing */
+.t{font-size:15px; font-weight:500; color:var(--soft); letter-spacing:.005em}
+.t .w{font-size:15px}
+.lead{font-size:27px; line-height:1.17; font-weight:400; letter-spacing:-.012em; color:var(--soft)}
+.lead .w,.lead b{font-weight:750}
+.page p{color:var(--soft)}
+.page p b{color:var(--ink); font-weight:700}
+.small{font-size:14.5px; line-height:1.42}
+
+/* live words: every one can be touched */
+.w{
+  color:var(--ink); font-weight:700; cursor:pointer;
+  text-decoration:underline; text-decoration-color:var(--touch);
+  text-decoration-thickness:2px; text-underline-offset:4px;
+  border-radius:3px; -webkit-tap-highlight-color:transparent;
+}
+.w:focus-visible{outline:2px solid var(--touch); outline-offset:2px}
+.w[aria-expanded="true"]{background:var(--wash)}
+.w.blank{font-weight:500; color:var(--soft); text-decoration-style:dashed; text-decoration-color:var(--soft); text-decoration-thickness:1.5px}
+.w.doubt{text-decoration-style:wavy; text-decoration-color:var(--warn); text-decoration-thickness:1.5px}
+.w.pick{color:var(--touch); text-decoration-style:solid}
+.w.pick::after{content:"\2009\21C5"; font-weight:500; font-size:.8em}
+.short-of{color:var(--warn); font-weight:750}
+.hers{color:var(--hers)}
+
+/* what a word rests on unfolds under its sentence, never in a panel */
+.under{
+  margin-top:10px !important; padding:2px 0 2px 14px; border-left:2px solid var(--touch);
+  font-size:14.5px; line-height:1.45; color:var(--soft);
+}
+.under[hidden]{display:none}
+.under .acts{display:block; margin-top:6px}
+.under .acts .w{font-weight:600; margin-right:14px; white-space:nowrap}
+
+/* time-led lines */
+.lines{display:grid; grid-template-columns:62px 1fr; gap:9px 10px; font-size:16.5px; line-height:1.34}
+.lines .k{color:var(--ink); font-weight:700}
+.lines .v{color:var(--soft)}
+.lines .v .w{font-weight:700}
+.rule{height:1px; background:var(--line); margin-top:22px !important}
+
+/* figures that live inside a sentence */
+svg{display:block; overflow:visible}
+.fig{margin:10px 0 4px}
+svg.mini{display:inline-block; vertical-align:-3px; margin:0 3px}
+.ln{fill:none; stroke:var(--ink); stroke-width:2; stroke-linejoin:round}
+.ln.ghost{stroke:var(--soft); stroke-width:1.5; stroke-dasharray:3 3}
+.ln.bad{stroke:var(--warn)}
+.zero{stroke:var(--line); stroke-width:1}
+.dot{fill:var(--ink)} .dot.bad{fill:var(--warn)}
+.lbl{font-size:12px; fill:var(--soft); font-family:inherit}
+.lbl.strong{fill:var(--ink); font-weight:700}
+.lbl.bad{fill:var(--warn); font-weight:700}
+.bar{fill:var(--ink)} .avg{stroke:var(--touch); stroke-width:1.5}
+.gapbox{fill:none; stroke:var(--soft); stroke-width:1; stroke-dasharray:3 3}
+
+.wk{display:inline-flex; gap:5px; vertical-align:-2px; margin:0 2px}
+.wk i{width:15px; height:15px; border-radius:3px; display:block}
+.wk .on{background:var(--ink)}
+.wk .off{border:1.5px dashed var(--soft)}
+.wk .goa{background:var(--touch)}
+.wkrow{display:grid; grid-template-columns:repeat(9,1fr); gap:4px; text-align:center; font-size:11.5px; line-height:1.2; color:var(--soft)}
+.wkrow i{display:block; height:18px; border-radius:3px; margin-bottom:5px}
+.wkrow .on{background:var(--ink)} .wkrow .off{border:1.5px dashed var(--soft)}
+.wkrow b{color:var(--ink); font-weight:700}
+
+/* the one box */
+.box{
+  margin:0 16px 18px; padding:14px 16px; border:1.5px solid var(--ink); border-radius:14px;
+  display:flex; align-items:center; gap:8px; color:var(--soft); font-size:16px; background:var(--page);
+}
+.box .caret{width:2px; height:20px; background:var(--touch); animation:blink 1.1s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+@media (prefers-reduced-motion:reduce){.box .caret{animation:none}}
+.box .mic{margin-left:auto; width:18px; height:18px; color:var(--ink)}
+
+/* yes / no */
+.say{display:grid; gap:10px; margin-top:22px !important}
+.say button{
+  font:inherit; font-size:16px; font-weight:700; line-height:1.3; text-align:left; cursor:pointer;
+  padding:14px 16px; border-radius:14px; border:1.5px solid var(--ink);
+}
+.say .yes{background:var(--ink); color:var(--page)}
+.say .no{background:transparent; color:var(--ink)}
+.say button:focus-visible{outline:2px solid var(--touch); outline-offset:2px}
+
+/* her own words */
+.own{font-size:29px; line-height:1.16; font-weight:600; letter-spacing:-.012em; color:var(--hers)}
+.quote{border-left:2px solid var(--hers); padding-left:14px; color:var(--hers) !important; font-weight:550}
+
+/* lock screen */
+.lock{background:var(--ink); color:var(--page); border-color:var(--ink)}
+.lock .status i{color:var(--page)}
+.lock .clock{font-size:92px; line-height:1; font-weight:300; letter-spacing:-.04em; text-align:center; margin-top:54px}
+.lock .date{text-align:center; font-size:17px; font-weight:500; margin-top:6px}
+.lock .glance{margin:64px 26px 0; font-size:25px; line-height:1.2; font-weight:400; letter-spacing:-.01em}
+.lock .glance b{font-weight:750}
+.lock .ask{margin:26px 26px 0; padding-top:18px; border-top:1px solid color-mix(in srgb,var(--page) 45%,transparent); font-size:16.5px; line-height:1.4}
+.lock .ask b{font-weight:700}
+.lock .from{display:block; font-size:13.5px; font-weight:600; margin-bottom:5px; opacity:.86}
+.lock .foot{position:absolute; left:0; right:0; bottom:22px; text-align:center; font-size:13.5px; opacity:.86}
+
+@media (max-width:440px){
+  .wall{padding:20px 0 60px; gap:36px 0}
+  .intro{padding:28px 16px 0}
+  .cap{padding:0 16px 10px; min-height:0}
+  .phone{border-radius:0; border-left:0; border-right:0}
+}
+</style>
+</head>
+<body>
+
+<header class="intro">
+  <h1>Words are the product.</h1>
+  <p>Direction B. Jarvis is a page of a few sentences that is rewritten, never added to. There is nothing behind the writing: the heavy words are the dashboard, and each one opens in place to be changed, questioned, or traced to what it rests on. Read only the heavy words and you have the glance; read the whole sentence and you have the reasoning.</p>
+  <p class="key">How to read it:
+    <span class="w" tabindex="-1">a fact you can touch</span> ·
+    <span class="w pick" tabindex="-1">a choice you can change</span> ·
+    <span class="w blank" tabindex="-1">something I don't know</span> ·
+    <span class="w doubt" tabindex="-1">a record I doubt</span> ·
+    <b class="hers">your own words</b>
+  </p>
+</header>
+
+<main class="wall">
+
+<!-- 1 TODAY -->
+<section class="shot">
+  <p class="cap"><span class="n">1</span><b>What opens, Thursday 19:40.</b> One sentence of room, the one thing waiting, then the day. The first word, “Today”, is the only navigation: touch it for “Ahead”; touch any name to see that thing over time. Touch ₹24,800.</p>
+  <div class="phone">
+    <div class="status"><span>19:40</span><i>Thu 17 Dec</i></div>
+    <div class="page">
+      <p class="t"><span class="w pick" role="button" tabindex="0">Today</span>, Thursday evening</p>
+      <p class="lead">You have <span class="w" role="button" tabindex="0" data-u="u-room">₹24,800</span> until <span class="w" role="button" tabindex="0">payday on 31 Dec</span>, before everyday spending.</p>
+      <div class="under" id="u-room" hidden>
+        HDFC ₹64,200, seen today. Less the kiln deposit ₹15,000 on 22 Dec, Dad’s gift ₹6,000 by 27 Dec and the card bill ₹18,400 on 28 Dec. SBI had ₹11,300 when I last saw it on 2 Dec; that is too old to count.
+        <span class="acts"><span class="w" role="button" tabindex="0">Change a figure</span><span class="w" role="button" tabindex="0">That’s wrong</span></span>
+      </div>
+      <p>The tightest day is <span class="w" role="button" tabindex="0">Mon 28 Dec</span> <svg class="mini" id="mini" width="92" height="20" role="img" aria-label="Balance falling in three steps to its lowest on 28 December"></svg> when the card bill lands. <span class="w" role="button" tabindex="0" data-u="u-wk">5 of the 9</span> weekends before the race have nothing I know of <span class="wk" data-wk></span></p>
+      <div class="under" id="u-wk" hidden>Taken: Dad’s 60th 26–27 Dec, kiln install 9–10 Jan, cousin’s wedding 23–24 Jan, pottery fair 6–7 Feb. For the other five I have no mail and no calendar entry. That is not the same as free.</div>
+      <p><b>Waiting for your yes or no:</b> <span class="w" role="button" tabindex="0">Goa with Ravi</span>, 15–17 Jan, ₹28,000. It fits if it’s paid in January.</p>
+      <div class="rule"></div>
+      <div class="lines">
+        <span class="k">07:00</span><span class="v"><span class="w" role="button" tabindex="0">Pottery class</span>. Done.</span>
+        <span class="k">11:00</span><span class="v"><span class="w" role="button" tabindex="0">Dentist</span>. Booked by phone, so I have only your word.</span>
+        <span class="k">18:30</span><span class="v"><span class="w" role="button" tabindex="0">Run, 6 km</span>. <span class="w blank" role="button" tabindex="0" data-u="u-run">No record either way</span>.</span>
+      </div>
+      <div class="under" id="u-run" hidden>The watch has sent no run today. That is a blank, not a miss, and it stays blank unless you say otherwise.</div>
+      <div class="lines">
+        <span class="k">Tonight</span><span class="v"><span class="w" role="button" tabindex="0">Call Dad</span>, any time.</span>
+        <span class="k">Fri 10:00</span><span class="v"><span class="w" role="button" tabindex="0">Kiln supplier</span> call.</span>
+      </div>
+    </div>
+    <div class="box"><span class="caret"></span>Say or ask anything<svg class="mic" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="6.5" y="1.5" width="5" height="9" rx="2.5"/><path d="M3.5 8.5a5.5 5.5 0 0 0 11 0M9 14v2.5"/></svg></div>
+  </div>
+</section>
+
+<!-- 2 LOCK -->
+<section class="shot">
+  <p class="cap"><span class="n">2</span><b>The lock screen glance.</b> One standing sentence, and at most one thing that needs her. Figures show only once the phone knows it is her; otherwise it reads “Room until payday. One thing is waiting.”</p>
+  <div class="phone lock">
+    <div class="status"><span>19:40</span><i>Jarvis</i></div>
+    <div class="clock">19:40</div>
+    <div class="date">Thursday 17 December</div>
+    <p class="glance"><b>₹24,800</b> until payday. Tightest on <b>Mon 28 Dec</b>. Tonight: <b>call Dad</b>.</p>
+    <p class="ask"><span class="from">Your booking assistant is waiting</span><b>Goa, 15–17 Jan, ₹28,000.</b> It fits if it’s paid in January. Paid tonight you are ₹3,200 short on 28 Dec. Nothing is booked until you say yes.</p>
+    <div class="foot">Touch a line to open it</div>
+  </div>
+</section>
+
+<!-- 3 THE AGENT ASKS -->
+<section class="shot">
+  <p class="cap"><span class="n">3</span><b>The agent’s question, at yes or no.</b> The answer is a sentence with two words she can change. Touch “in January” and the verdict, the figure and the yes all rewrite. The yes button is the sentence she is agreeing to.</p>
+  <div class="phone">
+    <div class="status"><span>19:41</span><i>Thu 17 Dec</i></div>
+    <div class="page" id="goa">
+      <p class="t">Your booking assistant asks, before it books:<br><b style="color:var(--ink)">“Goa with Ravi, Fri 15 to Sun 17 Jan, ₹28,000. What does this cost her?”</b></p>
+      <p class="lead" data-when="jan"><b style="color:var(--ink)">Go, it fits</b>, if it’s paid <span class="w pick" role="button" tabindex="0" data-flip="when">in January</span>.</p>
+      <p class="lead" data-when="now" hidden>Paid <span class="w pick" role="button" tabindex="0" data-flip="when">tonight</span>, you are <span class="short-of">₹3,200 short</span> on <b style="color:var(--ink)">Mon 28 Dec</b>.</p>
+      <div class="fig"><svg id="goafig" width="342" height="166" viewBox="0 0 342 166" role="img" aria-label="Balance from 17 December to 31 January with and without Goa"></svg></div>
+      <p data-when="jan">It leaves <span class="w" role="button" tabindex="0" data-u="u-six">₹26,800</span> to 31 Jan, not ₹54,800, for about six weeks of everyday spending.</p>
+      <p data-when="now" hidden>That is the day the card bill lands. By 31 Jan it comes to the same <span class="w" role="button" tabindex="0" data-u="u-six">₹26,800</span>; only the day is the problem.</p>
+      <div class="under" id="u-six" hidden>You have usually spent ₹2,100 to ₹6,800 a week on everyday things (last 12 weeks, from mail). Six such weeks come to ₹12,600 to ₹40,800. So six light weeks fit and six heavy ones do not.</div>
+      <p>It takes one of the weekends with nothing known: <b>5 become 4</b> <span class="wk" data-wk="goa"></span></p>
+      <p>It lands on your <span class="w" role="button" tabindex="0">14 km long run</span> and <span class="w" role="button" tabindex="0">5 shop hours</span> on Sat 16 Jan. The run can move to <span class="w pick" role="button" tabindex="0" data-flip="run">Tue 12 Jan</span>. For the shop hours I know of no other slot.</p>
+      <p class="small">Your note from before: “ask me before I spend over ₹10,000.” So I’m asking.</p>
+      <div class="say">
+        <button class="yes" id="yes">Yes. Book it, pay in January, run moves to Tue 12 Jan.</button>
+        <button class="no">No. Don’t book it.</button>
+      </div>
+      <p class="small">Your assistant does the booking and tells Ravi. I only answer it, and nothing is paid or sent until you choose.</p>
+    </div>
+  </div>
+</section>
+
+<!-- 4 THE FEELING -->
+<section class="shot">
+  <p class="cap"><span class="n">4</span><b>The feeling.</b> What she says becomes the page, in her words and her colour. No reply bubble, no score, no task. It is filed with the things it names, so she meets it again when she looks at the shop.</p>
+  <div class="phone">
+    <div class="status"><span>19:52</span><i>Thu 17 Dec</i></div>
+    <div class="page">
+      <p class="t">You said, just now</p>
+      <p class="own">I think I’m doing the shop to prove something to Amma.</p>
+      <p>Kept as you wrote it. It sits with <span class="w" role="button" tabindex="0">the shop</span> and with <span class="w" role="button" tabindex="0">Amma</span>. It is not a task and I have given it no score.</p>
+      <p>Nothing in the plan has changed. The shop still opens <span class="w" role="button" tabindex="0">Sun 28 Feb</span>, unless you change it.</p>
+      <div class="rule"></div>
+      <p class="t"><span class="w pick" role="button" tabindex="0">The shop</span>, over time</p>
+      <div class="lines">
+        <span class="k">17 Dec</span><span class="v quote">I think I’m doing the shop to prove something to Amma.</span>
+        <span class="k">22 Dec</span><span class="v">Kiln deposit, ₹15,000.</span>
+        <span class="k">5 Jan</span><span class="v">₹10,000 set aside for the shop.</span>
+        <span class="k">9–10 Jan</span><span class="v">Kiln install.</span>
+        <span class="k">6–7 Feb</span><span class="v">Pottery fair.</span>
+        <span class="k">28 Feb</span><span class="v">The shop opens.</span>
+      </div>
+    </div>
+    <div class="box"><span class="caret"></span>Say more, or nothing<svg class="mic" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="6.5" y="1.5" width="5" height="9" rx="2.5"/><path d="M3.5 8.5a5.5 5.5 0 0 0 11 0M9 14v2.5"/></svg></div>
+  </div>
+</section>
+
+<!-- 5 SLEEP OVER TIME -->
+<section class="shot">
+  <p class="cap"><span class="n">5</span><b>One thing over time: sleep.</b> The sentence states the count; the chart sits inside it. The gap is drawn as a gap, named, and left out of the average.</p>
+  <div class="phone">
+    <div class="status"><span>19:55</span><i>Thu 17 Dec</i></div>
+    <div class="page">
+      <p class="t"><span class="w pick" role="button" tabindex="0">Sleep</span>, since October</p>
+      <p class="lead">About <span class="w" role="button" tabindex="0" data-u="u-sleep">6 h 50</span> a night, from your watch,</p>
+      <div class="under" id="u-sleep" hidden>The average of 70 nights between 1 Oct and 16 Dec. Seven nights have no record and are not in it.</div>
+      <div class="fig"><svg id="sleepfig" width="342" height="168" viewBox="0 0 342 168" role="img" aria-label="Nightly sleep from 1 October to 16 December, with no record from 5 to 11 December"></svg></div>
+      <p class="lead" style="font-size:21px">with nothing at all for <span class="w blank" role="button" tabindex="0">5 to 11 Dec</span>.</p>
+      <p>The watch sent no nights that week. I don’t know how you slept, so I have not guessed and I have not counted those nights as bad ones.</p>
+      <p>Energy I can’t measure. Sleep is the nearest record I have, and only this far. <span class="w" role="button" tabindex="0">Weight</span> you typed three times since August, which is too few to say anything about.</p>
+    </div>
+    <div class="box"><span class="caret"></span>Say or ask anything<svg class="mic" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="6.5" y="1.5" width="5" height="9" rx="2.5"/><path d="M3.5 8.5a5.5 5.5 0 0 0 11 0M9 14v2.5"/></svg></div>
+  </div>
+</section>
+
+<!-- 6 AHEAD -->
+<section class="shot">
+  <p class="cap"><span class="n">6</span><b>Ahead, to the race.</b> The same page shape, one word changed. Dates hang in the margin so the eye runs down them; money and time are answered before they are listed.</p>
+  <div class="phone">
+    <div class="status"><span>19:57</span><i>Thu 17 Dec</i></div>
+    <div class="page">
+      <p class="t"><span class="w pick" role="button" tabindex="0">Ahead</span>, to the race on 21 Feb</p>
+      <p class="lead"><span class="w" role="button" tabindex="0">₹24,800</span> to payday, then <span class="w" role="button" tabindex="0">₹54,800</span> to 31 Jan, both before everyday spending.</p>
+      <div class="fig"><svg id="aheadfig" width="342" height="166" viewBox="0 0 342 166" role="img" aria-label="Balance from 17 December to 31 January, lowest on 28 December"></svg></div>
+      <div class="lines">
+        <span class="k">22 Dec</span><span class="v">Kiln deposit, ₹15,000.</span>
+        <span class="k">27 Dec</span><span class="v">Dad’s 60th gift, ₹6,000 by then.</span>
+        <span class="k">28 Dec</span><span class="v">Card bill, ₹18,400. <b style="color:var(--ink)">The tightest day.</b></span>
+        <span class="k">31 Dec</span><span class="v">Salary, +₹92,000.</span>
+        <span class="k">1 Jan</span><span class="v">Rent, ₹22,000.</span>
+        <span class="k">5 Jan</span><span class="v">Savings ₹30,000 and shop ₹10,000.</span>
+      </div>
+      <div class="rule"></div>
+      <p><b>9 weekends</b> before the race. <b>4 are taken</b>; for the other 5, nothing I know of.</p>
+      <div class="wkrow" aria-label="Nine weekends before the race">
+        <span><i class="off"></i>19<br>Dec</span>
+        <span><i class="on"></i><b>26<br>Dad</b></span>
+        <span><i class="off"></i>2<br>Jan</span>
+        <span><i class="on"></i><b>9<br>kiln</b></span>
+        <span><i class="off"></i>16<br>Jan</span>
+        <span><i class="on"></i><b>23<br>wedding</b></span>
+        <span><i class="off"></i>30<br>Jan</span>
+        <span><i class="on"></i><b>6<br>fair</b></span>
+        <span><i class="off"></i>13<br>Feb</span>
+      </div>
+      <div class="lines">
+        <span class="k">21 Feb</span><span class="v"><span class="w" role="button" tabindex="0">Half marathon</span>. 66 days.</span>
+        <span class="k">28 Feb</span><span class="v"><span class="w" role="button" tabindex="0">The shop</span> opens.</span>
+        <span class="k">31 Mar</span><span class="v"><span class="w" role="button" tabindex="0">₹2,00,000 saved</span>, by then.</span>
+      </div>
+    </div>
+    <div class="box"><span class="caret"></span>Say or ask anything<svg class="mic" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="6.5" y="1.5" width="5" height="9" rx="2.5"/><path d="M3.5 8.5a5.5 5.5 0 0 0 11 0M9 14v2.5"/></svg></div>
+  </div>
+</section>
+
+<!-- 7 WHAT IF -->
+<section class="shot">
+  <p class="cap"><span class="n">7</span><b>“What if”, typed by her.</b> Her question becomes the page title; the answer replaces the page instead of joining a thread. The comparison lives in the sentence, and the stale SBI balance is offered as a doubt, not a number.</p>
+  <div class="phone">
+    <div class="status"><span>20:03</span><i>Thu 17 Dec</i></div>
+    <div class="page">
+      <p class="t">You asked</p>
+      <p class="own" style="font-size:24px">what if I pay for Goa tonight?</p>
+      <p class="lead">You’d be <span class="short-of">₹3,200 short</span> on <span class="w" role="button" tabindex="0">Mon 28 Dec</span>, when the card bill lands.</p>
+      <div class="fig"><svg id="iffig" width="342" height="166" viewBox="0 0 342 166" role="img" aria-label="Balance with Goa paid tonight, compared with the plan as it stands"></svg></div>
+      <p>By 31 Jan it is ₹26,800 whichever day you pay. Only the day changes.</p>
+      <p>Two things would close it. Paying on or after <span class="w" role="button" tabindex="0">31 Dec</span>. Or <span class="w doubt" role="button" tabindex="0" data-u="u-sbi">SBI ₹11,300</span>, which I last saw on 2 Dec and have not counted.</p>
+      <div class="under" id="u-sbi">
+        If it is still there, tonight works with ₹8,100 to spare on 28 Dec. I can’t see it, so I won’t say it is.
+        <span class="acts"><span class="w" role="button" tabindex="0">It’s still there</span><span class="w" role="button" tabindex="0">It’s gone</span></span>
+      </div>
+      <p class="small">This was only a question. Nothing has changed.</p>
+    </div>
+    <div class="box"><span class="caret"></span>Say or ask anything<svg class="mic" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="6.5" y="1.5" width="5" height="9" rx="2.5"/><path d="M3.5 8.5a5.5 5.5 0 0 0 11 0M9 14v2.5"/></svg></div>
+  </div>
+</section>
+
+<!-- 8 THE DOUBTED RECORD -->
+<section class="shot">
+  <p class="cap"><span class="n">8</span><b>The doubted record.</b> A wavy line under a figure means Jarvis does not believe it. It says why, uses it for nothing, asks once in her own possible words, and takes silence as an answer.</p>
+  <div class="phone short">
+    <div class="status"><span>20:06</span><i>Thu 17 Dec</i></div>
+    <div class="page">
+      <p class="t"><span class="w pick" role="button" tabindex="0">Focus</span>, last week</p>
+      <p class="lead">The timer says <span class="w doubt" role="button" tabindex="0">31 hours</span>. I doubt it.</p>
+      <p>That is about 4 h 26 every day for seven days, and some of it runs through nights your watch has you asleep. I have left it out of everything.</p>
+      <p style="line-height:2"><span class="w" role="button" tabindex="0">It’s right</span> &nbsp; <span class="w" role="button" tabindex="0">The timer was left running</span> &nbsp; <span class="w blank" role="button" tabindex="0">I don’t know</span></p>
+      <p class="small">If you say nothing it stays doubted and uncounted. I won’t ask again.</p>
+    </div>
+    <div class="box"><span class="caret"></span>Say or ask anything<svg class="mic" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="6.5" y="1.5" width="5" height="9" rx="2.5"/><path d="M3.5 8.5a5.5 5.5 0 0 0 11 0M9 14v2.5"/></svg></div>
+  </div>
+</section>
+
+</main>
+
+<script>
+(function(){
+  var NS='http://www.w3.org/2000/svg';
+  function el(parent,name,attrs,text){
+    var e=document.createElementNS(NS,name);
+    for(var k in attrs) e.setAttribute(k,attrs[k]);
+    if(text!=null) e.textContent=text;
+    parent.appendChild(e); return e;
+  }
+  function inr(n){ // Indian digit grouping
+    var s=String(Math.abs(Math.round(n))), last=s.slice(-3), rest=s.slice(0,-3);
+    if(rest) last=rest.replace(/\B(?=(\d{2})+(?!\d))/g,',')+','+last;
+    return '₹'+last;
+  }
+
+  /* day 0 = Thu 17 Dec; day 45 = Sun 31 Jan */
+  var PLAN=[[5,-15000],[10,-6000],[11,-18400],[14,92000],[15,-22000],[19,-40000]];
+  var START=64200, END=45;
+  function walk(start,events){
+    var b=start, pts=[[0,b]];
+    events.slice().sort(function(a,c){return a[0]-c[0]}).forEach(function(e){ pts.push([e[0],b]); b+=e[1]; pts.push([e[0],b]); });
+    pts.push([END,b]); return pts;
+  }
+  var X=function(d){return 6+d/END*330}, Y=function(v){return 124-(v+10000)/130000*116};
+  function path(pts){return pts.map(function(p,i){return (i?'L':'M')+X(p[0]).toFixed(1)+' '+Y(p[1]).toFixed(1)}).join(' ')}
+
+  function money(svg,opt){
+    while(svg.firstChild) svg.removeChild(svg.firstChild);
+    el(svg,'line',{x1:6,x2:336,y1:Y(0),y2:Y(0),'class':'zero'});
+    el(svg,'text',{x:336,y:Y(0)+13,'text-anchor':'end','class':'lbl'},'₹0');
+    if(opt.ghost){
+      var g=walk(START,PLAN);
+      el(svg,'path',{d:path(g),'class':'ln ghost'});
+      el(svg,'text',{x:336,y:Y(g[g.length-1][1])-7,'text-anchor':'end','class':'lbl'},opt.ghostLabel||'as it stands '+inr(g[g.length-1][1]));
+    }
+    var pts=walk(opt.start,opt.events), end=pts[pts.length-1][1];
+    el(svg,'path',{d:path(pts),'class':'ln'});
+    el(svg,'text',{x:336,y:Y(end)-7,'text-anchor':'end','class':'lbl strong'},(opt.endPrefix||'')+inr(end));
+    var bad=opt.low<0, lx=X(11), ly=Y(opt.low);
+    el(svg,'line',{x1:lx,x2:lx,y1:ly,y2:142,'class':'zero'});
+    el(svg,'circle',{cx:lx,cy:ly,r:4.5,'class':'dot'+(bad?' bad':'')});
+    el(svg,'text',{x:lx-4,y:155,'class':'lbl '+(bad?'bad':'strong')},
+      bad? inr(opt.low)+' short, Mon 28 Dec' : 'Tightest: '+inr(opt.low)+', Mon 28 Dec');
+    el(svg,'text',{x:6,y:14,'class':'lbl'},'17 Dec '+inr(opt.start));
+    el(svg,'text',{x:X(14)+6,y:14,'class':'lbl'},'payday 31 Dec');
+    el(svg,'text',{x:336,y:155,'text-anchor':'end','class':'lbl'},'31 Jan');
+  }
+
+  var withJan=PLAN.concat([[16,-28000]]);       // Goa paid Sat 2 Jan
+  var tonight=PLAN.slice();                      // Goa paid tonight
+  function drawGoa(when){
+    var svg=document.getElementById('goafig');
+    if(when==='jan') money(svg,{start:START,events:withJan,low:24800,ghost:true,ghostLabel:'without Goa ₹54,800',endPrefix:'with Goa '});
+    else money(svg,{start:START-28000,events:tonight,low:-3200,ghost:true,ghostLabel:'without Goa ₹54,800',endPrefix:'with Goa '});
+  }
+  drawGoa('jan');
+  money(document.getElementById('aheadfig'),{start:START,events:PLAN,low:24800});
+  money(document.getElementById('iffig'),{start:START-28000,events:tonight,low:-3200,ghost:true,ghostLabel:'as it stands ₹54,800',endPrefix:'paid tonight '});
+
+  /* the word-sized chart on the opening page: 17 to 30 Dec */
+  (function(){
+    var svg=document.getElementById('mini'), pts=[[0,64200],[5,64200],[5,49200],[10,49200],[10,43200],[11,43200],[11,24800],[13.5,24800]];
+    var x=function(d){return 2+d/13.5*84}, y=function(v){return 18-(v/66000)*16};
+    el(svg,'path',{d:pts.map(function(p,i){return (i?'L':'M')+x(p[0]).toFixed(1)+' '+y(p[1]).toFixed(1)}).join(' '),'class':'ln'});
+    el(svg,'circle',{cx:x(11),cy:y(24800),r:3.5,'class':'dot'});
+  })();
+
+  /* nine weekends before the race */
+  var TAKEN=[0,1,0,1,0,1,0,1,0];
+  document.querySelectorAll('[data-wk]').forEach(function(s){
+    var goa=s.getAttribute('data-wk')==='goa', n=0;
+    TAKEN.forEach(function(t,i){
+      var b=document.createElement('i');
+      b.className=(goa&&i===4)?'goa':(t?'on':'off'); s.appendChild(b);
+    });
+    s.setAttribute('role','img');
+    s.setAttribute('aria-label',goa?'Nine weekends: four taken, Goa on the fifth, four with nothing known':'Nine weekends: four taken, five with nothing known');
+  });
+
+  /* sleep: 77 nights, 1 Oct to 16 Dec; 5 to 11 Dec has no record */
+  (function(){
+    var svg=document.getElementById('sleepfig'), seed=41, v=[], i;
+    function rnd(){ seed=(seed*1103515245+12345)%2147483648; return seed/2147483648; }
+    for(i=0;i<77;i++) v.push(6.83+(rnd()+rnd()+rnd()-1.5)*1.5);
+    var known=v.filter(function(_,i){return i<65||i>71}), mean=known.reduce(function(a,b){return a+b},0)/known.length;
+    v=v.map(function(h){return h+(6.8333-mean)});
+    var x=function(i){return 6+i*(330/77)}, y=function(h){return 140-(h-3)/6*116}, w=330/77-1.2;
+    v.forEach(function(h,i){ if(i>=65&&i<=71) return; el(svg,'rect',{x:x(i),y:y(h),width:w,height:140-y(h),'class':'bar',rx:1}); });
+    el(svg,'rect',{x:x(65)-1,y:y(8.6),width:x(72)-x(65)+1,height:140-y(8.6),'class':'gapbox'});
+    el(svg,'text',{x:x(68.5),y:y(8.6)-7,'text-anchor':'middle','class':'lbl strong'},'no record');
+    el(svg,'line',{x1:6,x2:x(65)-4,y1:y(6.8333),y2:y(6.8333),'class':'avg'});
+    el(svg,'line',{x1:x(72)+3,x2:336,y1:y(6.8333),y2:y(6.8333),'class':'avg'});
+    el(svg,'text',{x:6,y:y(9)+2,'class':'lbl strong'},'6 h 50 average');
+    el(svg,'line',{x1:6,x2:336,y1:140,y2:140,'class':'zero'});
+    [['1 Oct',0,'start'],['1 Nov',31,'middle'],['1 Dec',61,'middle'],['16 Dec',77,'end']].forEach(function(t){
+      el(svg,'text',{x:x(t[1]),y:157,'text-anchor':t[2],'class':'lbl'},t[0]);
+    });
+  })();
+
+  /* touching a word unfolds what it rests on, under its own sentence */
+  function act(node){
+    var u=node.getAttribute('data-u'), f=node.getAttribute('data-flip');
+    if(u){
+      var box=document.getElementById(u); box.hidden=!box.hidden;
+      document.querySelectorAll('[data-u="'+u+'"]').forEach(function(n){n.setAttribute('aria-expanded',String(!box.hidden))});
+    }
+    if(f==='when'){ state.when=state.when==='jan'?'now':'jan'; render(); }
+    if(f==='run'){ state.run=state.run==='Tue 12 Jan'?'Wed 20 Jan':'Tue 12 Jan'; node.textContent=state.run; render(); }
+  }
+  var state={when:'jan',run:'Tue 12 Jan'};
+  function render(){
+    document.querySelectorAll('#goa [data-when]').forEach(function(n){ n.hidden=n.getAttribute('data-when')!==state.when; });
+    drawGoa(state.when);
+    document.getElementById('yes').textContent = state.when==='jan'
+      ? 'Yes. Book it, pay in January, run moves to '+state.run+'.'
+      : 'Yes anyway. Pay tonight, ₹3,200 short on 28 Dec, run moves to '+state.run+'.';
+  }
+  document.querySelectorAll('.w[role="button"]').forEach(function(n){
+    if(n.hasAttribute('data-u')) n.setAttribute('aria-expanded', String(!document.getElementById(n.getAttribute('data-u')).hidden));
+    n.addEventListener('click',function(){act(n)});
+    n.addEventListener('keydown',function(e){ if(e.key==='Enter'||e.key===' '){e.preventDefault();act(n)} });
+  });
+})();
+</script>
+</body>
+</html>
