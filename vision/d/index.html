@@ -1,0 +1,498 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jarvis in 2036: ask her Jarvis first</title>
+<style>
+:root{
+  --page:#E8ECEF; --ink:#12151C; --soft:#454B57; --clay:#A63A1A; --band:#D6DDE2;
+  --f-bg:#1A2870; --f-ink:#FFFFFF; --f-soft:#CCD4F8; --f-accent:#F4BC3A; --f-line:#4558B4; --f-frame:#0D1647;
+  --n-bg:#FFFFFF; --n-ink:#1B1512; --n-soft:#5A4E47; --n-accent:#A63A1A; --n-on:#FFFFFF; --n-line:#DCCBC1; --n-frame:#A63A1A;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --page:#0E1117; --ink:#EEF0F4; --soft:#B7BDC9; --clay:#F08F6B; --band:#1A1F2A;
+    --f-frame:#5C6FD0;
+    --n-bg:#261A14; --n-ink:#F6ECE6; --n-soft:#D2BFB3; --n-accent:#F5A180; --n-on:#1B1512; --n-line:#523C31; --n-frame:#F08F6B;
+  }
+}
+:root[data-theme="dark"]{
+  --page:#0E1117; --ink:#EEF0F4; --soft:#B7BDC9; --clay:#F08F6B; --band:#1A1F2A;
+  --f-frame:#5C6FD0;
+  --n-bg:#261A14; --n-ink:#F6ECE6; --n-soft:#D2BFB3; --n-accent:#F5A180; --n-on:#1B1512; --n-line:#523C31; --n-frame:#F08F6B;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--page);color:var(--ink);
+  font-family:"Helvetica Neue",Inter,system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;
+  font-size:17px;line-height:1.5;overflow-x:hidden}
+.mono{font-family:ui-monospace,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace}
+.wrap{max-width:1180px;margin:0 auto;padding:0 16px}
+@media(min-width:800px){.wrap{padding:0 40px}}
+h1,h2,h3,p{margin:0}
+button{font:inherit;cursor:pointer}
+
+/* top */
+.top{display:flex;justify-content:space-between;align-items:center;padding:18px 0;border-bottom:6px solid var(--ink)}
+.top{gap:12px}.top .mono{font-size:12px;letter-spacing:.04em}
+.theme{background:none;border:2px solid var(--ink);color:var(--ink);padding:6px 12px;font-size:13px;font-weight:700}
+.hero{padding:44px 0 36px}
+.hero h1{font-size:clamp(44px,10.5vw,128px);line-height:.92;letter-spacing:-.045em;font-weight:800}
+.hero h1 em{font-style:normal;color:var(--clay)}
+.hero .lede{max-width:44ch;margin-top:28px;font-size:clamp(18px,2.2vw,22px);line-height:1.4}
+.who{margin-top:30px;display:grid;gap:14px 40px;border-top:2px solid var(--ink);padding-top:16px}
+@media(min-width:800px){.who{grid-template-columns:1.2fr 1fr 1fr}}
+.who p{font-size:15px;color:var(--soft)}
+.who b{color:var(--ink)}
+.key{display:inline-block;width:14px;height:14px;vertical-align:-2px;margin-right:6px}
+.key.f{background:var(--f-bg);outline:2px solid var(--f-frame)}
+.key.n{background:var(--n-bg);outline:2px solid var(--n-frame)}
+
+/* the blank */
+.blank{display:inline-block;width:3.4em;height:1.05em;vertical-align:-.2em;margin-right:.35em;
+  border:2px dashed currentColor;
+  background:repeating-linear-gradient(135deg,transparent 0 5px,currentColor 5px 6px);background-clip:content-box;opacity:.95}
+.blank.wide{width:6em}
+
+/* moments */
+.moment{padding:56px 0 64px;border-top:6px solid var(--ink);position:relative}
+.moment:nth-of-type(even){background:var(--band)}
+.mhead{display:grid;gap:10px 32px;align-items:end;margin-bottom:36px}
+@media(min-width:800px){.mhead{grid-template-columns:auto 1fr}}
+.num{font-size:clamp(84px,14vw,190px);line-height:.78;font-weight:800;letter-spacing:-.06em;color:var(--clay)}
+.mhead h2{font-size:clamp(28px,4.6vw,54px);line-height:1;letter-spacing:-.035em;font-weight:800;max-width:17ch}
+.mhead p{margin-top:12px;max-width:56ch;color:var(--soft)}
+
+.pair{display:grid;gap:28px}
+@media(min-width:800px){
+  .pair{grid-template-columns:minmax(0,1fr) 72px minmax(0,1fr);gap:0;align-items:start}
+  .pair.broad{grid-template-columns:minmax(0,1.45fr) 72px minmax(0,1fr)}
+  .side.near{margin-top:96px}
+}
+.side{min-width:0}
+.era{display:flex;align-items:baseline;gap:12px;margin-bottom:14px;flex-wrap:wrap}
+.era .yr{font-size:34px;font-weight:800;letter-spacing:-.04em;line-height:1}
+.era .where{font-size:13px;color:var(--soft)}
+.side.near .era .yr{color:var(--clay)}
+.back{display:flex;align-items:center;justify-content:center;color:var(--clay);font-size:13px;font-weight:700}
+.back span{white-space:nowrap}
+@media(min-width:800px){.back{padding-top:230px;flex-direction:column;gap:6px}.back span{writing-mode:vertical-rl}}
+.back svg{width:28px;height:28px;flex:none}
+@media(max-width:799px){.back{justify-content:flex-start;gap:8px}.back svg{transform:rotate(90deg)}}
+
+/* screens */
+.scr{width:100%;max-width:340px;border-radius:34px;padding:22px 20px 22px;font-size:14.5px;line-height:1.42;position:relative}
+.scr.f{background:var(--f-bg);color:var(--f-ink);border:5px solid var(--f-frame);box-shadow:10px 10px 0 var(--ink)}
+.scr.n{background:var(--n-bg);color:var(--n-ink);border:5px solid var(--n-frame)}
+.scr.table{max-width:none;border-radius:14px;padding:24px 22px}
+.scr.wrist{max-width:270px;border-radius:56px;padding:30px 24px 26px}
+.scr .bar{display:flex;justify-content:space-between;font-size:12px;margin-bottom:16px}
+.scr.f .bar,.scr.f .sub,.scr.f .lab{color:var(--f-soft)}
+.scr.n .bar,.scr.n .sub,.scr.n .lab{color:var(--n-soft)}
+.scr h3{font-size:25px;line-height:1.05;letter-spacing:-.03em;font-weight:800;margin-bottom:12px}
+.scr h3.big{font-size:40px;letter-spacing:-.045em}
+.scr.f h3 i{font-style:normal;color:var(--f-accent)}
+.scr.n h3 i{font-style:normal;color:var(--n-accent)}
+.lab{font-size:12px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;display:block;margin-bottom:3px}
+.row{padding:11px 0;border-top:1.5px solid var(--f-line)}
+.scr.n .row{border-top-color:var(--n-line)}
+.row b{font-weight:700}
+.scr.f .hot{color:var(--f-accent);font-weight:700}
+.scr.n .hot{color:var(--n-accent);font-weight:700}
+.tally{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;align-items:baseline;margin:6px 0 10px}
+.tally .n{font-size:32px;font-weight:800;letter-spacing:-.04em;line-height:1.1;text-align:right}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.btn{border-radius:999px;padding:9px 15px;font-size:14px;font-weight:700;border:2px solid transparent;display:inline-block;background:none}
+.scr.f .btn{border-color:var(--f-ink);color:var(--f-ink)}
+.scr.f .btn.go{background:var(--f-accent);border-color:var(--f-accent);color:#12151C}
+.scr.n .btn{border-color:var(--n-ink);color:var(--n-ink)}
+.scr.n .btn.go{background:var(--n-accent);border-color:var(--n-accent);color:var(--n-on)}
+.quote{border-left:4px solid var(--n-accent);padding:2px 0 2px 12px;margin:0 0 12px}
+.scr.f .quote{border-left-color:var(--f-accent)}
+.field{border:2px dashed var(--n-soft);border-radius:10px;padding:10px 12px;color:var(--n-soft);margin-top:8px}
+.cols{display:grid;gap:22px}
+@media(min-width:620px){.cols{grid-template-columns:1fr 1fr;gap:28px}}
+.cols h4{margin:6px 0 10px;font-size:19px;line-height:1.15;letter-spacing:-.02em}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.chip{border:1.5px solid var(--n-ink);border-radius:999px;padding:4px 11px;font-size:13px;font-weight:700}
+.wk{display:grid;grid-template-columns:5.6em 4.2em 1fr;gap:8px;padding:8px 0;border-top:1.5px solid var(--n-line);font-size:13.5px}
+.wk b{font-weight:700}
+.wk.win{background:var(--n-accent);color:var(--n-on);margin:0 -10px;padding:8px 10px;border-radius:8px;border-top-color:transparent}
+.flip{margin-top:14px;display:flex;border:2px solid var(--f-ink);border-radius:999px;overflow:hidden}
+.flip button{flex:1;background:none;border:0;color:var(--f-ink);padding:8px 6px;font-size:13px;font-weight:700}
+.flip button[aria-pressed="true"]{background:var(--f-ink);color:var(--f-bg)}
+
+.note{margin-top:22px;max-width:44ch;font-size:15.5px}
+.note p+p{margin-top:8px}
+.note .d1{font-weight:700}
+.note .d1 span{color:var(--clay)}
+.note .small{color:var(--soft);font-size:14px}
+
+/* endings */
+.end{border-top:6px solid var(--ink);padding:52px 0}
+.end h2{font-size:clamp(28px,4.6vw,54px);line-height:1;letter-spacing:-.035em;font-weight:800;max-width:24ch;text-wrap:balance;margin-bottom:26px}
+.two{display:grid;gap:30px 56px}
+@media(min-width:800px){.two{grid-template-columns:1fr 1fr}}
+.two h3{font-size:14px;letter-spacing:.07em;text-transform:uppercase;margin-bottom:10px;color:var(--clay)}
+.plain{list-style:none;margin:0;padding:0}
+.plain li{padding:11px 0;border-top:2px solid var(--ink);font-size:16px}
+.plain li s{text-decoration-thickness:2px}
+.plain li span{display:block;color:var(--soft);font-size:14.5px}
+footer{padding:26px 0 60px;font-size:13.5px;color:var(--soft);border-top:2px solid var(--ink)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <span class="mono">JARVIS / DIRECTION D / TEN YEARS OUT</span>
+    <button class="theme" id="theme" type="button">Dark</button>
+  </div>
+
+  <header class="hero">
+    <h1>In 2036, nothing touches your life without <em>asking your Jarvis first.</em></h1>
+    <p class="lede">Dozens of agents book, buy and reply for everyone. Yours is the only one that works for you alone. It knows what you have room for in money, time and energy, it keeps your plans true, and it sits at the door. Every other agent has to knock.</p>
+    <div class="who">
+      <p><b>Meera</b> is 34 in 2026. She lives in Hyderabad, is opening a pottery shop and training for a half marathon. Her friend is Ravi. Her parents are Amma and Dad. She types nothing in; Jarvis reads what her phone already has.</p>
+      <p><span class="key f"></span><b>Blue screens are 2036.</b><br><span class="key n"></span><b>Clay screens are January 2027,</b> built with what exists today.</p>
+      <p><span class="blank"></span><b>A blank means &ldquo;I don&rsquo;t know&rdquo;.</b> Jarvis never guesses about a person and never gives anyone a score.</p>
+    </div>
+  </header>
+</div>
+
+<!-- 1 -->
+<section class="moment"><div class="wrap">
+  <div class="mhead">
+    <div class="num">1</div>
+    <div><h2>The door</h2>
+    <p>Every outside agent, from a landlord, a bank, a shop or a friend, must ask Meera&rsquo;s Jarvis before it acts on her life. Most get an answer without waking her. They learn yes or no, never why.</p></div>
+  </div>
+  <div class="pair">
+    <div class="side far">
+      <div class="era"><span class="yr">2036</span><span class="where mono">lock screen, on waking</span></div>
+      <div class="scr f">
+        <div class="bar mono"><span>Tue 4 March</span><span>6:10 am</span></div>
+        <h3>While you slept, <i>14 agents asked.</i></h3>
+        <div class="tally">
+          <span class="n">11</span><span>let through. They fit your plans.</span>
+          <span class="n">2</span><span>turned away.</span>
+          <span class="n hot">1</span><span class="hot">is yours to answer.</span>
+        </div>
+        <div class="row"><span class="lab">Let through</span>The clay supplier moved delivery to Thursday, 10 am. You are at the shop anyway.</div>
+        <div class="row"><span class="lab">Turned away</span>A bank&rsquo;s agent wanted to raise your card limit. A gym&rsquo;s agent wanted Sunday, 6 am. Sunday is your long run. Neither learned why.</div>
+        <div class="row"><span class="lab hot">Yours</span>The landlord&rsquo;s agent asks to raise shop rent from ₹62,000 to ₹68,000 from April.<br><br>You have room for it until August. After August: <span class="blank"></span>I don&rsquo;t know. It depends on the Diwali orders.
+          <div class="acts"><span class="btn go">Ask for June</span><span class="btn">Yes</span><span class="btn">No</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M4 12h15M13 5l7 7-7 7"/></svg><span>works back to</span></div>
+    <div class="side near">
+      <div class="era"><span class="yr">Jan 2027</span><span class="where mono">&ldquo;Ask before I say yes&rdquo;</span></div>
+      <div class="scr n">
+        <div class="bar mono"><span>Shared from WhatsApp</span><span>Wed 13 Jan</span></div>
+        <div class="quote sub">&ldquo;Electric kiln, ₹1,85,000. 40% advance by Friday to hold it.&rdquo;</div>
+        <h3>Friday works. <i>February doesn&rsquo;t.</i></h3>
+        <div class="row">Paying ₹74,000 on Friday fits.</div>
+        <div class="row">If you sign the shop, the ₹1,35,000 deposit is due on 1 Feb. Both together leave you <b>₹21,000 short</b>.</div>
+        <div class="row"><span class="lab">Two ways to keep both</span>Pay the advance on 5 Feb, after the client payment lands. Or move the Coorg trip.</div>
+        <div class="acts"><span class="btn go">Draft: ask for 5 Feb</span><span class="btn">Leave it</span></div>
+      </div>
+      <div class="note">
+        <p class="d1"><span>Day one:</span> share one thing she is about to say yes to. In ten seconds she sees what it pushes out, while she can still say no.</p>
+        <p class="small">The agents do not exist yet, so Meera is the door. Jarvis reads bank messages and the calendar on her phone. She only presses Share.</p>
+      </div>
+    </div>
+  </div>
+</div></section>
+
+<!-- 2 -->
+<section class="moment"><div class="wrap">
+  <div class="mhead">
+    <div class="num">2</div>
+    <div><h2>The weekend that costs you both least</h2>
+    <p>Meera&rsquo;s Jarvis and Ravi&rsquo;s compare weekends. Each says only &ldquo;easy&rdquo;, &ldquo;costly&rdquo; or &ldquo;no&rdquo;. Neither learns the other&rsquo;s money, plans or reasons. Tap to see Ravi&rsquo;s side.</p></div>
+  </div>
+  <div class="pair">
+    <div class="side far">
+      <div class="era"><span class="yr">2036</span><span class="where mono">phone, both of them</span></div>
+      <div class="scr f" id="wk">
+        <div class="bar mono"><span id="wk-who">Meera&rsquo;s phone</span><span>9 weekends compared</span></div>
+        <h3 class="big"><i>15&ndash;16 March</i></h3>
+        <p class="sub" style="margin-bottom:10px">Easiest for you both.</p>
+        <div class="row"><span class="lab">What it costs you</span><span id="wk-you">Nothing you had planned. One slow morning.</span></div>
+        <div class="row"><span class="lab" id="wk-otherlab">What it costs Ravi</span><span class="blank wide"></span>I don&rsquo;t know, and I can&rsquo;t.</div>
+        <div class="row"><span class="lab" id="wk-leaklab">What Ravi&rsquo;s Jarvis learned about you</span>That 15&ndash;16 March is easy. Nothing else.</div>
+        <div class="acts"><span class="btn go">Hold it</span><span class="btn">Not this one</span></div>
+        <div class="flip" role="group" aria-label="Whose phone">
+          <button type="button" data-v="m" aria-pressed="true">Meera sees</button>
+          <button type="button" data-v="r" aria-pressed="false">Ravi sees</button>
+        </div>
+      </div>
+    </div>
+    <div class="back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M4 12h15M13 5l7 7-7 7"/></svg><span>works back to</span></div>
+    <div class="side near">
+      <div class="era"><span class="yr">Jan 2027</span><span class="where mono">&ldquo;Find a weekend&rdquo; link</span></div>
+      <div class="scr n">
+        <div class="bar mono"><span>Only you see this list</span><span>with Ravi</span></div>
+        <div class="wk"><b>9&ndash;10 Jan</b><span>costly</span><span class="sub">16 km on Sunday</span></div>
+        <div class="wk"><b>16&ndash;17 Jan</b><span>no</span><span class="sub">painting the shop</span></div>
+        <div class="wk win"><b>23&ndash;24 Jan</b><span>easy</span><span>Ravi: yes</span></div>
+        <div class="wk"><b>30&ndash;31 Jan</b><span>costly</span><span class="sub">deposit week</span></div>
+        <div class="wk"><b>6&ndash;7 Feb</b><span>easy</span><span class="sub"><span class="blank"></span></span></div>
+        <h3 style="margin-top:16px">23&ndash;24 January <i>works for both.</i></h3>
+        <p class="sub">Ravi tapped his own answers on a web page. He saw none of your reasons. You saw none of his, and nothing about the weekends that lost.</p>
+        <div class="acts"><span class="btn go">Hold it</span></div>
+      </div>
+      <div class="note">
+        <p class="d1"><span>Day one:</span> send a link, get one date back. No &ldquo;I can&rsquo;t that week because&hellip;&rdquo; and no group chat.</p>
+        <p class="small">Jarvis marks Meera&rsquo;s weekends itself. Ravi needs no app. In 2027 a server sees the three words per date and nothing more; by 2036 the two devices settle it alone.</p>
+      </div>
+    </div>
+  </div>
+</div></section>
+
+<!-- 3 -->
+<section class="moment"><div class="wrap">
+  <div class="mhead">
+    <div class="num">3</div>
+    <div><h2>Trying on a whole life</h2>
+    <p>A job, a city, a child, a parent who can no longer live alone. Jarvis lays each choice across her real years and shows what it costs. It leaves blank what it cannot know, and it does not choose.</p></div>
+  </div>
+  <div class="pair broad">
+    <div class="side far">
+      <div class="era"><span class="yr">2036</span><span class="where mono">kitchen table, after Dad&rsquo;s fall</span></div>
+      <div class="scr f table">
+        <h3>Amma and Dad. <i>The next three years, two ways.</i></h3>
+        <div class="cols">
+          <div>
+            <h4>They move to Hyderabad</h4>
+            <div class="row"><span class="lab">Money</span>₹38,000 more a month: a bigger flat and a helper. You have room.</div>
+            <div class="row"><span class="lab">Time</span>About five hours a week, mostly evenings.</div>
+            <div class="row"><span class="lab">Energy</span>Your Sunday run stays. Your Wednesday class goes.</div>
+            <div class="row"><span class="lab">The shop</span>Holds.</div>
+          </div>
+          <div>
+            <h4>You go to them, two weekends in four</h4>
+            <div class="row"><span class="lab">Money</span>₹14,000 a month for trains and a day nurse. The shop shut on Saturdays earns ₹52,000 less.</div>
+            <div class="row"><span class="lab">Time</span>Half your weekends, gone.</div>
+            <div class="row"><span class="lab">Energy</span>You last did this in Aug&ndash;Sep 2031. You closed the shop on six Mondays to rest.</div>
+            <div class="row"><span class="lab">The shop</span>Needs a second pair of hands.</div>
+          </div>
+        </div>
+        <div class="row" style="margin-top:18px"><span class="lab hot">What I can&rsquo;t fill in</span>
+          What Dad wants: <span class="blank wide"></span>I don&rsquo;t know. Nobody has asked him.<br>
+          How Amma is really doing: <span class="blank wide"></span>I don&rsquo;t know.</div>
+        <p style="margin-top:12px"><b>I won&rsquo;t pick. This one is yours.</b></p>
+        <div class="acts"><span class="btn go">Keep Saturday morning for a call with Dad</span></div>
+      </div>
+    </div>
+    <div class="back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M4 12h15M13 5l7 7-7 7"/></svg><span>works back to</span></div>
+    <div class="side near">
+      <div class="era"><span class="yr">Jan 2027</span><span class="where mono">&ldquo;Try it on&rdquo;</span></div>
+      <div class="scr n">
+        <div class="quote"><b>If I sign the shop lease at ₹45,000 a month</b></div>
+        <div class="row"><span class="lab">Still holds</span>The half marathon on 21 Feb. Amma&rsquo;s visit in March.</div>
+        <div class="row"><span class="lab hot">Breaks</span>Coorg with Ravi, 6&ndash;7 March. First rent and the kiln land that week.<br>Savings go under your ₹2,00,000 floor in August.</div>
+        <div class="row"><span class="lab">Don&rsquo;t know</span>What the shop will earn: <span class="blank"></span>I&rsquo;ll fill this from its first three months. I won&rsquo;t guess.</div>
+        <div class="row">At ₹38,000 a month, August holds.</div>
+        <div class="acts"><span class="btn go">Keep this open</span><span class="btn">Drop it</span></div>
+      </div>
+      <div class="note">
+        <p class="d1"><span>Day one:</span> type one &ldquo;if&rdquo; in a sentence. See which of her real plans break, and in which month, before she signs.</p>
+        <p class="small">Twelve months, not three years. Money and dates only. Energy stays blank until her watch has a few months to go on.</p>
+      </div>
+    </div>
+  </div>
+</div></section>
+
+<!-- 4 -->
+<section class="moment"><div class="wrap">
+  <div class="mhead">
+    <div class="num">4</div>
+    <div><h2>A record nobody had to keep</h2>
+    <p>Any model knows how people in general fare. Only the record knows how Meera fared, in her own words, the last time she stood here. It gets more valuable every year, and it is the one thing a better model can never produce.</p></div>
+  </div>
+  <div class="pair">
+    <div class="side far">
+      <div class="era"><span class="yr">2036</span><span class="where mono">phone, thinking about a second studio</span></div>
+      <div class="scr f">
+        <div class="bar mono"><span>Your record</span><span>10 years, 1 month</span></div>
+        <h3>You have <i>stood here before.</i></h3>
+        <div class="row"><span class="lab">February 2027</span>You signed the first lease.</div>
+        <div class="row"><span class="lab">What you expected</span><div class="quote" style="margin:4px 0 0">&ldquo;Money will be the hard part.&rdquo;</div></div>
+        <div class="row"><span class="lab">What happened</span>Money held by month five. Your mornings didn&rsquo;t. After the race you did not run again until June.</div>
+        <div class="row"><span class="lab">You, in August 2027</span><div class="quote" style="margin:4px 0 0">&ldquo;I&rsquo;d do it again. But hire help in month two, not month seven.&rdquo;</div></div>
+        <div class="row sub">It lives on your phone and the box at home. Nobody else has a copy, including us. You can leave it to someone. You can burn any year, and it is gone.</div>
+      </div>
+    </div>
+    <div class="back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M4 12h15M13 5l7 7-7 7"/></svg><span>works back to</span></div>
+    <div class="side near">
+      <div class="era"><span class="yr">Jan 2027</span><span class="where mono">&ldquo;The year you never kept&rdquo;</span></div>
+      <div class="scr n">
+        <div class="bar mono"><span>Built on this phone</span><span>4 minutes</span></div>
+        <h3>Your 2026, from what <i>your phone already had.</i></h3>
+        <div class="row"><span class="lab">March</span>You left the job. Savings fell ₹1,10,000 by June, then held.</div>
+        <div class="row"><span class="lab">July</span>You started running. 61 runs since.</div>
+        <div class="row"><span class="lab">October</span>Nine days in Vijayawada with Amma and Dad.</div>
+        <div class="row"><span class="lab">14 weekends</span><span class="blank wide"></span>I don&rsquo;t know. Tell me, or leave them blank.</div>
+        <div class="row"><span class="lab hot">Before you sign the lease</span>One line: what do you expect to be hard?
+          <div class="field">Say it or type it&hellip;</div>
+          <span class="sub">In six months I&rsquo;ll show this beside what happened.</span></div>
+      </div>
+      <div class="note">
+        <p class="d1"><span>Day one:</span> a first year of record without one entry made by hand, built from bank messages, calendar and watch.</p>
+        <p class="small">From then on Jarvis asks for one sentence at each real choice. That sentence is the only thing she ever writes, and it is the part worth most in 2046.</p>
+      </div>
+    </div>
+  </div>
+</div></section>
+
+<!-- 5 -->
+<section class="moment"><div class="wrap">
+  <div class="mhead">
+    <div class="num">5</div>
+    <div><h2>Yours to do</h2>
+    <p>When agents can reply to anyone, a reply from you is worth more. Jarvis keeps a short list of things it will never do for Meera. For those it does the only useful thing left: it makes room.</p></div>
+  </div>
+  <div class="pair">
+    <div class="side far">
+      <div class="era"><span class="yr">2036</span><span class="where mono">wrist, 7:42 pm</span></div>
+      <div class="scr f wrist">
+        <span class="lab">Amma</span>
+        <div class="quote">&ldquo;Are you coming for Dad&rsquo;s 75th?&rdquo;</div>
+        <h3><i>I won&rsquo;t answer this one.</i></h3>
+        <p>22&ndash;23 March is clear. Two train seats, ₹3,400, are held till noon tomorrow.</p>
+        <div class="acts"><span class="btn go">Call Amma</span></div>
+      </div>
+      <div class="note">
+        <p class="small"><b style="color:var(--ink)">Never Jarvis&rsquo;s:</b> replying to Amma, Dad or Ravi. Saying sorry. Saying no to a friend. The run. Her hands on the clay. Deciding what to want.</p>
+      </div>
+    </div>
+    <div class="back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M4 12h15M13 5l7 7-7 7"/></svg><span>works back to</span></div>
+    <div class="side near">
+      <div class="era"><span class="yr">Jan 2027</span><span class="where mono">the &ldquo;Never for me&rdquo; list</span></div>
+      <div class="scr n">
+        <div class="bar mono"><span>Mon 18 Jan</span><span>7:42 pm</span></div>
+        <h3>Amma sent a message.</h3>
+        <p>I haven&rsquo;t drafted a reply and I won&rsquo;t. You are free for twenty minutes at 9:10, after dinner.</p>
+        <div class="acts"><span class="btn go">Remind me at 9:10</span></div>
+        <div class="row" style="margin-top:16px"><span class="lab">Never write for me</span>
+          <div class="chips"><span class="chip">Amma</span><span class="chip">Dad</span><span class="chip">Ravi</span><span class="chip">+ add</span></div></div>
+        <div class="row"><span class="lab">Never do for me</span>
+          <div class="chips"><span class="chip">Cancel on a friend</span><span class="chip">+ add</span></div></div>
+      </div>
+      <div class="note">
+        <p class="d1"><span>Day one:</span> pick three people. Jarvis never writes to them for her. It finds her the twenty minutes instead.</p>
+        <p class="small">The list starts with three names filled in, not empty. She removes names; she doesn&rsquo;t have to think of them.</p>
+      </div>
+    </div>
+  </div>
+</div></section>
+
+<!-- 6 -->
+<section class="moment"><div class="wrap">
+  <div class="mhead">
+    <div class="num">6</div>
+    <div><h2>What would make this monstrous</h2>
+    <p>A thing that knows every plan you broke is a leash the moment anyone else can read it, or the moment it starts to scold. So breaking a plan costs nothing, and every outsider gets the same answer.</p></div>
+  </div>
+  <div class="pair">
+    <div class="side far">
+      <div class="era"><span class="yr">2036</span><span class="where mono">phone, Sunday evening</span></div>
+      <div class="scr f">
+        <div class="bar mono"><span>Sun 9 March</span><span>8:30 pm</span></div>
+        <h3>You stayed at the kiln. <i>Fine.</i></h3>
+        <p>The 18 km is off. I moved nothing else, and I am not keeping count.</p>
+        <div class="row" style="margin-top:14px"><span class="lab">Two outsiders asked to see your record</span>
+          An insurer&rsquo;s agent offered ₹9,000 off for your runs and sleep. A lender&rsquo;s agent wanted &ldquo;proof of steady habits&rdquo;.</div>
+        <div class="row"><span class="lab hot">Both got the answer everyone gets</span>
+          <div class="quote" style="margin:4px 0 0">&ldquo;Ask Meera.&rdquo;</div>
+          <span class="sub">They cannot tell whether a record exists. There is no score to show them, because I never make one.</span></div>
+        <div class="row"><span class="lab">Left this phone this week</span><b>Nothing.</b></div>
+      </div>
+    </div>
+    <div class="back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M4 12h15M13 5l7 7-7 7"/></svg><span>works back to</span></div>
+    <div class="side near">
+      <div class="era"><span class="yr">Jan 2027</span><span class="where mono">&ldquo;What left this phone&rdquo;</span></div>
+      <div class="scr n">
+        <div class="bar mono"><span>Today</span><span>Sat 16 Jan</span></div>
+        <h3>Left this phone today: <i>one thing.</i></h3>
+        <div class="row"><span class="lab">To the weekend match with Ravi</span>&ldquo;23&ndash;24 Jan: easy&rdquo; and four other single words.</div>
+        <div class="row"><span class="lab">Stayed here</span>Your bank messages, runs, calendar and every line you&rsquo;ve said to me.</div>
+        <div class="row"><span class="lab">Check it yourself</span>Turn on flight mode. Everything except the weekend match still works.</div>
+        <div class="row" style="margin-top:6px"><span class="lab hot">You skipped today&rsquo;s run</span>Done. The 21 Feb race still fits. No reason needed.</div>
+      </div>
+      <div class="note">
+        <p class="d1"><span>Day one:</span> one page that lists every word sent off her phone, and a test she can run in ten seconds to prove it.</p>
+        <p class="small">And a skipped plan gets a full stop. No red, no count, no &ldquo;are you sure?&rdquo;.</p>
+      </div>
+    </div>
+  </div>
+</div></section>
+
+<div class="wrap">
+  <section class="end">
+    <h2>The monster, and what stops it</h2>
+    <div class="two">
+      <div>
+        <h3>How it goes wrong</h3>
+        <ul class="plain">
+          <li>A boss, insurer, lender or partner says &ldquo;show me your Jarvis&rdquo;.<span>Refusing becomes its own answer.</span></li>
+          <li>Jarvis is paid by the people selling to her.<span>The door starts opening for whoever pays.</span></li>
+          <li>The plan becomes the point.<span>She lives to keep it tidy, and stops changing her mind.</span></li>
+          <li>A parent&rsquo;s Jarvis runs a child&rsquo;s life.<span>Or a child&rsquo;s runs an ageing parent&rsquo;s.</span></li>
+          <li>People without one are shut out.<span>Agents stop dealing with anyone who answers slowly.</span></li>
+        </ul>
+      </div>
+      <div>
+        <h3>What stops it</h3>
+        <ul class="plain">
+          <li>The keys are on her devices. We cannot read the record, so nobody can make us hand it over.</li>
+          <li>Every outsider gets one identical answer. Having nothing to hide and refusing look the same.</li>
+          <li>Only Meera pays for it. No seller can.</li>
+          <li>No score of a person exists anywhere in it. A blank stays a blank.</li>
+          <li>Breaking a plan is one tap and asks no reason. Burning a year really removes it.</li>
+          <li>One adult, one Jarvis. It answers to the person it describes, at any age they can speak for themselves.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="end">
+    <h2>Cut, because there is no January 2027 version</h2>
+    <ul class="plain" style="max-width:70ch">
+      <li><s>A stand-in Meera that bargains over her pay.</s><span>Today it would be a chatbot bluffing with her name on it.</span></li>
+      <li><s>Whole other lives, played out in full.</s><span>Without ten years of record this is fiction with numbers in it. &ldquo;Try it on&rdquo; for twelve months is the honest size.</span></li>
+      <li><s>A Jarvis for a child, from birth.</s><span>Every small version we could draw was a parent watching a child.</span></li>
+      <li><s>Two Jarvises settling a couple&rsquo;s argument.</s><span>Finding a weekend is a sum. Who is right is not.</span></li>
+    </ul>
+  </section>
+
+  <footer>Meera, Ravi, Amma and Dad are invented. Every figure on this page is made up for the sketch. Direction D, a vision sketch, not a plan.</footer>
+</div>
+
+<script>
+(function(){
+  var root=document.documentElement, b=document.getElementById('theme');
+  function dark(){var t=root.getAttribute('data-theme');return t?t==='dark':matchMedia('(prefers-color-scheme: dark)').matches}
+  function label(){b.textContent=dark()?'Light':'Dark'}
+  b.addEventListener('click',function(){root.setAttribute('data-theme',dark()?'light':'dark');label()});
+  label();
+
+  var v={
+    m:{who:'Meera\u2019s phone',you:'Nothing you had planned. One slow morning.',other:'What it costs Ravi',leak:'What Ravi\u2019s Jarvis learned about you'},
+    r:{who:'Ravi\u2019s phone',you:'One dinner, moved to Thursday.',other:'What it costs Meera',leak:'What Meera\u2019s Jarvis learned about you'}
+  };
+  var btns=document.querySelectorAll('.flip button');
+  function set(k){
+    document.getElementById('wk-who').textContent=v[k].who;
+    document.getElementById('wk-you').textContent=v[k].you;
+    document.getElementById('wk-otherlab').textContent=v[k].other;
+    document.getElementById('wk-leaklab').textContent=v[k].leak;
+    btns.forEach(function(x){x.setAttribute('aria-pressed',x.dataset.v===k?'true':'false')});
+  }
+  btns.forEach(function(x){x.addEventListener('click',function(){set(x.dataset.v)})});
+})();
+</script>
+</body>
+</html>
