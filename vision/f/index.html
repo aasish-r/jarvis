@@ -1,0 +1,643 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Share what you see — Jarvis direction F</title>
+<style>
+:root{
+  --bg:#F3F4F6; --ink:#0D1117; --mute:#4A5261; --field:#FFFFFF;
+  --hatch:rgba(13,17,23,.08); --out:#FF5A1F; --out-ink:#140700;
+  --acc:#A83200; --ok:#0B6B3A; --bad:#B00020;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme=light]){
+    --bg:#0C0E12; --ink:#ECEFF4; --mute:#A3ABB8; --field:#151922;
+    --hatch:rgba(255,255,255,.08); --out:#FF6A33; --out-ink:#140700;
+    --acc:#FF8552; --ok:#5BD68F; --bad:#FF8C99;
+  }
+}
+:root[data-theme=dark]{
+  --bg:#0C0E12; --ink:#ECEFF4; --mute:#A3ABB8; --field:#151922;
+  --hatch:rgba(255,255,255,.08); --out:#FF6A33; --out-ink:#140700;
+  --acc:#FF8552; --ok:#5BD68F; --bad:#FF8C99;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font:17px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  overflow-wrap:anywhere}
+.wrap{max-width:1080px;margin:0 auto;padding:0 16px}
+.mono,pre,textarea,input[type=text]{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace}
+h1,h2,h3,p{margin:0}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+
+/* top */
+.top{padding:28px 0 8px}
+.kick{display:flex;justify-content:space-between;gap:12px;align-items:center;font-size:14px;color:var(--mute)}
+.kick button{background:none;border:2px solid var(--ink);padding:4px 10px;font-size:14px;color:var(--ink)}
+h1{font-weight:900;letter-spacing:-.045em;line-height:.92;font-size:clamp(46px,11.5vw,128px);margin:26px 0 22px}
+h1 em{font-style:normal;display:block;margin-top:.1em;color:var(--out-ink);background:var(--out);width:fit-content;padding:0 .12em .06em;margin-left:-.06em}
+.lede{max-width:40em;font-size:19px}
+.key{display:flex;flex-wrap:wrap;gap:8px 22px;margin:22px 0 0;font-size:15px}
+.key span{display:inline-flex;align-items:center;gap:8px}
+.key i{width:34px;height:18px;display:inline-block;border:2px solid var(--ink)}
+.hatch{background-image:repeating-linear-gradient(135deg,var(--hatch) 0 6px,transparent 6px 12px)}
+.key .o{background:var(--out)}
+
+/* tabs */
+.tabs{display:flex;flex-wrap:wrap;gap:4px 22px;margin:38px 0 0;border-bottom:3px solid var(--ink)}
+.tabs button{background:none;border:0;padding:10px 0 9px;font-weight:700;font-size:17px;border-bottom:7px solid transparent;margin-bottom:-3px;color:var(--mute)}
+.tabs button[aria-selected=true]{border-bottom-color:var(--out);color:var(--ink)}
+
+/* steps */
+.step{padding:34px 0 8px}
+.step>h2{display:flex;align-items:flex-end;gap:14px;font-size:clamp(26px,5vw,40px);font-weight:900;letter-spacing:-.03em;line-height:1;margin-bottom:18px}
+.step>h2 b{font-size:clamp(72px,14vw,132px);line-height:.74;color:var(--acc);font-weight:900;letter-spacing:-.06em}
+.sub{color:var(--mute);font-size:15px}
+label,legend{font-weight:700;display:block;padding:0}
+label small,legend small{font-weight:400;color:var(--mute);font-size:15px}
+textarea,input[type=text]{width:100%;background:var(--field);color:var(--ink);border:2px solid var(--ink);border-radius:0;padding:10px;font-size:15px;line-height:1.45;margin-top:6px;resize:vertical}
+.stay{border:2px solid var(--ink);padding:14px}
+.row2{display:grid;gap:18px}
+@media(min-width:820px){.row2{grid-template-columns:1.15fr 1fr;align-items:start}}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 0}
+.chip{background:var(--field);border:2px solid var(--ink);padding:6px 10px;font-size:15px;min-height:40px}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.said{font-size:clamp(24px,5.4vw,38px);font-weight:900;letter-spacing:-.03em;line-height:1.05;margin:2px 0 14px}
+.said s{text-decoration-thickness:4px;text-decoration-color:var(--acc)}
+fieldset{border:0;margin:14px 0 0;padding:0;min-width:0}
+.rows{list-style:none;margin:8px 0 0;padding:0;border-top:2px solid var(--ink)}
+.rows li{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--mute);font-size:15px}
+.rows li>span{min-width:0}
+.rows .chip{flex:none;font-size:14px}
+
+/* the edge */
+.edgegrid{display:grid;gap:0}
+.pane{padding:16px;min-width:0}
+.pane h3{font-size:14px;letter-spacing:.08em;text-transform:uppercase;margin-bottom:10px}
+.pane.in{border:2px solid var(--ink)}
+.pane.out{background:var(--out);color:var(--out-ink)}
+.pane pre{margin:0;white-space:pre-wrap;font-size:15px;line-height:1.6}
+.pane.in mark{background:none;color:inherit;border-bottom:3px solid var(--acc);font-weight:700}
+.edge{display:flex;align-items:center;justify-content:center;gap:10px;padding:10px 0;font-size:13px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;white-space:nowrap}
+.edge::before,.edge::after{content:"";flex:1;border-top:4px dashed var(--ink)}
+@media(min-width:820px){
+  .edgegrid{grid-template-columns:1fr 46px 1fr}
+  .edge{writing-mode:vertical-rl;padding:0 10px}
+  .edge::before,.edge::after{border-top:0;border-left:4px dashed var(--ink)}
+}
+.pane.out button.u{background:none;border:0;border-bottom:2px dashed var(--out-ink);padding:0;color:var(--out-ink);font-family:inherit;font-size:inherit;text-align:left}
+.pane.out button.u:hover{text-decoration:line-through}
+.meta{margin-top:14px;padding-top:10px;border-top:2px solid var(--out-ink);font-size:14px}
+.status{font-size:19px;font-weight:700;margin-bottom:14px}
+.status small{display:block;font-weight:400;color:var(--mute);font-size:15px}
+.tools{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 0}
+.tools button{background:none;border:2px solid var(--ink);padding:6px 10px;font-size:15px;min-height:40px}
+.tools button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+
+.proof{margin:26px 0 0;border-top:3px solid var(--ink)}
+.proof h3,.checks h3{font-size:22px;font-weight:900;letter-spacing:-.02em;margin:12px 0 6px}
+.pr{display:grid;gap:2px 16px;padding:9px 0;border-bottom:1px solid var(--mute);font-size:15px}
+.pr b{font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}
+.who{font-style:normal;color:var(--mute)}.pr.head{display:none}
+@media(min-width:820px){.pr{grid-template-columns:150px 1fr 1fr 70px}.who{display:none}.pr.head{display:grid}}
+.same{font-weight:900;color:var(--ok)}.diff{font-weight:900;color:var(--bad)}
+.checks{margin-top:22px}
+.checks ul{list-style:none;margin:0;padding:0}
+.checks li{display:grid;grid-template-columns:74px 1fr;gap:10px;padding:8px 0;border-bottom:1px solid var(--mute);font-size:15px}
+.checks li b.ok{color:var(--ok)}.checks li b.no{color:var(--bad)}
+.checks small{display:block;color:var(--mute)}
+details{margin-top:14px;font-size:15px}
+summary{cursor:pointer;font-weight:700}
+details pre{white-space:pre-wrap;margin:8px 0 0;font-size:14px}
+
+.send{display:block;width:100%;border:0;background:var(--out);color:var(--out-ink);font-weight:900;font-size:clamp(22px,5vw,34px);letter-spacing:-.02em;padding:22px 16px;text-align:left}
+.send[disabled]{background:none;background-image:repeating-linear-gradient(135deg,var(--hatch) 0 6px,transparent 6px 12px);color:var(--ink);border:2px solid var(--ink);cursor:not-allowed}
+.send small{display:block;font-weight:400;font-size:15px;letter-spacing:0;margin-top:4px}
+.quiet{background:none;border:0;border-bottom:2px solid var(--ink);padding:0;margin-top:14px;font-size:16px}
+.receipt{margin-top:18px;border:2px dashed var(--ink);padding:14px;font-size:15px}
+.receipt dl{margin:8px 0 0;display:grid;grid-template-columns:auto 1fr;gap:4px 14px}
+.receipt dt{color:var(--mute)}.receipt dd{margin:0}
+.warn{border-left:8px solid var(--bad);padding:6px 0 6px 12px;margin:14px 0;font-weight:700}
+.picks{list-style:none;margin:10px 0;padding:0}
+.picks li{padding:8px 0;border-bottom:1px solid var(--mute)}
+.picks label{display:flex;gap:10px;font-weight:400;align-items:flex-start}
+.picks input{width:22px;height:22px;flex:none;margin:2px 0 0;accent-color:var(--acc)}
+
+/* essays */
+.essay{padding:44px 0 6px;border-top:3px solid var(--ink);margin-top:44px}
+.essay h2{font-size:clamp(30px,6.4vw,58px);font-weight:900;letter-spacing:-.04em;line-height:.98;margin-bottom:16px;max-width:15em}
+.essay p{max-width:42em;margin-bottom:12px}
+.big{font-size:clamp(44px,10vw,104px);font-weight:900;letter-spacing:-.05em;line-height:.9;color:var(--acc)}
+.pair{display:flex;flex-wrap:wrap;gap:10px 44px;margin:14px 0 18px}
+.pair div{max-width:17em}
+.leaks{list-style:none;margin:18px 0 0;padding:0;counter-reset:l}
+.leaks li{counter-increment:l;display:grid;gap:4px 22px;padding:14px 0;border-top:1px solid var(--mute)}
+.leaks h3{font-size:19px;font-weight:800}
+.leaks h3::before{content:counter(l,decimal-leading-zero) "  ";color:var(--acc);font-family:ui-monospace,Menlo,Consolas,monospace}
+.leaks p{margin:0;font-size:16px}
+.leaks b{font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);display:block}
+@media(min-width:820px){.leaks li{grid-template-columns:1.1fr 1fr 1fr}}
+.lie{background:var(--ink);color:var(--bg);padding:20px 16px;margin:26px 0 0}
+.lie h3{font-size:clamp(24px,5vw,38px);font-weight:900;letter-spacing:-.03em;line-height:1.05;margin-bottom:10px}
+.lie p{margin-bottom:8px;max-width:44em}
+.promise{font-size:clamp(22px,4.6vw,36px);font-weight:900;letter-spacing:-.03em;line-height:1.12;max-width:22em;border-left:12px solid var(--out);padding-left:16px;margin:18px 0}
+ol.flow{margin:14px 0 0;padding:0;list-style:none;counter-reset:f;max-width:44em}
+ol.flow li{counter-increment:f;padding:10px 0 10px 52px;position:relative;border-top:1px solid var(--mute)}
+ol.flow li::before{content:counter(f);position:absolute;left:0;top:4px;font-weight:900;font-size:34px;color:var(--acc);letter-spacing:-.04em}
+ul.plain{max-width:44em;padding-left:20px;margin:8px 0}
+ul.plain li{margin-bottom:6px}
+footer{margin:48px 0 40px;padding-top:14px;border-top:3px solid var(--ink);font-size:14px;color:var(--mute)}
+footer b.ok{color:var(--ok)} footer b.no{color:var(--bad)}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header class="top">
+  <div class="kick"><span>Jarvis · direction F · a working sketch · every name, shop, bank and rupee here is invented</span><button id="theme" type="button">Dark / light</button></div>
+  <h1>Send us the problem.<em>Keep your life.</em></h1>
+  <p class="lede">Jarvis reads your bank mail. The people who make it cannot. So when it reads one wrong, they cannot see that either. Here is one way to tell them: your phone builds a made-up copy that goes wrong in the same way, shows it to you, and sends only that. This page really does it, in your browser. Nothing leaves this page.</p>
+  <div class="key"><span><i class="hatch"></i>stays on your phone</span><span><i class="o"></i>leaves, only when you press send</span></div>
+</header>
+
+<div class="tabs" role="tablist" aria-label="Kind of problem">
+  <button role="tab" data-tab="mail" type="button">A bank mail read wrong</button>
+  <button role="tab" data-tab="talk" type="button">A wrong answer</button>
+  <button role="tab" data-tab="sum" type="button">A wrong total</button>
+</div>
+
+<main>
+<section class="step" aria-labelledby="h1s"><h2 id="h1s"><b>1</b>This is wrong</h2><div id="s1"></div></section>
+<section class="step" aria-labelledby="h2s"><h2 id="h2s"><b>2</b>Look at what would leave</h2><div id="s2"></div></section>
+<section class="step" aria-labelledby="h3s"><h2 id="h3s"><b>3</b>Send, or don't</h2><div id="s3"></div></section>
+
+<section class="essay">
+  <h2>Why not just hide the names?</h2>
+  <p>Because a real row with the name scrubbed off is still your row. Behind this page is an invented account. Take each expense and keep only two things, the amount and the day:</p>
+  <div class="pair"><div><div class="big" id="u1">–</div>of its expenses are the only one with that amount on that day.</div><div><div class="big" id="u2">–</div>still are, after rounding every amount to the nearest ₹100.</div></div>
+  <p id="u3" class="sub"></p>
+  <p>Anyone who knows one thing you paid for, and roughly when, can find you in a "masked" list. So real rows never go, masked or not. Only a copy where every name, amount and date was drawn fresh.</p>
+</section>
+
+<section class="essay">
+  <h2>What the copy still tells us</h2>
+  <p>A made-up copy is not nothing. These are the ways it can still point at you, what the phone does about each, and what is left over anyway.</p>
+  <ul class="leaks">
+    <li><h3>The trigger is a fact about you</h3><p><b>Phone does</b>Cuts the copy down to the fewest pieces that still go wrong, and swaps what is left for plain round values.</p><p><b>Still left</b>If the copy needs "an amount of a lakh or more", we learn you got a mail with one. This cannot be removed. It is the report.</p></li>
+    <li><h3>The shape of the message</h3><p><b>Phone does</b>Keeps only words from a short public list. Drops emoji and odd characters. Refuses anything over 400 bytes.</p><p><b>Still left</b>Word order and the way the amount is written ("Rs." with a dot, two decimals) can name a bank.</p></li>
+    <li><h3>A rare bank</h3><p><b>Phone does</b>Never sends the bank's name, the sender, or the subject line.</p><p><b>Still left</b>If one small bank writes its mails one odd way, and we have few people, the shape is the name.</p></li>
+    <li><h3>Your way of writing</h3><p><b>Phone does</b>In a question, replaces every word that is not on the public list, typos included, and cuts words the problem does not need.</p><p><b>Still left</b>That you ask in this pattern at all ("… excluding …"). A long, unusual question would shrink badly or not at all.</p></li>
+    <li><h3>Timing</h3><p><b>Phone does</b>Holds the copy and sends it at a random moment in the next day. The receipt carries the day, not the minute.</p><p><b>Still left</b>The network address it came from, unless a go-between hides it. And if you also wrote to us about it that week, we can join the two.</p></li>
+    <li><h3>The fact of sharing</h3><p><b>Phone does</b>Sends no account name, no device name, no app history. Each receipt number is random and unrelated to the last.</p><p><b>Still left</b>We learn that somebody shared. Two shares from one address on one day look like one person.</p></li>
+    <li><h3>Few people</h3><p><b>Phone does</b>Nothing can be done on the phone.</p><p><b>Still left</b>With a few dozen people using Jarvis, "someone whose rent goes out by UPI" is one person and we may know who.</p></li>
+    <li><h3>A careless copier</h3><p><b>Phone does</b>A separate check refuses to send if any name, number, date or rounded amount from your real data is in the copy, or any word that is neither public nor freshly drawn. Press "careless copier" in step 2 to watch it refuse.</p><p><b>Still left</b>The check knows numbers, dates and words. A meaning carried over in other words ("the big November one") would pass it. That is why you read it too.</p></li>
+    <li><h3>Steering round your values</h3><p><b>Phone does</b>Draws made-up values at random and throws away any that match yours, instead of picking "the next one along".</p><p><b>Still left</b>A copy that says ₹4,00,000 tells us your amount was not exactly ₹4,00,000. Almost nothing, but not zero.</p></li>
+  </ul>
+  <div class="lie">
+    <h3>Where the word "anonymous" would be a lie</h3>
+    <p><b>Everywhere on this page.</b> The copy is made up, and no value in it is yours. But it arrives from your phone, it describes something that happened to you, and we are a small product with few people. We could often guess who sent it.</p>
+    <p>And it is flatly false for real lines. If no copy shows the problem and you choose to send real lines, we read your real mail. The app must say exactly that, at that moment, and never call it private.</p>
+    <p>So the app says "a made-up copy", never "anonymous", "private" or "safe".</p>
+  </div>
+</section>
+
+<section class="essay">
+  <h2>The moment, in the app</h2>
+  <p>No settings page, no "help improve Jarvis" switch, no new screen to find. It rides on the fix you already make.</p>
+  <ol class="flow">
+    <li><b>You fix what Jarvis got wrong.</b> You tap the amount and pick the right one. You would do this anyway. Your fix is what tells the phone what "wrong" means.</li>
+    <li><b>One line appears under your fix:</b> "Show the makers? See a made-up copy first." Ignore it and it goes away. It never asks twice for the same thing.</li>
+    <li><b>You see two things, side by side:</b> yours, and the copy. Tap anything in the copy to take it out. The phone has already checked that the copy goes wrong the same way and that nothing of yours is in it.</li>
+    <li><b>You press "Send these 106 bytes".</b> The button says the size because that is all that goes. You get a receipt and a way to ask for it to be deleted.</li>
+  </ol>
+  <p style="margin-top:14px">Two taps after the fix. It cannot be one: sending before you have seen the copy would be the phone deciding for you. Nothing is ever sent on its own, on a timer, or because of a setting.</p>
+  <p class="promise" id="promise">We send only the made-up copy you see on your screen, exactly as shown, and it still tells us that something like it happened to you.</p>
+  <h3 style="font-size:22px;font-weight:900;margin-top:22px">What the makers must do at their end</h3>
+  <ul class="plain">
+    <li>Only the people fixing that problem read it. Never shown outside, never used in public tests or examples as it arrived.</li>
+    <li>Kept until the problem is fixed, and 90 days at most. Then deleted, along with any copies in backups as they roll over.</li>
+    <li>Deleted within 7 days when you ask with your receipt. The honest limit: you cannot check that we did.</li>
+    <li>Never joined to your account, the server's visitor log, or a message you wrote us. The log for this door is not kept.</li>
+  </ul>
+</section>
+</main>
+
+<footer><span id="self">Self-checks running…</span><br>Sketch only. The "send" on this page shows a receipt and sends nothing. The three little readers with mistakes in them are toys written for this page.</footer>
+</div>
+
+<script>
+/* ===== The engine. Runs here and in Node (no page needed). ===== */
+(function(root){
+'use strict';
+const VOCAB=new Set(('a an the of to from for in on at by with and or is are was were has have had been be your you i my me if not no did do does this that it as will can could would should '+
+ 'dear customer rs inr debited credited account ac bank upi vpa transaction reference ref number avl available bal balance limit spent card ending payment paid received sent '+
+ 'transfer transferred towards info call report please authorize authorise authorised authorized declined failed unsuccessful processed reversed refund refunded amount dated date time via thank thanks regards team immediately '+
+ 'problem mail read wrong jarvis right came nothing happened asked row count left out said added taken off answer total moved '+
+ 'how much many what spend month week year today yesterday last excluding except without other than only all').split(/\s+/));
+const NAMES=['Amber','Birch','Cedar','Delta','Ember','Fern','Garnet','Harbor','Indigo','Juniper','Kestrel','Lantern','Maple','Nimbus','Opal','Pebble','Quartz','Rowan','Saffron','Thistle','Umber','Violet','Willow','Zephyr'];
+const CATS=['fuel','books','snacks','tickets','tools','plants','paint','toys','gifts','repairs','stamps','music'];
+const INVENTED=new Set(NAMES.concat(CATS).map(s=>s.toLowerCase()));
+const PUNCT_OK=".,:;-*/()?!'\"@&|%+";
+const LIMIT=400;
+
+function rng(seed){let a=seed>>>0;return function(){a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+const rint=(r,lo,hi)=>lo+Math.floor(r()*(hi-lo+1));
+const pick=(r,a)=>a[Math.floor(r()*a.length)];
+const low=s=>s.toLowerCase();
+
+/* rupees, Indian grouping: 1,24,500 */
+function group(n){const s=String(n);if(s.length<=3)return s;return s.slice(0,-3).replace(/\B(?=(\d{2})+(?!\d))/g,',')+','+s.slice(-3)}
+function inr(paise){const neg=paise<0;paise=Math.abs(paise);const p=paise%100;return(neg?'-':'')+'₹'+group(Math.floor(paise/100))+(p?'.'+String(p).padStart(2,'0'):'')}
+
+/* cut text into pieces and say what each piece is */
+function tokenise(text){
+  const rx=/((?:Rs\.?|INR|₹)\s?\d(?:[\d,]*\d)?(?:\.\d+)?)|([\w.\-]+@[\w.\-]+)|(\d{1,2}[-\/]\d{1,2}[-\/]\d{2,4})|([xX*]{2,}\d{2,})|(\d(?:[\d,]*\d)?(?:\.\d+)?)|([\p{L}\p{M}]+)|(\s+)|([\s\S])/giuy;
+  const out=[];let m,pre='',id=0;
+  while((m=rx.exec(text))){
+    if(m[7]!==undefined){pre=m[7].includes('\n')?'\n':' ';continue}
+    let type=m[1]!==undefined?'amt':m[2]!==undefined?'handle':m[3]!==undefined?'date':m[4]!==undefined?'acct':m[5]!==undefined?'num':
+      m[6]!==undefined?(VOCAB.has(low(m[6]))?'pub':'name'):(PUNCT_OK.includes(m[8])?'punct':'odd');
+    out.push({id:id++,type,s:m[0],pre});pre='';
+  }
+  return out;
+}
+const join=(toks,nl)=>toks.map((t,i)=>(i?(nl?t.pre:(t.pre?' ':'')):'')+t.s).join('');
+function parseAmt(s){const m=/^(Rs\.?|INR|₹)(\s?)(.*)$/i.exec(s);const n=m[3];const paise=Math.round(parseFloat(n.replace(/,/g,''))*100);
+  return{paise,prefix:m[1],sp:m[2],commas:/,/.test(n)||paise<100000,dec:(n.split('.')[1]||'').length}}
+function fmtAmt(st,paise,dec){const r=Math.floor(paise/100);return st.prefix+st.sp+(st.commas?group(r):r)+(dec?'.'+String(paise%100).padStart(2,'0').slice(0,dec).padEnd(dec,'0'):'')}
+function normDate(s){const p=s.split(/[-\/]/).map(Number);return(p[2]<100?2000+p[2]:p[2])+'-'+p[1]+'-'+p[0]}
+
+/* everything in the real thing that must never leave */
+function privateBits(text){
+  const R={words:new Set(),nums:new Set(),dates:new Set(),amts:[]};
+  const digs=s=>{const d=s.replace(/\D/g,'').replace(/^0+/,'');if(d.length>=2)R.nums.add(d)};
+  for(const t of tokenise(text)){
+    if(t.type==='name')R.words.add(low(t.s));
+    else if(t.type==='odd')R.words.add(t.s);
+    else if(t.type==='handle'){for(const w of t.s.split(/[^\p{L}]+/u))if(w.length>1&&!VOCAB.has(low(w)))R.words.add(low(w));for(const d of t.s.match(/\d+/g)||[])digs(d)}
+    else if(t.type==='amt'){const p=parseAmt(t.s).paise;R.amts.push(p);R.nums.add(String(Math.floor(p/100)));if(p%100)R.nums.add(String(p))}
+    else if(t.type==='date')R.dates.add(normDate(t.s));
+    else if(t.type==='acct'||t.type==='num'){digs(t.s);if(t.type==='num'&&/[.,]/.test(t.s))digs(t.s.split('.')[0])}
+  }
+  return R;
+}
+function numHit(R,d){d=d.replace(/^0+/,'');if(d.length<2)return null;if(R.nums.has(d))return'a number from yours';
+  for(const rn of R.nums)if(rn.length>=4&&(d.includes(rn)||(d.length>=4&&rn.includes(d))))return'part of a number from yours';return null}
+function amtHit(R,paise){const h=numHit(R,String(Math.floor(paise/100)));if(h)return h;
+  for(const a of R.amts)if(a!==paise)for(const k of[1000,10000,100000])if(Math.round(a/k)*k===paise)return'one of your amounts, only rounded';return null}
+/* THE REFUSAL: list every real value that survives in the copy. Empty list or no send. */
+function survivors(R,copyText){
+  const hits=[],add=(v,why)=>{if(!hits.some(h=>h.v===v))hits.push({v,why})};
+  const word=(w,strict)=>{const l=low(w);if(R.words.has(l))add(w,'a word from yours');else if(strict&&!VOCAB.has(l)&&!INVENTED.has(l))add(w,'a word that is neither public nor freshly made up')};
+  for(const t of tokenise(copyText)){
+    if(t.type==='name'||t.type==='pub')word(t.s,true);
+    else if(t.type==='odd')add(t.s,'an unusual character');
+    else if(t.type==='handle'){for(const w of t.s.split(/[^\p{L}]+/u))if(w)word(w,true);for(const d of t.s.match(/\d+/g)||[]){const h=numHit(R,d);if(h)add(t.s,h)}}
+    else if(t.type==='amt'){const h=amtHit(R,parseAmt(t.s).paise);if(h)add(t.s,h)}
+    else if(t.type==='date'){if(R.dates.has(normDate(t.s)))add(t.s,'a date from yours')}
+    else if(t.type==='acct'||t.type==='num'){const h=numHit(R,t.s.replace(/\D/g,''));if(h)add(t.s,h)}
+  }
+  return hits;
+}
+
+/* make one made-up piece for one real piece */
+function fakeTok(t,r,ctx){
+  const key=t.type+':'+low(t.s);if(ctx.map.has(key))return ctx.map.get(key);
+  let s=t.s;
+  if(t.type==='amt'){const st=parseAmt(t.s);let p;
+    if(ctx.lazy)p=Math.round(st.paise/10000)*10000;
+    else{const d=rint(r,2,ctx.maxDigits||7);p=rint(r,Math.pow(10,d-1),Math.pow(10,d)-1)*100+(st.dec?rint(r,0,99):0)}
+    s=fmtAmt(st,p,st.dec)}
+  else if(t.type==='handle')s=low(pick(r,NAMES))+'.'+low(pick(r,NAMES))+'@'+low(pick(r,NAMES));
+  else if(t.type==='date'){const sep=/[-\/]/.exec(t.s)[0],y=t.s.split(sep)[2];s=[String(rint(r,1,28)).padStart(2,'0'),String(rint(r,1,12)).padStart(2,'0'),y.length===2?String(rint(r,20,26)):String(rint(r,2020,2026))].join(sep)}
+  else if(t.type==='acct'||t.type==='num')s=t.s.replace(/\d/g,(d,i)=>String(rint(r,i?0:1,9)));
+  else if(t.type==='name'){
+    if(ctx.lazy)s=t.s;
+    else{const pool=(ctx.cats?CATS:NAMES).filter(w=>!ctx.R.words.has(low(w))&&!ctx.used.has(low(w)));const w=pool.length?pick(r,pool):pick(r,NAMES);ctx.used.add(low(w));
+      s=t.s===t.s.toUpperCase()&&t.s!==low(t.s)?w.toUpperCase():/^\p{Lu}/u.test(t.s)?w[0].toUpperCase()+w.slice(1):low(w)}}
+  else if(t.type==='odd')s=ctx.lazy?t.s:'';
+  ctx.map.set(key,s);return s;
+}
+const fakeToks=(toks,r,ctx)=>toks.map(t=>({id:t.id,type:t.type,pre:t.pre,s:fakeTok(t,r,ctx)})).filter(t=>t.s!=='');
+
+/* cut a list down to the fewest items that still pass the test */
+function ddmin(ids,test){let n=2;
+  while(ids.length){const size=Math.ceil(ids.length/n);let cut=false;
+    for(let i=0;i<ids.length;i+=size){const kept=ids.slice(0,i).concat(ids.slice(i+size));if(test(kept)){ids=kept;n=Math.max(n-1,2);cut=true;break}}
+    if(!cut){if(size<=1)break;n=Math.min(ids.length,n*2)}}
+  return ids}
+
+/* ---------- 1. the bank mail ---------- */
+/* Toy reader with two real-looking mistakes:
+   (a) it only understands 1,000,000-style commas, so 1,24,500 is read as 1;
+   (b) it takes the first money figure and any spending word, even in a "payment failed" mail. */
+function readMail(text){const steps=[];let kind='nothing';
+  if(/\b(debited|spent|paid)\b/i.test(text)){kind='spent';steps.push('saw a spending word')}
+  else if(/\b(credited|received|refund(ed)?)\b/i.test(text)){kind='came in';steps.push('saw a coming-in word')}
+  else steps.push('saw no money word');
+  const m=/(?:Rs\.?|INR|₹)\s?((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?)/i.exec(text);let amount=null;
+  if(m){amount=Math.round(parseFloat(m[1].replace(/,/g,''))*100);steps.push('took the first money figure')}else steps.push('found no money figure');
+  return{kind,amount,steps}}
+function amtRole(toks,i){let seen=0;for(let j=i-1;j>=0&&seen<3;j--){if(toks[j].type==='punct')continue;if(toks[j].type==='amt')break;seen++;if(/^(bal|balance|limit)$/i.test(toks[j].s))return'balance'}return'payment'}
+/* A careful reader. On this page it stands in for the person's own fix. */
+function carefulMail(toks){const text=join(toks);let kind='nothing';
+  if(/\b(declined|failed|unsuccessful|reversed)\b|could not be processed/i.test(text))kind='nothing';
+  else if(/\b(debited|spent|paid)\b/i.test(text))kind='spent';
+  else if(/\b(credited|received|refund(ed)?)\b/i.test(text))kind='came in';
+  const i=toks.findIndex((t,k)=>t.type==='amt'&&amtRole(toks,k)!=='balance');return{kind,amt:i<0?null:toks[i].id}}
+const sayMail=(kind,amt)=>kind==='nothing'?'nothing happened':kind+' '+(amt==null?'no amount':inr(amt));
+const Mail={
+  name:'a bank mail read wrong',
+  make(text,corr){const toks=tokenise(text);return{toks,corr:corr||carefulMail(toks)}},
+  realText:o=>join(o.toks,true),
+  careful:o=>carefulMail(o.toks),
+  agrees(o){const c=carefulMail(o.toks);return c.kind===o.corr.kind&&(c.kind==='nothing'||c.amt===o.corr.amt)},
+  sig(o){const toks=o.toks,read=readMail(join(toks)),c=o.corr;let amount='n/a',truth=null;
+    const kindPart=read.kind===c.kind?'right':read.kind+'>'+c.kind;
+    if(c.kind!=='nothing'){const i=toks.findIndex(t=>t.id===c.amt&&t.type==='amt');if(i<0)return{valid:false,said:sayMail(read.kind,read.amount)};
+      truth=parseAmt(toks[i].s).paise;
+      if(read.amount===truth)amount='right';else if(read.amount==null)amount='none';
+      else{const j=toks.findIndex((t,k)=>k!==i&&t.type==='amt'&&parseAmt(t.s).paise===read.amount);
+        amount=j>=0?'other:'+amtRole(toks,j):(read.amount<truth&&String(Math.floor(truth/100)).startsWith(String(Math.floor(read.amount/100)))?'front':'different')}}
+    const aw=amount!=='right'&&amount!=='n/a',kw=kindPart!=='right';
+    const how=[];
+    if(aw)how.push({front:'Read only the front of the number','other:balance':'Took the balance for the amount','other:payment':'Took a different figure in the mail',none:'Found no amount',different:'Read a number that is not in the mail'}[amount]);
+    if(kw)how.push('Said "'+sayMail(read.kind).replace(' no amount','')+'" when it was "'+sayMail(c.kind).replace(' no amount','')+'"');
+    return{valid:true,wrong:aw||kw,sig:[kindPart,amount,read.steps.join(' > ')].join(' | '),
+      what:aw&&kw?'The amount, and what happened':aw?'The amount':'What happened',how:how.join('. '),steps:read.steps.join(', then '),
+      said:sayMail(read.kind,read.amount),right:sayMail(c.kind,truth)}},
+  fake(o,r,lazy,R){return{toks:fakeToks(o.toks,r,{map:new Map(),used:new Set(),lazy,R}),corr:o.corr}},
+  count:o=>o.toks.length,
+  brief:o=>join(o.toks),
+  shrink(o,r,test,R){
+    const keep=ddmin(o.toks.map(t=>t.id),ids=>test({toks:o.toks.filter(t=>ids.includes(t.id)),corr:o.corr}));
+    let toks=o.toks.filter(t=>keep.includes(t.id));
+    toks.forEach((t,i)=>{if(t.type!=='amt')return;const st=parseAmt(t.s);
+      outer:for(const dec of[0,st.dec])for(const mag of[100,1000,10000,100000,1000000])for(let k=0;k<4;k++){
+        const p=rint(r,1,9)*mag*100;if(amtHit(R,p))continue;if(toks.some((x,j)=>j!==i&&x.type==='amt'&&parseAmt(x.s).paise===p))continue;
+        const next=toks.map((x,j)=>j===i?Object.assign({},x,{s:fmtAmt(st,p,dec)}):x);
+        if(test({toks:next,corr:o.corr})){toks=next;break outer}}});
+    return{toks,corr:o.corr}},
+  lines(o){const s=this.sig(o);const segs=[{t:'Mail: '}];o.toks.forEach((t,i)=>{if(i&&t.pre)segs.push({t:' '});segs.push({t:t.s,unit:t.id})});
+    return[[{t:'Problem: '+this.name}],segs,[{t:'Jarvis read: '+s.said}],[{t:'Right: '+(s.valid?s.right:'?')}]]},
+  drop:(o,u)=>({toks:o.toks.filter(t=>t.id!==u),corr:o.corr}),
+};
+
+/* ---------- 2. a wrong answer, 3. a wrong total ---------- */
+/* Toy answerer: finds a category word in the question and adds those rows. It never reads "excluding". */
+function answer(q,rows){const words=new Set(q.map(t=>low(t.s)));
+  const hit=rows.filter(r=>r.label.length&&r.label.every(t=>words.has(low(t.s))));
+  return hit.length?{used:hit.map(r=>r.id),steps:['found a category word in the question','added only the rows in that category']}:{used:rows.map(r=>r.id),steps:['found no category word','added every row']}}
+function carefulAnswer(q,rows){const words=new Set(q.map(t=>low(t.s)));const neg=['excluding','except','without','not','other'].some(w=>words.has(w));
+  const hit=rows.filter(r=>r.label.length&&r.label.every(t=>words.has(low(t.s)))).map(r=>r.id);
+  return rows.map(r=>!hit.length?1:(hit.includes(r.id)!==neg?1:0))}
+/* Toy adder: adds refunds to "spent" instead of taking them off. */
+const sumSign=type=>type==='spent'?1:type==='refund'?1:0;
+const carefulSign=type=>type==='spent'?1:type==='refund'?-1:0;
+const verb=n=>n>0?'added':n<0?'taken off':'left out';
+function Rows(kind){return{
+  name:kind==='talk'?'a wrong answer':'a wrong total',
+  make(src,ws){const o={kind,q:kind==='talk'?tokenise(src.q):null,rows:src.rows.map((r,i)=>({id:i,type:r[0],label:tokenise(r[1]),amt:r[2],date:r[3]||null,note:tokenise(r[4]||''),w:0}))};
+    const c=this.careful(o);o.rows.forEach((r,i)=>r.w=ws&&ws[i]!==undefined?ws[i]:c[i]);return o},
+  realText:o=>(o.q?join(o.q)+'\n':'')+o.rows.map(r=>[join(r.label),inr(r.amt),r.date||'',join(r.note)].join(' ')).join('\n'),
+  careful:o=>kind==='talk'?carefulAnswer(o.q,o.rows):o.rows.map(r=>carefulSign(r.type)),
+  agrees(o){const c=this.careful(o);return o.rows.every((r,i)=>r.w===c[i])},
+  signs(o){if(kind==='talk'){const a=answer(o.q,o.rows);return{u:o.rows.map(r=>a.used.includes(r.id)?1:0),steps:a.steps}}return{u:o.rows.map(r=>sumSign(r.type)),steps:null}},
+  sig(o){if(!o.rows.length||(kind==='talk'&&!o.q.length))return{valid:false,said:'?'};
+    const{u,steps}=this.signs(o);const tot=a=>o.rows.reduce((s,r,i)=>s+a[i]*r.amt,0),w=o.rows.map(r=>r.w);
+    const said=inr(tot(u)),right=inr(tot(w)),wrong=u.some((x,i)=>x!==w[i]);
+    if(kind==='talk'){const extra=u.some((x,i)=>x&&!w[i]),miss=u.some((x,i)=>!x&&w[i]),overlap=u.some((x,i)=>x&&w[i]);
+      const rel=!wrong?'same':extra&&miss&&!overlap?'opposite':extra&&!miss?'too many':miss&&!extra?'too few':'mixed';
+      return{valid:true,wrong,sig:rel+' | '+steps.join(' > '),what:'Which rows it counted',
+        how:{opposite:'Counted exactly the rows you asked to leave out','too many':'Counted rows it should have left out','too few':'Left out rows it should have counted',mixed:'Counted the wrong rows',same:''}[rel],steps:steps.join(', then '),said,right}}
+    const dis=[...new Set(o.rows.map((r,i)=>u[i]!==w[i]?r.type+':'+u[i]+'>'+w[i]:null).filter(Boolean))].sort();
+    const st=dis.map(d=>{const[t,x]=d.split(':');return verb(+x.split('>')[0])+' every '+t+' row'});
+    return{valid:true,wrong,sig:dis.join(' , '),what:'How a row was counted',
+      how:dis.map(d=>{const[t,x]=d.split(':'),[a,b]=x.split('>');return'A '+t+' row was '+verb(+a)+' when it should be '+verb(+b)}).join('. '),steps:st.join(', then '),said,right}},
+  fake(o,r,lazy,R){const ctx={map:new Map(),used:new Set(),lazy,R,cats:kind==='talk',maxDigits:5};const nctx=Object.assign({},ctx,{cats:false});
+    const rows=o.rows.map(x=>({id:x.id,type:x.type,w:x.w,label:fakeToks(x.label,r,ctx),
+      amt:parseAmt(fakeTok({type:'amt',s:'₹'+Math.floor(x.amt/100)},r,ctx)).paise,
+      date:x.date?fakeTok({type:'date',s:x.date},r,ctx):null,note:fakeToks(x.note,r,nctx)}));
+    return{kind,q:o.q?fakeToks(o.q,r,ctx):null,rows}},
+  count:o=>(o.q?o.q.length:0)+o.rows.reduce((s,r)=>s+1+r.label.length+(r.date?1:0)+r.note.length,0),
+  brief(o){return(o.q?join(o.q)+' / ':'')+o.rows.length+' rows / Jarvis said '+this.sig(o).said},
+  shrink(o,r,test,R){
+    const keep=ddmin(o.rows.map(x=>x.id),ids=>test(Object.assign({},o,{rows:o.rows.filter(x=>ids.includes(x.id))})));
+    o=Object.assign({},o,{rows:o.rows.filter(x=>keep.includes(x.id))});
+    if(o.q){const kq=ddmin(o.q.map(t=>t.id),ids=>test(Object.assign({},o,{q:o.q.filter(t=>ids.includes(t.id))})));o=Object.assign({},o,{q:o.q.filter(t=>kq.includes(t.id))})}
+    for(const f of['date','note']){const n=Object.assign({},o,{rows:o.rows.map(x=>Object.assign({},x,f==='date'?{date:null}:{note:[]}))});if(test(n))o=n}
+    if(kind==='sum'){const n=Object.assign({},o,{rows:o.rows.map(x=>Object.assign({},x,{label:[]}))});if(test(n))o=n}
+    o.rows.forEach((x,i)=>{for(let k=0;k<12;k++){const p=rint(r,1,9)*10000;if(amtHit(R,p)||o.rows.some((y,j)=>j!==i&&y.amt===p))continue;
+      const n=Object.assign({},o,{rows:o.rows.map((y,j)=>j===i?Object.assign({},y,{amt:p}):y)});if(test(n)){o=n;break}}});
+    return o},
+  rowText(x){const w=kind==='talk'?(x.w?'should count':'should be left out'):'should be '+verb(x.w);
+    return'Row: '+[kind==='sum'?x.type:'',join(x.label),inr(x.amt),x.date||'',join(x.note)].filter(Boolean).join(' | ')+' | '+w},
+  lines(o){const s=this.sig(o);const L=[[{t:'Problem: '+this.name}]];
+    if(o.q){const segs=[{t:'Asked: '}];o.q.forEach((t,i)=>{if(i&&t.pre)segs.push({t:' '});segs.push({t:t.s,unit:'q'+t.id})});L.push(segs)}
+    o.rows.forEach(x=>L.push([{t:this.rowText(x),unit:'r'+x.id}]));
+    L.push([{t:'Jarvis said: '+s.said}]);L.push([{t:'Right: '+(s.valid?s.right:'?')}]);return L},
+  drop:(o,u)=>u[0]==='q'?Object.assign({},o,{q:o.q.filter(t=>'q'+t.id!==u)}):Object.assign({},o,{rows:o.rows.filter(x=>'r'+x.id!==u)}),
+}}
+const Talk=Rows('talk'),Sum=Rows('sum');
+
+/* ---------- the loop: make copies until one goes wrong the same way, then cut it down ---------- */
+const payload=(A,o)=>A.lines(o).map(l=>l.map(s=>s.t).join('')).join('\n');
+const bytes=s=>new TextEncoder().encode(s).length;
+function build(A,real,opt){
+  const rs=A.sig(real);
+  if(!rs.valid)return{state:'nomap',real:rs};
+  if(!rs.wrong)return{state:'fine',real:rs};
+  const R=privateBits(A.realText(real)),tries=[],guard=A.agrees(real);let n=0;
+  const test=o=>{const s=A.sig(o);return s.valid&&s.wrong&&s.sig===rs.sig&&(!guard||A.agrees(o))};
+  for(let round=0;round<15;round++){let first=null,r;
+    while(n<400&&!first){n++;r=rng((opt.seed||1)*7919+n);const c=A.fake(real,r,opt.lazy,R);const same=test(c);
+      if(tries.length<60)tries.push({n,text:A.brief(c),same});if(same)first=c}
+    if(!first)break;
+    const copy=opt.lazy?first:A.shrink(first,r,test,R);
+    if(opt.lazy||!survivors(R,payload(A,copy)).length)return{state:'copy',real:rs,R,tries,n,first,copy,before:A.count(first),after:A.count(copy)};
+  }
+  return{state:'norepro',real:rs,tries,n};
+}
+function check(A,real,copy,R){const rs=A.sig(real),cs=A.sig(copy),text=payload(A,copy),hits=survivors(R,text),b=bytes(text);
+  const same=!!(cs.valid&&cs.wrong&&cs.sig===rs.sig);
+  const checks=[
+    {ok:same,label:'The copy goes wrong the same way as yours',detail:same?'':'Without the pieces you took out, the copy no longer shows the problem. Sending it would tell us nothing.'},
+    {ok:!hits.length,label:'Nothing of yours is in the copy',detail:hits.length?'Found: '+hits.map(h=>'"'+h.v+'" ('+h.why+')').join(', '):'No name, number, date or rounded amount from your real data. Every word is from the public list or freshly made up.'},
+    {ok:b<=LIMIT,label:'Small enough to read in one look',detail:b+' of '+LIMIT+' bytes allowed'}];
+  return{text,bytes:b,same,hits,checks,ok:checks.every(c=>c.ok),cs}}
+
+/* invented account, for the "why not hide the names" numbers */
+function ledger(){const r=rng(20261117),rows=[];
+  for(let i=0;i<180;i++){const day=rint(r,1,90);const a=r()<.45?pick(r,[20,30,50,100,200]):r()<.5?rint(r,2,90)*10:rint(r,35,4800);rows.push({day,a})}
+  const uniq=f=>{const m=new Map();rows.forEach(x=>{const k=f(x);m.set(k,(m.get(k)||0)+1)});return rows.filter(x=>m.get(f(x))===1).length/rows.length};
+  return{n:rows.length,exact:uniq(x=>x.a+'|'+x.day),rounded:uniq(x=>Math.round(x.a/100)*100+'|'+x.day)}}
+
+const PRESETS=[
+ {name:'A big amount',text:'Dear Customer,\nRs.1,24,500.00 has been debited from account **4821 to VPA sundari.rentals@okriver SUNDARI RENTALS on 03-11-26.\nYour UPI transaction reference number is 630712448190.\nAvl bal: Rs.2,18,340.55\nIf you did not authorize this transaction, call 1800 266 0144.\n- Kaveri Valley Bank'},
+ {name:'The balance comes first',text:'Avl bal Rs.48,210.10.\nRs.640.00 spent on card xx7712 at GREEN LEAF CAFE on 09-11-26.\n- Kaveri Valley Bank'},
+ {name:'A payment that failed',text:'Dear Customer,\nYour payment of Rs.2,450.00 to MALAR MEDICALS could not be processed and was declined.\nNo amount has been debited from account **4821.\n- Kaveri Valley Bank'}];
+const TALK={q:'How much did I spend this month excluding rent?',rows:[['','rent',3200000,'01-11-26','flat 4B'],['','groceries',426000,'04-11-26',''],['','medicines',118500,'09-11-26','for amma'],['','groceries',294000,'15-11-26',''],['','school',1850000,'20-11-26','term 2']]};
+const SUM={rows:[['spent','Annapoorna Mess',348000,'02-11-26',''],['spent','Vetri Fuels',215000,'06-11-26',''],['spent','Nila Online',129900,'08-11-26',''],['refund','Nila Online',129900,'11-11-26','wrong size'],['moved','to savings',1500000,'12-11-26','']]};
+
+/* ---------- self-checks: the same list runs in the page footer and in Node ---------- */
+function selfTest(){const out=[],t=(name,ok)=>out.push({name,ok:!!ok});
+  t('rupees group the Indian way',inr(12450000)==='₹1,24,500'&&inr(21834055)==='₹2,18,340.55'&&inr(64000)==='₹640'&&inr(1000000000)==='₹1,00,00,000');
+  const m0=Mail.make(PRESETS[0].text);
+  t('toy reader gets the big amount wrong',readMail(PRESETS[0].text).amount===100&&Mail.sig(m0).wrong&&Mail.sig(m0).right==='spent ₹1,24,500');
+  const cases=[['mail: big amount',Mail,m0],['mail: balance first',Mail,Mail.make(PRESETS[1].text)],['mail: failed payment',Mail,Mail.make(PRESETS[2].text)],['wrong answer',Talk,Talk.make(TALK)],['wrong total',Sum,Sum.make(SUM)]];
+  for(const[name,A,real]of cases){let all=true,refuse=true,sizes=[];
+    for(let seed=1;seed<=40;seed++){const b=build(A,real,{seed});if(b.state!=='copy'){all=false;break}
+      const c=check(A,real,b.copy,b.R);sizes.push(c.bytes);if(!c.ok||b.after>b.before||c.cs.sig!==b.real.sig)all=false;
+      /* independent look: no private word or 4+ digit run from the real thing, by plain search */
+      const txt=low(c.text);for(const w of b.R.words)if(new RegExp('(^|[^\\p{L}])'+w.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'($|[^\\p{L}])','u').test(txt))all=false;
+      for(const d of b.R.nums)if(d.length>=4&&c.text.replace(/,/g,'').includes(d))all=false;
+      const lz=build(A,real,{seed,lazy:true});if(lz.state==='copy'&&check(A,real,lz.copy,lz.R).ok)refuse=false}
+    t(name+': 40 copies each go wrong the same way, shrunk, nothing real inside (largest '+Math.max.apply(null,sizes)+' bytes)',all);
+    t(name+': careless copier is refused every time',refuse)}
+  const b0=build(Mail,m0,{seed:3}),good=check(Mail,m0,b0.copy,b0.R).text;
+  const plant=(s,label)=>t('planted leak is caught: '+label,survivors(b0.R,good+' '+s).length>0);
+  plant('4821','last four digits of the account');plant('Sundari','the shop name');plant('ref 0712448','part of the reference number');
+  plant('3/11/2026','the date, written another way');plant('Rs.1,25,000','the amount rounded to the nearest thousand');plant('okriver','the handle');plant('Zzyzx','a word from nowhere');
+  const odd=Mail.make(PRESETS[0].text.replace('SUNDARI RENTALS','सुंदरी Rentals 🏠 ௧௨௩'));const bo=build(Mail,odd,{seed:5});
+  t('other scripts, emoji and other numerals never pass through',bo.state==='copy'&&check(Mail,odd,bo.copy,bo.R).ok&&!/[^\x00-\x7f₹]/.test(payload(Mail,bo.first)));
+  t('a mail Jarvis reads correctly gives nothing to send',build(Mail,Mail.make('Rs.640.00 spent on card xx7712 at GREEN LEAF CAFE.'),{seed:1}).state==='fine');
+  t('a fix that points at nothing in the mail gives no copy',build(Mail,Mail.make(PRESETS[0].text,{kind:'spent',amt:null}),{seed:1}).state==='nomap');
+  const stripped=b0.copy.toks.reduce((o,tk)=>tk.type==='amt'?Mail.drop(o,tk.id):o,b0.copy);
+  t('taking out the piece that matters blocks the send',!check(Mail,m0,stripped,b0.R).ok);
+  /* many random mails */
+  const r=rng(99),priv=['Lakshmi','Farooq','Thendral','Okonkwo','Zubeida','Ilango','Perumal','Dsouza'];let fuzz=true,made=0;
+  for(let i=0;i<300;i++){const nm=pick(r,priv),nm2=pick(r,priv),amt=rint(r,100000,9999999),bal=rint(r,1000,99999),ac=rint(r,1000,9999),ref=rint(r,100000000,999999999);
+    const text=pick(r,['Rs.'+group(amt)+'.00 debited from account **'+ac+' to '+nm.toUpperCase()+' '+nm2+' on 0'+rint(r,1,9)+'-1'+rint(r,0,2)+'-26. Ref '+ref+'. Avl bal Rs.'+group(bal)+'.10',
+      'Avl bal INR '+group(bal)+'.50. INR '+rint(r,100,999)+'.00 spent at '+nm+' Stores, card xx'+ac+', ref '+ref,
+      'Payment of ₹'+group(bal)+' to '+nm+'@'+low(nm2)+' failed. Nothing debited from **'+ac+'. Note: for '+nm2+' wedding']);
+    const real=Mail.make(text),b=build(Mail,real,{seed:i+1});if(b.state==='fine')continue;if(b.state!=='copy'){fuzz=false;continue}made++;
+    const c=check(Mail,real,b.copy,b.R);if(!c.ok)fuzz=false;const txt=low(c.text).replace(/,/g,'');
+    for(const s of[nm,nm2,String(ac),String(ref),String(amt)])if(txt.includes(low(s)))fuzz=false}
+  t('300 random mails: every copy clean by plain search ('+made+' copies made)',fuzz&&made>200);
+  const L=ledger();t('invented account: amount + day is mostly unique ('+Math.round(L.exact*100)+'%, '+Math.round(L.rounded*100)+'% rounded)',L.exact>.5);
+  return out}
+
+const F={VOCAB,inr,group,tokenise,join,privateBits,survivors,readMail,carefulMail,Mail,Talk,Sum,build,check,payload,bytes,ledger,selfTest,PRESETS,TALK,SUM,LIMIT};
+if(typeof module!=='undefined'&&module.exports)module.exports=F;else root.F=F;
+})(typeof window!=='undefined'?window:globalThis);
+</script>
+
+<script>
+/* ===== The page ===== */
+(function(){
+'use strict';
+if(typeof document==='undefined')return;
+const $=s=>document.querySelector(s),esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const S={tab:'mail',seed:1,lazy:false,mail:F.PRESETS[0].text,mcorr:null,q:F.TALK.q,w:{talk:{},sum:{}},res:null,copy:null,receipt:null,picks:new Set(),took:0};
+const A=()=>({mail:F.Mail,talk:F.Talk,sum:F.Sum}[S.tab]);
+function real(){if(S.tab==='mail')return F.Mail.make(S.mail,S.mcorr);if(S.tab==='talk')return F.Talk.make({q:S.q,rows:F.TALK.rows},S.w.talk);return F.Sum.make(F.SUM,S.w.sum)}
+async function sha(text){try{const d=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text));return[...new Uint8Array(d)].map(b=>b.toString(16).padStart(2,'0')).join('')}catch(e){return''}}
+const short=h=>h?h.slice(0,16).replace(/(.{4})/g,'$1 ').trim():'(not available here)';
+
+function s1static(){
+  if(S.tab==='mail')$('#s1').innerHTML='<div class="row2"><div><label for="mail">The mail <small>Invented. Edit it. Try to make it leak.</small></label><textarea id="mail" rows="9" spellcheck="false"></textarea>'+
+    '<div class="chips" aria-label="Other mails to try">'+F.PRESETS.map((p,i)=>'<button class="chip" type="button" data-preset="'+i+'">'+esc(p.name)+'</button>').join('')+'</div></div><div id="read"></div></div>';
+  else if(S.tab==='talk')$('#s1').innerHTML='<div class="row2"><div><label for="q">You asked <small>Edit it.</small></label><input type="text" id="q" spellcheck="false"><div id="rowsbox"></div></div><div id="read"></div></div>';
+  else $('#s1').innerHTML='<div class="row2"><div><div id="rowsbox"></div></div><div id="read"></div></div>';
+  if($('#mail'))$('#mail').value=S.mail;if($('#q'))$('#q').value=S.q;
+}
+function s1dynamic(){
+  const o=real(),s=A().sig(o);let h='';
+  const stand='<p class="sub" style="margin-top:12px">On this page a careful reader has filled in the fix, standing in for you. Change it if you like. In the app, this is the fix you make anyway.</p>';
+  if(S.tab==='mail'){
+    h='<p class="sub">Jarvis read this as</p><p class="said"><s>'+esc(s.said)+'</s></p>';
+    h+='<fieldset><legend>What happened</legend><div class="chips">'+[['spent','Spent'],['came in','Came in'],['nothing','Nothing happened']].map(k=>'<button class="chip" type="button" data-kind="'+k[0]+'" aria-pressed="'+(o.corr.kind===k[0])+'">'+k[1]+'</button>').join('')+'</div></fieldset>';
+    if(o.corr.kind!=='nothing')h+='<fieldset><legend>The right amount</legend><div class="chips">'+o.toks.filter(t=>t.type==='amt').map(t=>'<button class="chip mono" type="button" data-amt="'+t.id+'" aria-pressed="'+(o.corr.amt===t.id)+'">'+esc(t.s)+'</button>').join('')+
+      '<button class="chip" type="button" data-amt="none" aria-pressed="'+(o.corr.amt===null)+'">None of these</button></div></fieldset>';
+    h+=stand;
+  }else{
+    const talk=S.tab==='talk';
+    $('#rowsbox').innerHTML='<p style="font-weight:700;margin-top:'+(talk?14:0)+'px">'+(talk?'The rows Jarvis had':'Spent in November: the rows')+' <small class="sub" style="font-weight:400">Tap to say how each should count.</small></p><ul class="rows">'+
+      o.rows.map(r=>'<li><span class="mono">'+esc([talk?'':r.type,F.join(r.label),F.inr(r.amt),r.date,F.join(r.note)].filter(Boolean).join(' · '))+'</span><button class="chip" type="button" data-w="'+r.id+'">'+(talk?(r.w?'counts':'left out'):({'1':'added','-1':'taken off','0':'left out'})[r.w])+'</button></li>').join('')+'</ul>';
+    h='<p class="sub">Jarvis said</p><p class="said"><s>'+esc(s.said)+'</s></p><p class="sub">By your fix it should be</p><p class="said">'+esc(s.valid?s.right:'?')+'</p>'+stand;
+  }
+  $('#read').innerHTML=h;
+}
+function recompute(){S.res=F.build(A(),real(),{seed:S.seed,lazy:S.lazy});S.copy=S.res.copy||null;S.receipt=null;S.picks=new Set();S.took=0;s2()}
+
+function s2(){
+  const res=S.res,o=real(),Ad=A();let h='';
+  const tools='<div class="tools"><button type="button" data-act="again">Make another copy</button><button type="button" data-act="lazy" aria-pressed="'+S.lazy+'">Swap in a careless copier</button>'+(S.took?'<button type="button" data-act="back">Put back what I took out</button>':'')+'</div>';
+  if(res.state==='fine'){h='<p class="status">Jarvis and your fix agree here. There is no problem to show, so there is nothing to send.<small>Change the mail or the fix in step 1.</small></p>';$('#s2').innerHTML=h;return s3()}
+  if(res.state!=='copy'){
+    h='<p class="status">No made-up copy shows this problem. Nothing has been sent, and nothing will be.<small>'+(res.state==='nomap'?'Your fix points at something that is not in the mail, so the phone cannot carry it over to a copy.':'The phone made '+res.n+' copies and none went wrong the same way.')+' You can stop here. That is a fine answer.</small></p>';
+    h+='<p class="warn">Or send real lines. These are your real words and numbers. The people who make Jarvis will read them. This is not private and it is not a copy.</p><p>Pick lines one at a time. Nothing is ticked for you.</p><ul class="picks">'+
+      Ad.realText(o).split('\n').map((l,i)=>l.trim()?'<li><label><input type="checkbox" data-pick="'+i+'"'+(S.picks.has(i)?' checked':'')+'><span class="mono">'+esc(l)+'</span></label></li>':'').join('')+'</ul>';
+    $('#s2').innerHTML=h;return s3()}
+  const c=F.check(Ad,o,S.copy,res.R);S.c=c;
+  h+='<p class="status">'+(S.lazy?'The careless copier kept your names and only rounded your amounts.':'Made '+res.n+' '+(res.n===1?'copy':'copies')+'. Copy '+res.n+' went wrong the same way. Cut it from '+res.before+' pieces to '+res.after+'.')+
+    '<small>Each copy has fresh names, amounts and dates drawn at random. The phone keeps making them until one fails for the same reason as yours.</small></p>';
+  // stays
+  let stay;
+  if(S.tab==='mail')stay=o.toks.map((t,i)=>(i?esc(t.pre):'')+(['pub','punct'].includes(t.type)?esc(t.s):'<mark>'+esc(t.s)+'</mark>')).join('');
+  else stay=(o.q?'Asked: '+esc(F.join(o.q))+'\n':'')+o.rows.map(r=>'<mark>'+esc(Ad.rowText(r).replace(/^Row: /,''))+'</mark>').join('\n')+'\nJarvis said: '+esc(res.real.said)+'\nRight: '+esc(res.real.right);
+  const out=Ad.lines(S.copy).map(l=>l.map(sg=>sg.unit!==undefined?'<button class="u" type="button" data-drop="'+sg.unit+'" title="Take this out">'+esc(sg.t)+'</button>':esc(sg.t)).join('')).join('\n');
+  h+='<div class="edgegrid"><div class="pane in hatch"><h3>Yours. Stays here.</h3><pre>'+stay+'</pre><p class="sub" style="margin-top:10px">Underlined: everything the phone treats as yours.</p></div>'+
+    '<div class="edge" aria-hidden="true">edge of your phone</div>'+
+    '<div class="pane out"><h3>The made-up copy. This is all that leaves.</h3><pre id="outbox">'+out+'</pre><div class="meta"><span id="bytes">'+c.bytes+'</span> bytes · fingerprint <span class="mono" id="fp">…</span><br>Tap any dashed piece to take it out.</div></div></div>'+tools;
+  const cs=c.cs,rs=res.real,row=(k,a,b)=>'<div class="pr"><b>'+k+'</b><span><i class="who">Yours: </i>'+esc(a)+'</span><span><i class="who">The copy: </i>'+esc(b)+'</span><span class="'+(a===b?'same':'diff')+'">'+(a===b?'✓ same':'✕ differs')+'</span></div>';
+  h+='<div class="proof"><h3>Is it the same mistake?</h3><div class="pr head"><b></b><b>Yours</b><b>The copy</b><b></b></div>'+
+    row('What is wrong',rs.what,cs.valid?cs.what:'nothing')+row('How',rs.how,cs.valid&&cs.wrong?cs.how:'no mistake')+row('What Jarvis did',rs.steps,cs.valid?cs.steps:'')+
+    '<div class="pr"><b>The numbers</b><span><i class="who">Yours: </i>read "'+esc(rs.said)+'", right is "'+esc(rs.right)+'"</span><span><i class="who">The copy: </i>read "'+esc(cs.said)+'", right is "'+esc(cs.valid?cs.right:'?')+'"</span><span class="sub">differ, on purpose</span></div></div>';
+  h+='<div class="checks"><h3>Before the button works, the phone checks</h3><ul>'+c.checks.map(k=>'<li><b class="'+(k.ok?'ok':'no')+'">'+(k.ok?'✓ pass':'✕ stop')+'</b><span>'+esc(k.label)+'<small>'+esc(k.detail)+'</small></span></li>').join('')+
+    '<li><b id="wys" class="ok">…</b><span>What you see is what is sent<small>The text in the orange block is compared, letter for letter, with the bytes in the outbox.</small></span></li></ul></div>';
+  h+='<details><summary>The first copy that failed, before cutting</summary><pre class="mono">'+esc(F.payload(Ad,res.first))+'</pre></details>'+
+     '<details><summary>The tries ('+res.n+')</summary><pre class="mono">'+res.tries.map(t=>'#'+t.n+'  '+(t.same?'same mistake':'reads fine or fails differently')+'  '+esc(t.text.slice(0,70))).join('\n')+'</pre></details>';
+  $('#s2').innerHTML=h;
+  const shown=$('#outbox').textContent===c.text;S.shown=shown;
+  $('#wys').textContent=shown?'✓ pass':'✕ stop';$('#wys').className=shown?'ok':'no';
+  sha(c.text).then(x=>{S.fp=x;if($('#fp'))$('#fp').textContent=short(x)});
+  s3();
+}
+function s3(){
+  const res=S.res;let h='';
+  if(S.receipt){const r=S.receipt;
+    h='<div class="receipt" role="status"><b>'+(r.deleted?'Asked to delete.':'Sent. (On this page: nothing was sent. This is what you would keep.)')+'</b><dl><dt>Receipt</dt><dd class="mono">'+r.id+'</dd><dt>What went</dt><dd>'+(r.real?r.bytes+' bytes of your real lines':r.bytes+' bytes, the made-up copy')+'</dd><dt>Fingerprint</dt><dd class="mono">'+short(r.fp)+'</dd><dt>Day</dt><dd>'+r.day+' (no time is kept)</dd></dl>'+
+      (r.deleted?'<p style="margin-top:10px">The makers must delete it within 7 days and can no longer read it. You cannot check that from here. That part is a promise, not a proof.</p>':'<p style="margin-top:10px">The exact text stays on your phone next to this receipt, so you can always see what went.</p><button class="quiet" type="button" data-act="delete">Ask for it to be deleted</button>')+'</div>';
+    $('#s3').innerHTML=h;return}
+  if(res.state==='fine'){$('#s3').innerHTML='<button class="send" disabled>Nothing to send</button>';return}
+  if(res.state!=='copy'){const n=S.picks.size,txt=A().realText(real()).split('\n').filter((l,i)=>S.picks.has(i)).join('\n');
+    $('#s3').innerHTML='<button class="send" type="button" data-act="sendreal"'+(n?'':' disabled')+'>'+(n?'Send '+n+' real '+(n===1?'line':'lines')+' ('+F.bytes(txt)+' bytes)':'Nothing will be sent')+'<small>'+(n?'The makers will read your real mail lines.':'Stopping here is fine. Tick a real line above only if you choose to.')+'</small></button>';return}
+  const c=S.c,ok=c.ok&&S.shown,why=!c.ok?c.checks.find(k=>!k.ok).label.replace(/^The copy goes.*/,'The copy no longer shows the problem').replace(/^Nothing of yours.*/,'Something of yours is in the copy').replace(/^Small enough.*/,'The copy is too big'):'';
+  $('#s3').innerHTML='<button class="send" type="button" data-act="send"'+(ok?'':' disabled')+'>'+(ok?'Send these '+c.bytes+' bytes':'Blocked. '+esc(why)+'.')+'<small>'+(ok?'Only the orange block. It waits a random while, up to a day, and goes without your account name.':'Nothing is sent while a check says stop. See the checks above.')+'</small></button><p class="sub" style="margin-top:10px">Or just close this. Nothing goes unless you press the button.</p>';
+}
+function receipt(text,isReal){const a=new Uint8Array(6);crypto.getRandomValues(a);const id=[...a].map(b=>b.toString(16).padStart(2,'0')).join('').toUpperCase().replace(/(.{4})/g,'$1-').replace(/-$/,'');
+  S.receipt={id,bytes:F.bytes(text),fp:'',real:isReal,day:new Date().toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'})};sha(text).then(x=>{if(S.receipt){S.receipt.fp=x;s3()}});s3()}
+
+function setTab(t){S.tab=t;S.lazy=false;document.querySelectorAll('.tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.tab===t));s1static();s1dynamic();recompute()}
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+  if(d.tab)return setTab(d.tab);
+  if(d.preset){S.mail=F.PRESETS[+d.preset].text;S.mcorr=null;$('#mail').value=S.mail;s1dynamic();return recompute()}
+  if(d.kind){const o=real();S.mcorr={kind:d.kind,amt:o.corr.amt!==null?o.corr.amt:F.carefulMail(o.toks).amt};s1dynamic();return recompute()}
+  if(d.amt){const o=real();S.mcorr={kind:o.corr.kind,amt:d.amt==='none'?null:+d.amt};s1dynamic();return recompute()}
+  if(d.w){const o=real(),r=o.rows[+d.w];S.w[S.tab][+d.w]=S.tab==='talk'?(r.w?0:1):(r.w===1?-1:r.w===-1?0:1);s1dynamic();return recompute()}
+  if(d.drop!==undefined){S.copy=A().drop(S.copy,S.tab==='mail'?+d.drop:d.drop);S.took++;return s2()}
+  if(d.act==='again'){S.seed++;return recompute()}
+  if(d.act==='lazy'){S.lazy=!S.lazy;return recompute()}
+  if(d.act==='back'){S.copy=S.res.copy;S.took=0;return s2()}
+  if(d.act==='send')return receipt(S.c.text,false);
+  if(d.act==='sendreal')return receipt(A().realText(real()).split('\n').filter((l,i)=>S.picks.has(i)).join('\n'),true);
+  if(d.act==='delete'){S.receipt.deleted=true;return s3()}
+  if(b.id==='theme'){const r=document.documentElement,dark=r.dataset.theme?r.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches;r.dataset.theme=dark?'light':'dark'}
+});
+document.addEventListener('input',e=>{
+  if(e.target.id==='mail'){S.mail=e.target.value;S.mcorr=null;s1dynamic();recompute()}
+  if(e.target.id==='q'){S.q=e.target.value;S.w.talk={};s1dynamic();recompute()}
+  if(e.target.dataset.pick!==undefined){const i=+e.target.dataset.pick;e.target.checked?S.picks.add(i):S.picks.delete(i);s3()}
+});
+const L=F.ledger();$('#u1').textContent=Math.round(L.exact*100)+'%';$('#u2').textContent=Math.round(L.rounded*100)+'%';
+$('#u3').textContent='Counted just now over '+L.n+' invented expenses across 90 days. A real account will differ, but not in a comforting direction.';
+setTab('mail');
+setTimeout(()=>{const t=F.selfTest(),bad=t.filter(x=>!x.ok);
+  $('#self').innerHTML='<b class="'+(bad.length?'no':'ok')+'">'+(bad.length?'✕ ':'✓ ')+(t.length-bad.length)+' of '+t.length+' self-checks pass</b>, run in your browser just now'+(bad.length?': failing: '+bad.map(x=>esc(x.name)).join('; '):'')+'. <details><summary>See them</summary><pre class="mono">'+t.map(x=>(x.ok?'pass  ':'FAIL  ')+esc(x.name)).join('\n')+'</pre></details>'},60);
+})();
+</script>
+</body>
+</html>
