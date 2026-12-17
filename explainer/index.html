@@ -1,0 +1,519 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Jarvis explainer</title>
+<!-- Every pixel is a function of time: window.seek(t). build.sh supplies window.TIMELINE
+     (measured narration timing) and fonts/ (from @fontsource). Open with ?t=42 to preview. -->
+<style>
+@font-face{font-family:Bricolage;font-weight:600;src:url(fonts/bricolage-600.woff2)}
+@font-face{font-family:Bricolage;font-weight:700;src:url(fonts/bricolage-700.woff2)}
+@font-face{font-family:Hanken;font-weight:400;src:url(fonts/hanken-400.woff2)}
+@font-face{font-family:Hanken;font-weight:500;src:url(fonts/hanken-500.woff2)}
+@font-face{font-family:Hanken;font-weight:600;src:url(fonts/hanken-600.woff2)}
+@font-face{font-family:Mono;font-weight:500;src:url(fonts/mono-500.woff2)}
+:root{--page:#F6F7F4;--ink:#131A22;--soft:#55616c;--hair:#c0c8c3;--wash:#E4E8E3;
+  --goa:#6cc3c0;--shop:#e9b44c;--race:#f08a5d;--family:#b99bdc;--her:#8e3a7a}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:1920px;height:1080px;overflow:hidden;background:var(--wash)}
+#stage{position:absolute;inset:0;background:var(--page);font-family:Hanken,sans-serif;color:var(--ink);overflow:hidden}
+.a{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform,opacity}
+.disp{font-family:Bricolage,sans-serif;font-weight:700;letter-spacing:-0.01em}
+.mono{font-family:Mono,monospace;font-weight:500}
+.blk{border-radius:14px;display:flex;align-items:center;justify-content:center;font-size:36px;font-weight:600;color:var(--ink);white-space:nowrap;overflow:hidden}
+.unknown{border:3px dotted #8d9893;border-radius:14px}
+.plain{border:2px solid var(--hair);background:#fff;border-radius:14px}
+.dot{width:10px;height:10px;border-radius:5px;background:#a9b3ae}
+.hdr{font-size:36px;color:var(--soft);display:flex;align-items:center;justify-content:center}
+.bubble{background:#fff;border:2px solid var(--hair);border-radius:28px;padding:18px 30px;font-size:46px;font-weight:600;white-space:nowrap}
+.her{color:var(--her)}
+.herb{background:#fff;border:3px solid var(--her);color:var(--her);border-radius:28px;padding:14px 34px;font-size:46px;font-weight:600}
+#cap{position:absolute;left:160px;right:160px;top:906px;height:150px;display:flex;align-items:flex-start;justify-content:center;
+  text-align:center;font-family:Hanken,sans-serif;font-size:48px;line-height:1.25;font-weight:500;color:var(--ink)}
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<!-- The narration: build.sh speaks these lines and measures them. -->
+<script type="application/json" id="narration">
+[
+ {
+  "scene": 1,
+  "lines": [
+   {
+    "text": "This is Meera.",
+    "pauseAfter": 0.3
+   },
+   "It's Thursday evening, and her friend Ravi messages:",
+   {
+    "text": "Goa, fifteenth to seventeenth of January?",
+    "pauseAfter": 0.4
+   }
+  ]
+ },
+ {
+  "scene": 2,
+  "lines": [
+   "She wants to go.",
+   "Her calendar looks empty enough.",
+   "So she says yes."
+  ]
+ },
+ {
+  "scene": 3,
+  "lines": [
+   "Weeks later, she finds out what that yes cost.",
+   {
+    "text": "The long run before her race: missed.",
+    "pauseAfter": 0.5
+   },
+   {
+    "text": "Five hours on the shop she's opening: gone.",
+    "pauseAfter": 0.5
+   },
+   "And a tight January."
+  ]
+ },
+ {
+  "scene": 4,
+  "lines": [
+   {
+    "text": "Nobody warned her.",
+    "pauseAfter": 0.3
+   },
+   "Her calendar knows her days.",
+   "Her bank knows her money.",
+   "Nothing knows what she wants."
+  ]
+ },
+ {
+  "scene": 5,
+  "lines": [
+   "Every yes takes something from something else you want.",
+   "You usually find out too late."
+  ]
+ },
+ {
+  "scene": 6,
+  "lines": [
+   "Now, the same evening, with Jarvis.",
+   "These are her weeks.",
+   "Each colour is something she cares about.",
+   "The shop.",
+   "The race.",
+   "Family.",
+   "She didn't type all of this in.",
+   "Most of it came from her mail and her calendar.",
+   {
+    "text": "Dotted means Jarvis doesn't know.",
+    "pauseAfter": 0.4
+   }
+  ]
+ },
+ {
+  "scene": 7,
+  "lines": [
+   {
+    "text": "She puts Goa on that weekend.",
+    "pauseAfter": 1.0
+   },
+   {
+    "text": "Watch.",
+    "pauseAfter": 2.3
+   },
+   {
+    "text": "The long run moves to Tuesday.",
+    "pauseAfter": 1.0
+   },
+   {
+    "text": "The shop hours have nowhere to go.",
+    "pauseAfter": 1.2
+   },
+   {
+    "text": "And January gets tight.",
+    "pauseAfter": 0.8
+   }
+  ]
+ },
+ {
+  "scene": 8,
+  "lines": [
+   {
+    "text": "So she tries two weeks later.",
+    "pauseAfter": 2.4
+   },
+   {
+    "text": "The run stays. The shop hours stay.",
+    "pauseAfter": 0.4
+   },
+   "January is still tight,",
+   "but now she knows that before she says yes."
+  ]
+ },
+ {
+  "scene": 9,
+  "lines": [
+   "That's the whole idea.",
+   "See what a yes does to everything else you want,",
+   "while you can still change it."
+  ]
+ },
+ {
+  "scene": 10,
+  "lines": [
+   "The rest of the time, it's quiet.",
+   "What's happening today.",
+   {
+    "text": "A place to say how you feel.",
+    "pauseAfter": 1.2
+   }
+  ]
+ },
+ {
+  "scene": 11,
+  "lines": [
+   "And soon, AI agents will book and buy things for us.",
+   "A travel agent knows Goa.",
+   "It doesn't know about the shop.",
+   {
+    "text": "So it asks Jarvis first.",
+    "pauseAfter": 1.4
+   },
+   {
+    "text": "Meera sees what moves, and decides.",
+    "pauseAfter": 0.6
+   },
+   "The agent only hears yes, or no."
+  ]
+ },
+ {
+  "scene": 12,
+  "lines": [
+   "Jarvis doesn't tell you what to want.",
+   "It helps you get what you really want."
+  ]
+ }
+]
+</script>
+<div id="cap"></div>
+<script>
+const $ = (html, parent) => { const d = document.createElement('div'); d.className = 'a'; d.innerHTML = html.trim();
+  const el = d.firstChild.nodeType === 1 && d.childNodes.length === 1 ? d.firstChild : d; if (el !== d) el.classList.add('a');
+  (parent || document.getElementById('stage')).appendChild(el); return el; };
+const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+const lerp = (a, b, k) => a + (b - a) * k;
+const easeOut = k => 1 - Math.pow(1 - k, 3);
+const easeInOut = k => k < .5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
+// progress of a move that starts at t0 and lasts d seconds
+const P = (t, t0, d = 0.9, f = easeOut) => f(clamp((t - t0) / d));
+// visible window with fades
+const W = (t, a, b, fi = .5, fo = .5) => Math.min(P(t, a, fi, x => x), 1 - P(t, b - fo, fo, x => x));
+function put(el, o) {
+  const x = o.x ?? 0, y = o.y ?? 0, s = o.s ?? 1, r = o.r ?? 0;
+  el.style.transform = `translate(${x}px,${y}px) rotate(${r}deg) scale(${s})`;
+  if (o.w != null) el.style.width = o.w + 'px';
+  if (o.h != null) el.style.height = o.h + 'px';
+  const op = o.o ?? 1; el.style.opacity = op; el.style.visibility = op <= 0.001 ? 'hidden' : 'visible';
+}
+
+/* ---------- timing from the measured narration ---------- */
+const TL = window.TIMELINE;
+const scene = n => TL.scenes.find(s => s.scene === n);
+const L = (n, i) => scene(n).lines[i].start;          // line start
+const E = (n, i) => scene(n).lines[i].end;            // line end
+const S = n => n === 1 ? 0 : L(n, 0) - 0.55;          // scene start
+const END = n => n === 12 ? TL.duration : S(n + 1);   // scene end
+
+/* ---------- the grid of weeks (grid-local coordinates) ---------- */
+const ROWS = [
+  { d: '14 Dec', wk: null, today: 3 }, { d: '21 Dec', wk: ['family', "Dad's 60th"] }, { d: '28 Dec', wk: null },
+  { d: '4 Jan', wk: ['shop', 'Kiln install'] }, { d: '11 Jan', wk: 'split' }, { d: '18 Jan', wk: ['family', 'Wedding'] },
+  { d: '25 Jan', wk: null }, { d: '1 Feb', wk: ['shop', 'Pottery fair'] }, { d: '8 Feb', wk: null },
+  { d: '15 Feb', wk: ['race', 'Half marathon'] }, { d: '22 Feb', wk: ['shop', 'Shop opens'] }];
+const HDR = 56, PITCH = 72, RH = 60, DCOL = 170, CX = c => 180 + c * 106, CW = 96, WX = 710, WW = 440;
+const RY = r => HDR + r * PITCH;
+const grid = $('<div style="width:1200px;height:900px"></div>');
+const header = $('<div style="width:1200px;height:56px"></div>');
+['M', 'T', 'W', 'T', 'F'].forEach((l, c) => put($(`<div class="hdr" style="width:${CW}px;height:50px">${l}</div>`, header), { x: CX(c) }));
+put($(`<div class="hdr" style="width:${WW}px;height:50px">Weekend</div>`, header), { x: WX });
+const rowEls = ROWS.map((row, r) => {
+  const g = $('<div style="width:1200px;height:60px"></div>', grid); put(g, { y: RY(r) });
+  put($(`<div class="mono" style="font-size:36px;color:var(--soft);height:${RH}px;display:flex;align-items:center">${row.d}</div>`, g), { x: 0 });
+  const dots = [];
+  for (let c = 0; c < 5; c++) { const d = $('<div class="dot"></div>', g); put(d, { x: CX(c) + CW / 2 - 5, y: RH / 2 - 5 }); dots.push(d); }
+  const plain = $(`<div class="plain blk" style="font-weight:500"></div>`, g); put(plain, { x: WX, w: WW, h: RH });
+  if (r === 1) plain.textContent = "Dad's 60th";
+  let col = null;
+  if (row.wk === null) { col = $('<div class="unknown"></div>', g); put(col, { x: WX, w: WW, h: RH }); }
+  else if (Array.isArray(row.wk)) { col = $(`<div class="blk" style="background:var(--${row.wk[0]})">${row.wk[1]}</div>`, g); put(col, { x: WX, w: WW, h: RH }); }
+  return { g, plain, col, dots, cat: Array.isArray(row.wk) ? row.wk[0] : row.wk === null ? 'unknown' : 'split' };
+});
+const today = $(`<div style="border:3px solid var(--ink);border-radius:12px;width:${CW}px;height:${RH}px"></div>`, grid);
+// movable blocks on the 11 Jan row (row 4)
+const run = $(`<div class="blk" style="background:var(--race)">Run</div>`, grid);
+const shop = $(`<div class="blk" style="background:var(--shop)">Shop</div>`, grid);
+const shopGone = $(`<div class="blk" style="border:4px dashed #c8902a;background:transparent">Shop, 5 h</div>`, grid);
+const goa = $(`<div class="blk" style="background:var(--goa)">Goa</div>`, grid);
+// copies that fall away in scene 3
+const runFall = $(`<div class="blk" style="background:var(--race)">Run</div>`, grid);
+const shopFall = $(`<div class="blk" style="background:var(--shop)">Shop, 5 h</div>`, grid);
+const HALF = 213;
+const HOME = { run: { x: WX, w: HALF }, shop: { x: WX + WW - HALF, w: HALF } };
+const GOA = { x: CX(4), w: WX + WW - CX(4) };
+
+/* camera states: screen = (ox,oy) + s * local; hy = header screen y */
+const CAM = { full: { ox: 260, oy: 24, s: 1, hy: 24 }, zoom: { ox: 110, oy: -210, s: 1.25, hy: 30 }, agent: { ox: 700, oy: -22, s: 1, hy: 170 } };
+const rowVis = { full: r => 1, zoom: r => r >= 3 ? 1 : 0, agent: r => r >= 3 && r <= 6 ? 1 : 0 };
+
+/* ---------- other pictures ---------- */
+const meera = $('<div class="disp" style="font-size:170px">Meera</div>');
+const when = $('<div class="mono" style="font-size:42px;color:var(--soft)">Thursday 17 Dec, evening</div>');
+const ravi = $(`<div style="width:440px"><div style="font-size:36px;color:var(--soft);margin:0 0 10px 8px;font-weight:500">Ravi</div>
+  <div class="bubble" style="display:inline-block">Goa, 15–17 Jan?</div></div>`);
+const yes2 = $('<div class="herb">Yes!</div>');
+const tight3 = $('<div class="disp" style="font-size:54px;line-height:1.1">A tight<br>January</div>');
+const tightBar3 = $('<div style="width:6px;border-radius:3px;background:var(--ink)"></div>');
+// scene 4
+const s4 = [['Calendar', 'her days'], ['Bank', 'her money'], [null, 'what she wants']].map(([a, b]) => {
+  const g = $('<div style="width:1300px;height:120px"></div>');
+  const left = a ? $(`<div class="disp" style="font-size:72px;width:420px;height:120px;display:flex;align-items:center">${a}</div>`, g)
+                 : $('<div class="unknown" style="width:380px;height:110px"></div>', g);
+  put(left, { y: a ? 0 : 5 });
+  const line = $('<div style="height:3px;background:var(--hair);width:200px"></div>', g); put(line, { x: 450, y: 58 });
+  const right = $(`<div style="font-size:64px;font-weight:500;height:120px;display:flex;align-items:center">knows ${b}</div>`, g);
+  put(right, { x: 690 });
+  return { g, left, line, right };
+});
+s4[2].right.innerHTML = 'knows what she wants';
+// scene 5
+const s5row = $('<div style="width:1400px;height:110px"></div>');
+const s5b = [['shop', 'Shop', 0, 440], ['race', 'Race', 460, 440], ['family', 'Family', 920, 440]].map(([c, t, x, w]) => {
+  const b = $(`<div class="blk" style="background:var(--${c});font-size:44px">${t}</div>`, s5row); put(b, { x, w, h: 110 }); return b; });
+const s5yes = $('<div class="blk her" style="border:4px solid var(--her);background:#fff;font-size:44px">yes</div>', s5row);
+const s5line = $('<div style="width:1400px;height:200px"></div>');
+put($('<div style="position:absolute;left:0;top:40px;width:1400px;height:3px;background:var(--hair)"></div>', s5line), {});
+put($('<div style="width:6px;height:46px;border-radius:3px;background:var(--her)"></div>', s5line), { x: 0, y: 19 });
+put($('<div class="her" style="font-size:40px;font-weight:600">you say yes</div>', s5line), { x: 0, y: 80 });
+const s5late = $('<div style="width:500px;height:200px"></div>', s5line);
+put($('<div style="width:6px;height:46px;border-radius:3px;background:var(--ink)"></div>', s5late), { x: 494, y: 19 });
+put($('<div style="font-size:40px;font-weight:600;width:500px;text-align:right">you find out</div>', s5late), { x: 0, y: 80 });
+// scene 6
+const brand = $('<div class="disp" style="font-size:150px;width:1920px;text-align:center">Jarvis</div>');
+const when6 = $('<div class="mono" style="font-size:42px;color:var(--soft);width:1920px;text-align:center">Thursday 17 Dec, evening</div>');
+const legend = [['shop', 'The shop'], ['race', 'The race'], ['family', 'Family']].map(([c, t]) =>
+  $(`<div class="blk" style="background:var(--${c});width:300px;height:72px;font-size:40px">${t}</div>`));
+const SRC = [[1, 'calendar'], [3, 'mail'], [5, 'mail'], [7, 'mail'], [9, 'mail'], [10, 'calendar']];
+const srcTags = SRC.map(([r, t]) => [r, $(`<div style="font-size:36px;color:var(--soft);font-weight:500">from ${t}</div>`)]);
+// scene 7/8
+const tight7 = $('<div class="disp" style="font-size:52px;line-height:1.1">January<br>gets tight</div>');
+const yes8 = $('<div class="herb">Yes</div>');
+// scene 9
+const idea = $(`<div class="disp" style="font-size:84px;line-height:1.15;width:1500px;text-align:center">See what a <span class="her">yes</span> does<br>to everything else you want,<br>while you can still change it.</div>`);
+// scene 10: a phone
+const phone = $(`<div style="width:500px;height:830px;border:4px solid var(--ink);border-radius:56px;background:#fff;overflow:hidden"></div>`);
+const ph = {
+  date: $('<div class="mono" style="font-size:36px;color:var(--soft)">Thu 17 Dec</div>', phone),
+  a: $(`<div style="width:420px;height:76px;display:flex;align-items:center;gap:22px;font-size:40px;font-weight:500"><span class="mono" style="font-size:36px;color:var(--soft)">07:00</span><span style="border-left:8px solid var(--shop);padding-left:16px">Pottery</span></div>`, phone),
+  b: $(`<div style="width:420px;height:76px;display:flex;align-items:center;gap:22px;font-size:40px;font-weight:500"><span class="mono" style="font-size:36px;color:var(--soft)">11:00</span><span style="border-left:8px solid var(--hair);padding-left:16px">Dentist</span></div>`, phone),
+  now: $(`<div style="width:420px;height:50px;display:flex;align-items:center;gap:16px"><span class="mono" style="font-size:36px">19:40</span><span style="flex:1;height:3px;background:var(--ink)"></span></div>`, phone),
+  call: $('<div class="blk disp" style="background:var(--family);width:420px;height:150px;font-size:64px;font-weight:700">Call Dad</div>', phone),
+  feel: $(`<div class="her" style="width:420px;font-size:38px;line-height:1.3;font-weight:500;border-top:2px solid var(--hair);padding-top:22px">I think I'm doing the shop to prove something to Amma.</div>`, phone)
+};
+// scene 11
+const agent = $(`<div style="width:470px;height:300px;border:3px solid var(--ink);border-radius:24px;background:#fff;padding:34px">
+  <div class="disp" style="font-size:52px">Travel agent</div>
+  <div style="margin-top:26px;display:flex;gap:14px;align-items:center;font-size:40px;font-weight:500">knows
+  <span class="blk" style="background:var(--goa);padding:6px 26px;display:inline-flex">Goa</span></div></div>`);
+const wall = $('<div style="width:14px;height:720px;border-radius:7px;background:var(--ink)"></div>');
+const meeraTag = $('<div class="disp" style="font-size:52px">Meera</div>');
+const ask = $('<div class="bubble">Goa, 29–31 Jan?</div>');
+const yes11 = $('<div class="herb">Yes</div>');
+const tight11 = $('<div class="disp" style="font-size:52px">January gets tight</div>');
+// scene 12
+const finalRow = $('<div style="width:980px;height:70px"></div>');
+['shop', 'race', 'family'].forEach((c, i) => put($(`<div style="width:300px;height:70px;border-radius:14px;background:var(--${c})"></div>`, finalRow), { x: i * 340 }));
+
+const cap = document.getElementById('cap');
+
+/* ---------- the film ---------- */
+function camAt(t) {
+  // which camera, blended
+  const seq = [[S(2), 'full'], [S(7), 'zoom'], [S(11) - 0.3, 'agent']];
+  let cur = 'full', from = 'full', k = 1;
+  for (const [t0, c] of seq) if (t >= t0) { from = cur; cur = c; k = P(t, t0, 1.4, easeInOut); }
+  const A = CAM[from], B = CAM[cur];
+  return { ox: lerp(A.ox, B.ox, k), oy: lerp(A.oy, B.oy, k), s: lerp(A.s, B.s, k), hy: lerp(A.hy, B.hy, k),
+           vis: r => lerp(rowVis[from](r), rowVis[cur](r), k) };
+}
+
+function seek(t) {
+  const sc = n => t >= S(n) && t < END(n);
+
+  /* scene 1 */
+  put(meera, { x: 200, y: 250, o: W(t, 0.3, S(2) + 0.2, .7, .6) });
+  put(when, { x: 210, y: 470, o: W(t, L(1, 1) - 0.1, S(2) + 0.2, .6, .6) });
+  const rk = P(t, S(2), 1.2, easeInOut);
+  put(ravi, { x: lerp(1180, 1450, rk), y: lerp(300, 60, rk), o: W(t, L(1, 1) + 1.6, S(3) + 0.3, .6, .6) });
+
+  /* grid visibility */
+  const gridOn = Math.max(W(t, S(2) + 0.3, S(4) + 1.2, .8, .8), W(t, L(6, 1) - 0.1, S(9) + 0.3, .8, .7), W(t, S(11) + 0.2, S(12) + 0.3, .8, .7));
+  const cam = camAt(t);
+  put(grid, { x: cam.ox, y: cam.oy, s: cam.s, o: gridOn });
+  put(header, { x: cam.ox, y: cam.hy, s: cam.s, o: gridOn });
+  const coloured = P(t, S(6), 0.1, x => x) * (t < S(9) + 1 || t >= S(11) ? 1 : 0);   // plain calendar before scene 6
+  rowEls.forEach((row, r) => {
+    put(row.g, { y: RY(r), o: cam.vis(r) });
+    row.plain.style.opacity = 1 - coloured;
+    if (row.col) row.col.style.opacity = coloured;
+  });
+
+  /* today: Thu 17 Dec; in scene 3 it jumps weeks later */
+  const tk = sc(3) || (t >= S(3) && t < S(6)) ? P(t, L(3, 0) + 0.2, 1.4, easeInOut) : 0;
+  put(today, { x: lerp(CX(3), CX(0), tk), y: lerp(RY(0), RY(5), tk), w: CW, h: RH, o: cam.vis(0) });
+
+  /* scene 6 highlight: dim everything except the named colour / dotted cells */
+  let focus = null;
+  if (sc(6)) {
+    if (t >= L(6, 2) && t < L(6, 3)) focus = 'colour';
+    if (t >= L(6, 3) && t < L(6, 4)) focus = 'shop';
+    if (t >= L(6, 4) && t < L(6, 5)) focus = 'race';
+    if (t >= L(6, 5) && t < L(6, 6)) focus = 'family';
+    if (t >= L(6, 8)) focus = 'unknown';
+  }
+  rowEls.forEach((row, r) => {
+    let lit = 1;
+    if (focus && focus !== 'colour') {
+      lit = row.cat === focus || (row.cat === 'split' && (focus === 'shop' || focus === 'race')) ? 1 : 0.25;
+    }
+    if (row.col) row.col.style.filter = '';
+    row.g.style.opacity = cam.vis(r);
+    if (row.col) row.col.style.opacity = coloured * lit;
+  });
+  const runLit = focus && focus !== 'colour' && focus !== 'race' ? 0.25 : 1;
+  const shopLit = focus && focus !== 'colour' && focus !== 'shop' ? 0.25 : 1;
+
+  /* Goa, Run and Shop on the 11 Jan row */
+  const y4 = RY(4);
+  let g = { x: GOA.x, y: y4, o: 0, s: 1 }, rn = { ...HOME.run, y: y4, o: 0 }, sh = { ...HOME.shop, y: y4, o: 0 }, gone = 0;
+  if (t >= S(2) && t < S(4) + 1.2) {                         // her ordinary calendar: she says yes
+    const k = P(t, L(2, 2) + 0.15, 0.8);
+    g = { x: GOA.x, y: y4 - 40 * (1 - k), o: k, s: 1 };
+    if (t >= S(3)) g.o = 1 - 0.6 * (W(t, L(3, 1) - 0.2, L(3, 3), .4, .5));
+  }
+  if (t >= S(6)) {                                           // Jarvis
+    rn.o = sh.o = coloured;
+    // scene 7: Goa hovers, drops, pushes
+    const c0 = L(7, 0), c1 = L(7, 1), c2 = L(7, 2), c3 = L(7, 3);
+    const appear = P(t, c0 + 0.4, 0.8), drop = P(t, c1 + 0.1, 0.6, easeInOut), push = P(t, c1 + 0.45, 0.8);
+    g = { x: GOA.x, y: y4, o: appear, s: lerp(1.07, 1, drop) };
+    rn = { x: lerp(HOME.run.x, 380, push), w: HALF, y: y4, o: coloured };
+    sh = { x: lerp(HOME.shop.x, 1172, push), w: HALF, y: y4, o: coloured };
+    const toTue = P(t, c2 + 0.1, 1.3, easeInOut);
+    rn.x = lerp(rn.x, CX(1), toTue); rn.w = lerp(HALF, CW, toTue);
+    gone = P(t, c3 + 0.4, 1.2, x => x);
+    // scene 8: Goa moves to 25 Jan; Run and Shop go home
+    const d0 = L(8, 0);
+    const lift = P(t, d0 + 0.35, 0.5), move = P(t, d0 + 0.85, 1.3, easeInOut), land = P(t, d0 + 2.15, 0.5, easeInOut);
+    const lifted = lift * (1 - land);
+    const home = P(t, d0 + 1.2, 1.3, easeInOut);
+    if (t >= d0) {
+      g.y = lerp(y4, RY(6), move); g.s = 1 + 0.07 * lifted;
+      rn.x = lerp(CX(1), HOME.run.x, home); rn.w = lerp(CW, HALF, home);
+      sh.x = lerp(1172, HOME.shop.x, home);
+      gone = 1 - P(t, d0 + 0.9, 1.0, x => x);
+    }
+    if (t >= S(9)) { g.o = 0; }
+    if (t >= S(11)) {                                        // scene 11: back to a calm grid; the agent's question
+      rn = { ...HOME.run, y: y4, o: 1 }; sh = { ...HOME.shop, y: y4, o: 1 }; gone = 0;
+      const k = P(t, L(11, 3) + 1.2, 0.8);
+      g = { x: GOA.x, y: RY(6), o: k * lerp(0.55, 1, P(t, L(11, 4), 0.6)), s: lerp(1.06, 1, P(t, L(11, 4), 0.6)) };
+    }
+  }
+  const gs = g.s ?? 1;
+  put(goa, { x: g.x - GOA.w * (gs - 1) / 2, y: g.y - RH * (gs - 1) / 2, s: gs, w: GOA.w, h: RH, o: g.o });
+  put(run, { x: rn.x, y: rn.y, w: rn.w, h: RH, o: rn.o * runLit });
+  put(shop, { x: sh.x, y: sh.y, w: sh.w, h: RH, o: sh.o * clamp(1 - 2 * gone) * shopLit });
+  put(shopGone, { x: sh.x, y: sh.y, w: sh.w, h: RH, o: sh.o * clamp(2 * gone - 1) });
+
+  /* scene 3: what the yes cost falls away */
+  const fall = (el, t0, x) => {
+    const inK = P(t, t0, 0.5), f = P(t, t0 + 1.2, 1.4, k => k * k);
+    put(el, { x: x, y: y4 + 260 * f, r: 9 * f, w: HALF, h: RH, o: inK * (1 - f) });
+  };
+  fall(runFall, L(3, 1) + 0.1, HOME.run.x);
+  fall(shopFall, L(3, 2) + 0.1, HOME.shop.x);
+
+  put(yes2, { x: 1490, y: 300, o: W(t, L(2, 2) + 0.4, S(3) + 0.4, .5, .6) });
+  put(tight3, { x: 1480, y: 24 + RY(3) + 40, o: W(t, L(3, 3), S(4) + 1.2, .6, .8) });
+  put(tightBar3, { x: 1448, y: 24 + RY(3), h: RY(7) - RY(3) - 12, o: W(t, L(3, 3), S(4) + 1.2, .6, .8) });
+
+  /* scene 4 */
+  s4.forEach((row, i) => {
+    const t0 = L(4, i + 1);
+    put(row.g, { x: 330, y: 140 + i * 210, o: W(t, t0 - 0.1, S(5) + 0.2, .6, .6) });
+  });
+
+  /* scene 5 */
+  const sq = P(t, L(5, 0) + 0.9, 1.2, easeInOut);
+  put(s5row, { x: 260, y: 220, o: W(t, S(5) + 0.1, S(6) + 0.2, .5, .6) });
+  put(s5b[0], { x: 0, w: 440, h: 110 });
+  put(s5yes, { x: 460, y: -150 * (1 - P(t, L(5, 0) + 0.3, 0.8)), w: 440, h: 110, o: P(t, L(5, 0) + 0.3, 0.5) });
+  put(s5b[1], { x: 460, y: 160 * sq, w: 440, h: 110, o: 1 - P(t, L(5, 0) + 1.6, 0.8, x => x) });
+  put(s5b[2], { x: 920, w: 440, h: 110 });
+  put(s5line, { x: 260, y: 470, o: W(t, L(5, 1) - 0.1, S(6) + 0.2, .5, .6) });
+  const late = P(t, L(5, 1) + 0.2, 1.6, easeInOut);
+  put(s5late, { x: lerp(0, 900, late), o: 1 });
+
+  /* scene 6 */
+  if (t < S(12)) put(brand, { y: 300, o: W(t, S(6) + 0.1, L(6, 1) + 0.1, .5, .5) });
+  else put(brand, { y: 260, o: W(t, S(12) + 0.2, 1e9, .8) });
+  put(when6, { y: 520, o: W(t, S(6) + 0.3, L(6, 1) + 0.1, .5, .5) });
+  legend.forEach((el, i) => put(el, { x: 1470, y: 250 + i * 100, o: W(t, L(6, 3 + i) - 0.1, L(6, 6) + 0.3, .4, .5) }));
+  srcTags.forEach(([r, el]) => put(el, { x: 260 + 1180, y: 24 + RY(r) + 8, o: W(t, L(6, 7) - 0.1, L(6, 8) + 0.1, .5, .5) }));
+
+  /* scene 7/8 labels (zoom camera: screen = ox + 1.25 * local) */
+  put(tight7, { x: 1580, y: 40, o: W(t, L(7, 4) - 0.1, S(9) + 0.3, .6, .7) });
+  put(yes8, { x: 1590, y: -210 + 1.25 * RY(6) - 4, o: W(t, L(8, 3) + 0.6, S(9) + 0.3, .5, .7) });
+
+  /* scene 9 */
+  put(idea, { x: 210, y: 220, o: W(t, L(9, 1) - 0.2, S(10) + 0.1, .7, .5) });
+
+  /* scene 10 */
+  const pOn = W(t, S(10) + 0.1, S(11) + 0.2, .6, .6);
+  put(phone, { x: 710, y: 34, o: pOn });
+  put(ph.date, { x: 40, y: 60, o: 1 });
+  put(ph.a, { x: 40, y: 130, o: P(t, L(10, 1), .5) });
+  put(ph.b, { x: 40, y: 220, o: P(t, L(10, 1) + 0.4, .5) });
+  put(ph.now, { x: 40, y: 320, o: P(t, L(10, 1) + 0.9, .5) });
+  put(ph.call, { x: 40, y: 395, o: P(t, L(10, 1) + 1.3, .6) });
+  put(ph.feel, { x: 40, y: 590, o: P(t, L(10, 2) + 0.2, .8) });
+
+  /* scene 11 */
+  const aOn = W(t, S(11) + 0.2, S(12) + 0.3, .7, .7);
+  put(agent, { x: 80, y: 190, o: aOn * W(t, L(11, 1) - 0.4, 999) });
+  put(wall, { x: 618, y: 80, o: aOn * P(t, L(11, 2) - 0.1, .6) });
+  put(meeraTag, { x: 700, y: 84, o: aOn });
+  const cross = P(t, L(11, 3) + 0.1, 1.4, easeInOut);
+  put(ask, { x: lerp(120, 1180, cross), y: lerp(395, 580, cross), o: aOn * P(t, L(11, 3) - 0.2, .4) * (1 - P(t, L(11, 3) + 1.5, .5)) });
+  put(tight11, { x: 1180, y: 580, o: aOn * P(t, L(11, 4) + 0.2, .6) });
+  const back = P(t, L(11, 5) + 0.1, 1.4, easeInOut);
+  put(yes11, { x: lerp(1180, 120, back), y: lerp(700, 395, back), o: aOn * P(t, L(11, 4) + 1.2, .5) });
+
+  /* scene 12 */
+  put(finalRow, { x: 470, y: 500, o: W(t, L(12, 1), 1e9, .8) });
+
+  /* captions: the line being spoken; hold through short pauses */
+  let text = '';
+  for (const s of TL.scenes) s.lines.forEach((l, i) => {
+    const next = s.lines[i + 1];
+    const until = next ? next.start : l.end + 0.6;
+    if (t >= l.start - 0.05 && t < until) text = l.text;
+  });
+  if (cap.textContent !== text) cap.textContent = text;
+}
+window.seek = seek;
+const q = new URLSearchParams(location.search).get('t');
+document.fonts.ready.then(() => { seek(q ? +q : 0); window.READY = true; });
+</script>
+</body>
+</html>
