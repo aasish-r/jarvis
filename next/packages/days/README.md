@@ -10,6 +10,7 @@ What a yes moves, what loses its place, and what the money says. Pure code: no c
 | `everyWeekend(items, trying, range, days?)` | The same answer for every weekend at once, fast enough to run while a finger drags                       |
 | `roomIn(items, range)`                      | Open days per week for each times-a-week rhythm                                                          |
 | `moneyFor(items, today, trying)`            | The money part alone                                                                                     |
+| `moneySum(items, today, trying)`            | The money part and exactly what its figure is made of: `{ money, figure, parts }`                        |
 | `merge(items, incoming)`                    | Items from mail, files or a calendar, without doubling                                                   |
 | `sample(today)`                             | Meera's invented weeks for the first screen                                                              |
 
@@ -35,7 +36,11 @@ What a yes moves, what loses its place, and what the money says. Pure code: no c
 
 - When it is paid: the item's own `pay` day. Otherwise a whole-day booking (a trip, a stay, a ticket) or a price with no date is paid **today**, because real bookings are paid when made. A part-day plan or a bill is paid on its day. `verdict.pays` carries the day and `accept` writes it into the item, so the money stays where it was tried.
 - The window runs from the newest balance (at most 7 days old, the newest reading per account) to the day before the next money coming in after the payment. Bills dated after the reading count, even if they fall before today.
+- **A trip after that payday** (a February trip paid in December) is looked at up to the day before the first money coming in after the trip starts, when the money coming in is known that far: so January's rent and February's bills count, and so does the pay between. Otherwise the verdict speaks for the month the money leaves in. Either way `money.month` names the month it speaks for and `money.until` the last day it looks at.
+- A day's payments are counted before that day's everyday spending, so a payday's money arrives before its spending.
 - Everyday spending counts as the days pass. **Short**: the bills, the try and the low end of usual spending take the money below zero; `what` names the first thing that would not clear, or is empty when everyday spending runs it out. **Tight**: the low end fits, the high end does not. **Fine**: even the high end fits. **No-usual**: nothing is known about everyday spending. **Unseen**: no recent balance or no money coming in, so Jarvis says it can't see that month. `wont-hold` is no longer produced; short covers it.
+
+**What the figure is made of.** `moneySum` lists each part of the verdict's figure with its effect in whole rupees: each account's balance, each payment in and out in the window, the try, and, when money runs short, everyday spending up to the lowest day. The parts add up to `figure` exactly (`left`, or `-short`); a property test holds it to the rupee. Null when there is no figure (no price, or the money can't be seen).
 
 **A price with no day** (a scooter, a laptop) can be tried for money alone: `tryYes` with `when: null`. It is paid today unless it has its own `pay`, moves nothing, and its headline is what the money says in plain words: "Paid today, it fits, even with your usual spending.", "Paid today, it fits only if spending stays light.", "Paid today, it clears; your usual spending isn’t known.", "Paid today: I can’t see December’s money yet.", or the usual "Too soon." line.
 
@@ -48,7 +53,7 @@ What a yes moves, what loses its place, and what the money says. Pure code: no c
 - A part-day item spanning several days is treated as one piece on its first day when it has to move.
 - A try that re-tries an already-kept, already-paid booking counts its price again.
 - A rhythm with a price (a monthly class fee) shows no money when tried.
-- A dated booking is paid today, so a January weekend's money is December's (`money.month` and `verdict.pays` say so). The headline speaks of the days only; the screen's money line has to say the money leaves today, or "I can’t see December’s money yet" reads oddly under a January trip.
+- A dated booking is paid today (`verdict.pays` says so). The headline speaks of the days only; the screen's money line has to say the money leaves today, and name `money.month`.
 - The 10-hour day is a rough guess for everyone; it is not learned per person.
 
 `npx vitest run packages/days` runs the worked examples and the random-week property tests.

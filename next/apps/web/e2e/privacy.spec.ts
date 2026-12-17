@@ -61,20 +61,24 @@ test.describe("AC7: what leaves, and the copy that shows it", () => {
 
     await say(page, SENTENCE);
     const copy = page.locator(".say-copy");
-    await expect(copy).toContainText("Claude can help. This is all it would see:");
+    await expect(copy).toContainText("Claude can help. This is all it would see, with today’s date:");
+    // The date goes too, and it is said in the copy.
+    await expect(copy).toContainText("With it go today’s date, Thu 17 Dec");
     // The screen already shows the covered words, and nothing has been sent.
     for (const s of SECRETS) await expect(copy).not.toContainText(s);
     expect(sent).toHaveLength(0);
     expect(net.api().filter((s) => s.url.pathname === "/api/read")).toHaveLength(0);
 
     await copy.getByRole("button", { name: "Show the exact copy" }).click();
-    const exact = (await page.locator(".say-raw").innerText()).split("\n")[0];
+    const [date, exact] = (await page.locator(".say-raw").innerText()).split("\n");
+    expect(date).toBe("today: 2026-12-17");
     expect(exact).toBe("Thinking of guitar lessons with [[NAME1]] in [[PLACE1]], [[AMT1]] a month, call [[CONTACT1]]");
 
     await copy.getByRole("button", { name: "Ask Claude" }).click();
     await expect.poll(() => sent.length).toBe(1);
     // What left is the copy that was shown, word for word.
     expect(sent[0]?.text).toBe(exact);
+    expect(sent[0]?.today).toBe("2026-12-17");
     const wire = JSON.stringify(sent[0]);
     for (const s of SECRETS) expect(wire).not.toContain(s);
     expect(sent[0]?.code).toBe(lastInvite());
@@ -163,6 +167,29 @@ test.describe("AC7: what leaves, and the copy that shows it", () => {
     const rec = await savedWhen(page, (r) => r.sent.length > 0);
     expect(JSON.stringify(rec?.sent)).not.toMatch(/Ravi|Menon|Indiranagar|4500|98450/);
     expect(rec?.sent).toHaveLength(1);
+  });
+
+  test("the log shows the names of wants that went along covered the way the sentence is, and the date", async ({
+    page,
+  }) => {
+    const sent = await claudeOn(page);
+    await open(page, { invite: true, config: { claude: true } });
+    await startOwn(page);
+    await say(page, "Coffee with Ravi Menon on 9 Jan");
+    await say(page, SENTENCE);
+    // Before sending: the names of wants that go along, covered, and never as raw placeholders.
+    const copy = page.locator(".say-copy");
+    await expect(copy.locator(".say-with")).toContainText("and the names of things you want: Coffee with name");
+    await page.getByRole("button", { name: "Ask Claude" }).click();
+    await expect.poll(() => sent.length).toBe(1);
+    expect(sent[0]?.wants.map((w) => w.title)).toContain("Coffee with [[NAME1]]");
+    await page.getByRole("button", { name: "What leaves this device" }).click();
+    const leaves = page.locator(".ws-sheet");
+    await leaves.getByRole("button", { name: "See exactly what" }).click();
+    await expect(leaves.locator(".sent")).toContainText("With the date, Thu 17 Dec, and the names of your wants:");
+    await expect(leaves.locator(".sent")).toContainText("Coffee with name");
+    await expect(leaves.locator(".sent")).not.toContainText("[[");
+    await expect(leaves.locator(".sent")).not.toContainText("Ravi");
   });
 
   test("a sentence the device can read never goes to Claude, with Claude switched on", async ({ page }) => {

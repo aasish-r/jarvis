@@ -98,7 +98,7 @@ export function MoneyAsk({
         </p>
       )}
       <p className="try-quiet">
-        {kept ? "Locked before it leaves. Only your code opens it." : "It stays on this device."}
+        {kept ? "It’s kept with your weeks, locked before it leaves." : "It stays on this device."}
       </p>
       <div className="j-row">
         <Button type="submit">Use it</Button>

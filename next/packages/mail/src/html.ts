@@ -322,10 +322,20 @@ export function tidy(text: string): string {
       !a.some((c) => c.endsWith(":")) &&
       (a.length >= 3 ? b.filter((c) => /\d/.test(c)).length * 2 >= b.length : b.every((c) => /\d/.test(c)));
     if (header) {
-      a.forEach((label, j) => {
-        out.push(`${label}: ${b[j] ?? ""}`);
-      });
-      k++;
+      // Every value row under the header: one row is one "label: value" a line; several rows (two cards, two
+      // passengers) keep each row on its own line, so no figure is paired with another row's label.
+      const rows = [b];
+      for (let j = k + 2; j < lines.length; j++) {
+        const r = cells(lines[j] ?? "");
+        if (r.length !== a.length || !r.some((c) => /\d/.test(c))) break;
+        rows.push(r);
+      }
+      if (rows.length === 1)
+        a.forEach((label, j) => {
+          out.push(`${label}: ${b[j] ?? ""}`);
+        });
+      else for (const r of rows) out.push(a.map((label, j) => `${label}: ${r[j] ?? ""}`).join("; "));
+      k += rows.length;
     } else out.push(head);
   }
   return out.join("\n");

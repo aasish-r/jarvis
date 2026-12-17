@@ -196,7 +196,8 @@ Payment Due Date: 02-Jan-2027`,
       "2026-12-03",
       "Dear Customer, the transaction of INR 2,499.00 on your ICICI Bank Credit Card XX5521 at MYNTRA on 02-Dec-26 has been reversed. The amount will reflect in your card account.",
     ),
-    want: [{ kind: "spent", amount: -2499, where: "Myntra", account: "ICICI Bank card ••5521", on: "2026-12-02" }],
+    // Money back is dated the day it came back, never the day of the charge it undoes.
+    want: [{ kind: "spent", amount: -2499, where: "Myntra", account: "ICICI Bank card ••5521", on: "2026-12-03" }],
   },
   {
     name: "an OTP mail with an amount is not a payment",

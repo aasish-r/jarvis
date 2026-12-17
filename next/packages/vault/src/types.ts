@@ -30,7 +30,11 @@ export type KeepWarning =
   /** One item is too big to keep. It stays on this device. */
   | "too-big"
   /** The keep is no longer on the server, perhaps forgotten from another device. Everything here stays. */
-  | "missing";
+  | "missing"
+  /** A record opened but what was inside isn't an item this app can show. It was left out. */
+  | "unreadable"
+  /** Another keep was opened in this browser, in another tab. This one stopped syncing here. */
+  | "elsewhere";
 
 export interface KeepStatus {
   /** When the last sync finished, ms since epoch. Null: never on this device. */
@@ -40,10 +44,14 @@ export interface KeepStatus {
   /** The last sync couldn't reach the server. Nothing was lost; it goes next time. */
   offline: boolean;
   warning: KeepWarning | null;
+  /** Opened, but its list hasn't come down yet: what `sync` returned isn't the keep's list, so don't show it as that. */
+  joining: boolean;
 }
 
 export interface Keep {
-  code: KeepCode;
+  readonly code: KeepCode;
+  /** Made on this device, or opened from a code that someone else may hold too. Unset on keeps older than this. */
+  readonly from?: "made" | "link";
   /**
    * Send what changed here and fetch what changed elsewhere. Last edit wins per item.
    * Give it every item the device has; use what it returns as the new list. Never throws for a bad
@@ -76,4 +84,14 @@ export interface KeepOptions {
 }
 
 /** Why opening or making a keep failed. `kind` decides the words; the message is never shown. */
-export type KeepFailure = "code" | "invite" | "unknown" | "offline" | "clock" | "busy" | "server" | "replace";
+export type KeepFailure =
+  | "code"
+  | "invite"
+  | "unknown"
+  | "offline"
+  | "clock"
+  | "busy"
+  /** This invite has made all the keeps it may today. */
+  | "today"
+  | "server"
+  | "replace";

@@ -3,12 +3,13 @@
 // covered; the person can cover or uncover any word, and nothing leaves until they press "Ask Claude". When
 // Claude can't be asked, nothing is shown that can't be sent: the words go in by hand.
 import { type Day, type Item, layOut, type Range } from "days";
-import { type FormEvent, type Ref, useEffect, useMemo, useRef, useState } from "react";
+import { type FormEvent, Fragment, type Ref, useEffect, useMemo, useRef, useState } from "react";
 import { hide, type ReadError, type Reading, read, readHere } from "reading";
 import { blockClass } from "../ui/Block.tsx";
 import { Button } from "../ui/Button.tsx";
 import { hueOf } from "../ui/hue.ts";
-import { cash, ruleWords, whenWords } from "../weeks/words.ts";
+import { cash, dayWords, ruleWords, whenWords } from "../weeks/words.ts";
+import { CoveredText } from "./Leaves.tsx";
 import type { Outcome, Sent } from "./saved.ts";
 
 export interface SayProps {
@@ -257,7 +258,7 @@ export function Say(props: SayProps) {
       {copy && masked && (
         <section className="say-copy" aria-labelledby="say-copy-head" ref={copyRef}>
           <h3 id="say-copy-head" className="say-copy__head">
-            Claude can help. This is all it would see:
+            Claude can help. This is all it would see, with today’s date:
           </h3>
           <p className="say-copy__text">
             {masked.segments.map((s, i) => {
@@ -299,17 +300,24 @@ export function Say(props: SayProps) {
               );
             })}
           </p>
-          <p className="try-quiet">
-            Tap a word to cover it.
-            {masked.body.wants.length > 0 &&
-              ` With it go the names of ${masked.body.wants.length === 1 ? "one thing" : `${masked.body.wants.length} things`} you said you want, covered the same way.`}
+          <p className="try-quiet">Tap a word to cover it.</p>
+          <p className="try-quiet say-with">
+            {`With it go today’s date, ${dayWords(today)}`}
+            {masked.body.wants.length > 0 ? ", and the names of things you want: " : "."}
+            {masked.body.wants.map((w, i) => (
+              <Fragment key={w.id}>
+                {i > 0 && ", "}
+                <CoveredText text={w.title} />
+              </Fragment>
+            ))}
+            {masked.body.wants.length > 0 && "."}
           </p>
           <Button look="quiet" className="say-exact" aria-expanded={exact} onClick={() => setExact((x) => !x)}>
             {exact ? "Hide the exact copy" : "Show the exact copy"}
           </Button>
           {exact && (
             <pre className="say-raw">
-              {[masked.body.text, ...masked.body.wants.map((w) => `want: ${w.title}`)].join("\n")}
+              {[`today: ${today}`, masked.body.text, ...masked.body.wants.map((w) => `want: ${w.title}`)].join("\n")}
             </pre>
           )}
           {error && (

@@ -9,7 +9,8 @@ No account, no email, no password. The device makes a code, and the code opens e
 | `src/seal.ts`   | Locks and opens one record                                                  |
 | `src/client.ts` | `createKeep`, `peekKeep`, `openKeep`, `resumeKeep`, `sync`, `forget`        |
 | `src/server.ts` | The server's rules, run by the Durable Object in `apps/web/worker/vault.ts` |
-| `src/limits.ts` | Keeps per invite and wrong invites per address, run by `worker/limits.ts`   |
+| `src/limits.ts` | Keeps per invite, run by `worker/limits.ts`                                 |
+| `src/shape.ts`  | `itemOf`, `itemsOf`: the shape check every item from a keep passes          |
 | `src/qr.ts`     | A small QR encoder for the link                                             |
 
 ## The code
@@ -66,8 +67,8 @@ Every request, reads included, carries `authorization: Keep <ms>.<nonce>.<signat
 - a signature that doesn't check out, a vault that doesn't exist, a malformed path and a nonce it has seen. All four get the same answer, `404 {"error":"unknown"}`. A missing vault checks against a fixed stand-in key, so it takes the same work as a real one. A guessed id writes nothing at all.
 - a time more than five minutes off: `401 {"error":"clock","now":…}`, but only once the signature is good. The device corrects its offset and tries again.
 - creating a vault without a valid invite from `INVITE_CODES` (comma separated). The check compares SHA-256 hashes, so it takes the same time whatever was typed. Answer: `403 {"error":"invite"}`. Opening an existing vault needs no invite. An invite shorter than 16 characters is refused unless the request is to localhost (so `INVITE_CODES:test` works in `wrangler dev` and nowhere else).
-- guessing invites: after 10 wrong invites from one address in 10 minutes, every create from it waits (`429`), right invite or not. The count lives in the `Limits` object named by a digest of the address, holds only times, and is deleted 10 minutes after the last wrong one. `/api/read` counts into the same object.
-- too many keeps from one invite: 10 a day (`429`, the device says "too many tries") and 100 ever (`403`). Counted in the `Limits` object named by a digest of the invite, as numbers only.
+- guessing invites: only by length. Invites must be 16 characters or more (made at random: `openssl rand -base64 18`). Wrong invites are not counted per address: a right invite is never refused, so a guesser would see the right one work even from a "blocked" address, and a count could only lock out the other people behind that address.
+- too many keeps from one invite: 10 a day (`429 {"error":"today"}`, the device says "This invite has made all the keeps it can today" and doesn't ask again) and 100 ever (`403`). Counted in the `Limits` object named by a digest of the invite, as numbers only. Everyone holding an invite shares its count.
 - bringing a deleted vault back: a delete drops the records and the key at once and leaves a tombstone for ten minutes (the delete's time and the nonces already seen), so neither the delete nor the create can be played again. Then the tombstone goes too.
 
 | Route                                                           | Does                                                                                                                               |
@@ -87,6 +88,7 @@ Nothing is logged: no `console` calls, errors return a fixed word, and `wrangler
 
 A keep link can come from anyone, so opening one never quietly makes it this person's weeks:
 
+- Every item opened from a keep, by `sync` or `peekKeep`, passes `itemOf` first: the fields an item has and nothing else, each of the right type (real days, a rule with exactly one of `days`, `at`, `n`, a known basis). Anyone holding the code can lock anything, so an item of the wrong shape is left out (warning `unreadable`), and one bad record costs that item, never the page. `itemOf` is exported for the app's "Open a copy". If `days` gives items a new field, `src/shape.ts` stops typechecking until the check knows it.
 - `peekKeep(code, { fetch })` reads what a keep holds without joining it: `{ ok: true, items, changedAt }` or `{ ok: false, failure }`. It stores nothing on the device and sends only signed reads, so the screen can show whose weeks these are first.
 - `openKeep(code, opts)` refuses (`replace`) when this device already has a different keep, before sending anything, unless called with `replace: true`. The old code is gone from this device after that, so the screen should have the person save it first.
 - Nothing on the device joins the keep unless it is passed as `bring: Item[]`. Without it, the first `sync` sends nothing from this device, whatever list it is given, and returns the keep's items. Whoever holds the code sees what is brought, so the screen should say so.
@@ -100,7 +102,9 @@ A keep link can come from anyone, so opening one never quietly makes it this per
 3. It pushes what changed, each write naming the seq it replaces. If another device got there first, it pulls and merges again, up to three rounds.
 4. Every step is saved to the store as it goes. A change stays marked until the server has confirmed it. A write whose answer was lost is recognised when it comes back in the next pull.
 
-**Using it from the app.** Pass the list the last `sync` returned, plus the person's edits since. A call made before an earlier call returned (two quick calls with the same list) is safe: what the earlier result brought is handed over again, not read as deleted. **Not safe:** after a reload, passing a list older than the last result. That reads as deleting or undoing what arrived. So save what `sync` returns before anything else.
+**Using it from the app.** Pass the list the last `sync` returned, plus the person's edits since. A call made before an earlier call returned (two quick calls with the same list) is safe: what the earlier result brought is handed over again, not read as deleted. After a reload, tell `resumeKeep(opts, builtOn)` which keep the saved list came from (save the code beside the list). If it wasn't this one, the keep is joined afresh: its own list comes down and nothing of the old list goes up. That covers a page closed between storing the keep and storing the list, and a second tab.
+
+**Opening is one step.** `openKeep` stores nothing. The device follows the new keep only when the first `sync` has its list (`status().joining` turns false); closed or offline before that, the device is as it was, its own keep included. A replaced keep whose sync ends late can't write to the store again, and says `elsewhere`.
 
 The test runs two devices through 40 random edits and deletes on a network that drops 35% of requests before the server and 25% of answers after it, across seven seeds. Every edit shows on its own device straight away, and both devices end with exactly the newest version of every item.
 
@@ -126,12 +130,12 @@ The test runs two devices through 40 random edits and deletes on a network that 
 
 `keep.status()` returns `{ synced, waiting, offline, warning }`. `WARNING_TEXT` and `FAILURE_TEXT` hold the plain words. `changed-on-server` and `older-copy` stay until `keep.clearWarning()`, so the person sees them. The others clear on the next good sync.
 
-`createKeep`, `openKeep` and `forget` throw a `KeepError` with a `kind`: `code`, `invite`, `unknown`, `offline`, `clock`, `busy`, `server` or `replace`. `peekKeep` returns the same kinds instead of throwing. Never show its message: use `FAILURE_TEXT[kind]`.
+`createKeep`, `openKeep` and `forget` throw a `KeepError` with a `kind`: `code`, `invite`, `unknown`, `offline`, `clock`, `busy`, `today`, `server` or `replace`. `peekKeep` returns the same kinds instead of throwing. Never show its message: use `FAILURE_TEXT[kind]`.
 
 ## Known limits
 
 - The code is kept in the store (`localStorage` in the app) so the device can sync without asking again. Anything that can run script on our page can read it, so the strict content security policy in `worker/headers.ts` matters here. Keeping non-extractable `CryptoKey`s in IndexedDB instead would hide the code from such a script after the first open. Passkeys are planned for when the final address is chosen.
 - One code opens the vault. There's no way yet to remove one device, or to change the code without making a new vault and moving everything across.
 - A tombstone (a deleted item) stays as a record forever and counts towards the 2,000.
-- Wrong invites are counted per address. People behind one address (an office, a phone network) share the count, so one person's guesses can make another wait ten minutes; someone with many addresses can guess more. Long random invites are what really stop guessing.
+- Nothing slows a guesser but the length of invites. A short or guessable invite in `INVITE_CODES` is the weak point; the 16-character minimum can't tell "meera-and-ravi-01" from a random one.
 - Looking inside a keep (`peekKeep`) counts as using it, so it moves the year-long deletion date like any sync.

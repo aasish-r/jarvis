@@ -117,7 +117,8 @@ describe("repetition", () => {
     ]);
     const pay = byId(items, "mail-in-salary");
     expect(pay?.when).toEqual({ rule: { at: 28, from: "2026-11-29" } });
-    expect(pay?.basis?.note).toBe("Seen 2 months running, around the 28th");
+    // Who told it and when, in plain words, first.
+    expect(pay?.basis?.note).toBe("SBI, 28 Nov: 2 months running, around the 28th");
     const bill = items.find((i) => typeof i.amount === "number" && i.amount < 0);
     expect(bill?.when).toMatchObject({ rule: { at: 15 } });
   });

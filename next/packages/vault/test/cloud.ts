@@ -1,7 +1,7 @@
 // A stand-in for Cloudflare in tests: one node:sqlite database per vault id, like one Durable Object
 // per `idFromName`, with the same server code the Worker runs.
 import { DatabaseSync } from "node:sqlite";
-import { addMiss, admitKeep, type CountStore, memoryCounts, tooManyMisses } from "../src/limits.ts";
+import { admitKeep, type CountStore, memoryCounts } from "../src/limits.ts";
 import { createKeepServer, type KeepHost, type KeepServer } from "../src/server.ts";
 
 /** An invented invite, long enough for a server that isn't on localhost. */
@@ -68,13 +68,6 @@ export function cloud(invites: string | undefined = INVITE) {
         v.alarm = null;
       },
       now: () => clock.now,
-      guard: (req) => {
-        const store = countsFor(`addr:${req.headers.get("cf-connecting-ip") ?? ""}`);
-        return {
-          blocked: () => tooManyMisses(store, clock.now),
-          missed: async () => void (await addMiss(store, clock.now)),
-        };
-      },
       admit: (invite) => admitKeep(countsFor(`keeps:${invite}`), new Date(clock.now).toISOString().slice(0, 10)),
     };
     v.server = createKeepServer(host);

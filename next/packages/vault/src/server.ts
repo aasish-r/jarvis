@@ -41,13 +41,12 @@ export interface KeepHost {
   /** Forget everything: tables, rows and the alarm. */
   deleteAll(): Promise<unknown>;
   now?: () => number;
-  /** Wrong invites from the address this request came from, counted for minutes. Absent: not counted. */
-  guard?: (req: Request) => { blocked(): Promise<boolean>; missed(): Promise<void> };
   /** Count one keep made with this invite code. "today" or "ever" when its daily or total cap is used up. */
   admit?: (invite: string) => Promise<"ok" | "today" | "ever">;
 }
 
-/** Invite codes shorter than this are refused unless the request is to localhost: they could be guessed. */
+/** Invite codes shorter than this are refused unless the request is to localhost: they could be guessed. Length is
+ * the guard; wrong invites are not counted per address (see `reading/server`'s `MIN_CODE` for why). */
 export const MIN_INVITE = 16;
 const LOCAL = new Set(["localhost", "127.0.0.1", "[::1]"]);
 export const isLocal = (url: string): boolean => LOCAL.has(new URL(url).hostname);
@@ -232,16 +231,11 @@ export function createKeepServer(host: KeepHost): KeepServer {
       const gone = deletedAt();
       if (replayed(proof.nonce) || (gone !== null && proof.ts <= gone)) return unknown();
       const given = (parsed as { invite?: unknown })?.invite;
-      const guard = typeof given === "string" ? host.guard?.(req) : undefined;
-      // Too many wrong invites from this address lately: wait, whatever this one is, so guessing gets nowhere.
-      if (guard && (await guard.blocked())) return json(429, { error: "busy" });
       const invite = await inviteOk(given, host.invites(), isLocal(req.url));
-      if (!invite) {
-        await guard?.missed();
-        return json(403, { error: "invite" });
-      }
+      if (!invite) return json(403, { error: "invite" });
       const admitted = host.admit ? await host.admit(invite) : "ok";
-      if (admitted === "today") return json(429, { error: "busy" });
+      // Its own answer, so the device can say what really happened: this invite's keeps for today are used up.
+      if (admitted === "today") return json(429, { error: "today" });
       if (admitted === "ever") return json(403, { error: "invite" });
       host.transaction(() => {
         make(vault, (parsed as { key: string }).key, at);

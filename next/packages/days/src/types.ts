@@ -90,13 +90,15 @@ export interface Weeks {
   clash: Piece[];
 }
 
-/** What the money says about one try. `null` on a verdict means money has no part in it. */
+/** What the money says about one try. `null` on a verdict means money has no part in it. `month` is the month it
+ * speaks for and `until` the last day it looks at: the day before the money coming in after the try is paid, or,
+ * for a trip after that, the day before the money coming in after the trip starts. */
 export type Money =
   | { kind: "unseen"; month: string }
-  | { kind: "no-usual"; month: string; left: number }
+  | { kind: "no-usual"; month: string; left: number; until?: Day }
   | { kind: "short"; short: number; on: Day; what: string }
   | { kind: "tight" | "wont-hold"; month: string; left: number; usual: [number, number]; until: Day }
-  | { kind: "fine"; month: string; left: number };
+  | { kind: "fine"; month: string; left: number; until?: Day };
 
 /** A week where a times-a-week rhythm no longer has as many open days as it needs. */
 export interface Squeeze {

@@ -44,8 +44,10 @@ describe("masking a sentence", () => {
 
   it("hides names after with/to/in even in lower case, and says so in the segments", () => {
     const { text, segments } = masker().mask("goa with ravi and sam, then a trip to coorg");
-    expect(text).toBe("goa with [[NAME1]] and [[NAME2]], then a trip to [[PLACE1]]");
+    // "goa" opens the sentence, so it is covered as a name too.
+    expect(text).toBe("[[NAME1]] with [[NAME2]] and [[NAME3]], then a trip to [[PLACE1]]");
     expect(segments.filter((s) => s.hidden).map((s) => [s.real, s.why])).toEqual([
+      ["goa", "name"],
       ["ravi", "name"],
       ["sam", "name"],
       ["coorg", "place"],
@@ -53,7 +55,8 @@ describe("masking a sentence", () => {
   });
 
   it("lets a lower-case name with no clue around it through, as the README admits", () => {
-    expect(masker().mask("goa trip, ravi is coming").text).toBe("goa trip, ravi is coming");
+    // The opening word is covered; "ravi" in the middle, with no clue around it, is not.
+    expect(masker().mask("goa trip, ravi is coming").text).toBe("[[NAME1]] trip, ravi is coming");
   });
 
   it("hides what the person taps, and shows a name or place they tap, but never a figure", () => {
@@ -158,6 +161,15 @@ describe("amounts", () => {
     expect(findAmounts("$2,000")[0]?.currency).toBe("USD");
     expect(values("3-5k a week")).toEqual([[3000, 5000]]);
     expect(values("rent 22000")).toEqual([22000]);
+    // Half a lakh is half of one, not two; "grand", "thou" and a spaced "L" are scales; a sign may come after.
+    expect(values("spend 1/2 lakh on goa")).toEqual([50000]);
+    expect(values("five grand, 22 thou, 2.5 L all in")).toEqual([5000, 22000, 250000]);
+    expect(values("dinner was 30€, book 45₹")).toEqual([30, 45]);
+    expect(values("two point five lakh, tees hazaar, assi hazaar, do sau")).toEqual([250000, 30000, 80000, 200]);
+    expect(values("hundred bucks, lakh rupees")).toEqual([100, 100000]);
+    // A price after "for" when buying, or "each": money. A count after "for" with no buying: not.
+    expect(values("got a dress for 90, tickets 60 each")).toEqual([90, 60]);
+    expect(values("dinner for 6 on friday")).toEqual([]);
   });
   it("leaves dates, times, years and small counts alone", () => {
     expect(values("15-17 jan 2027, 4:30pm, 12/01/2027, 2027-01-15, 3x a week, 5 hours")).toEqual([]);

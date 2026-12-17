@@ -228,6 +228,97 @@ describe("a keep link someone else sent", () => {
   });
 });
 
+describe("opening other weeks on a device that has its own", () => {
+  const ravis: Item = { ...shop, id: "item-ravi-own", title: "Ravi school fees", amount: -85000 };
+
+  /** A fetch that waits at the gate for requests to one keep. */
+  function gate(c: ReturnType<typeof cloud>) {
+    let open = () => {};
+    const shut = new Promise<void>((r) => {
+      open = r;
+    });
+    let reached = () => {};
+    const waiting = new Promise<void>((r) => {
+      reached = r;
+    });
+    const held: typeof fetch = async (...a) => {
+      reached();
+      await shut;
+      return c.fetch(...a);
+    };
+    return { held, open, waiting };
+  }
+
+  it("an old sync that ends late can't take the device back, and deletes nothing from the old keep", async () => {
+    const c = cloud();
+    const meera = await createKeep({ ...opts(c), invite: INVITE });
+    await meera.sync([goa]);
+    const store = memoryStore();
+    const own = await createKeep({ ...opts(c, { store }), invite: INVITE });
+    await own.sync([ravis]);
+    const g = gate(c);
+    const slow = await resumeKeep(opts(c, { store, fetch: g.held }), own.code);
+    const late = slow?.sync([ravis]);
+    await g.waiting;
+    const opened = await openKeep(meera.code, { ...opts(c, { store }), replace: true });
+    expect(await opened.sync([])).toEqual([goa]);
+    g.open();
+    await late;
+    // The store is on the opened keep, whatever the old one finished.
+    const after = await resumeKeep(opts(c, { store }), meera.code);
+    expect(after?.code).toBe(meera.code);
+    expect(after?.from).toBe("link");
+    expect(await after?.sync([goa])).toEqual([goa]);
+    // The old one stops here, and its own weeks are whole on the server.
+    expect(await slow?.sync([])).toEqual([]);
+    expect(slow?.status().warning).toBe("elsewhere");
+    expect(await openKeep(own.code, opts(c)).then((k) => k.sync([]))).toEqual([ravis]);
+  });
+
+  it("a page closed, or a network lost, while opening leaves the device with its own keep", async () => {
+    const c = cloud();
+    const meera = await createKeep({ ...opts(c), invite: INVITE });
+    await meera.sync([goa]);
+    const store = memoryStore();
+    const own = await createKeep({ ...opts(c, { store }), invite: INVITE });
+    await own.sync([ravis]);
+    let down = false;
+    const flaky: typeof fetch = (...a) => (down ? Promise.reject(new TypeError("down")) : c.fetch(...a));
+    const opened = await openKeep(meera.code, { ...opts(c, { store, fetch: flaky }), replace: true });
+    down = true;
+    await opened.sync([]);
+    expect(opened.status()).toMatchObject({ joining: true, offline: true });
+    const back = await resumeKeep(opts(c, { store }), own.code);
+    expect(back?.code).toBe(own.code);
+    expect(await back?.sync([ravis])).toEqual([ravis]);
+    expect(await meera.sync([goa])).toEqual([goa]);
+  });
+
+  it("a list that came from other weeks is never sent, not even an item whose id the sender guessed", async () => {
+    const c = cloud();
+    const meera = await createKeep({ ...opts(c), invite: INVITE });
+    const guessed: Item = { ...goa, id: ravis.id, title: "A guess", amount: -1 };
+    await meera.sync([goa, guessed]);
+    const store = memoryStore();
+    const opened = await openKeep(meera.code, opts(c, { store }));
+    await opened.sync([]);
+    // Closed before the app saved the new list: the old one is still what it has, and it says so.
+    const again = await resumeKeep(opts(c, { store }), null);
+    expect(again?.status().joining).toBe(true);
+    expect(byId((await again?.sync([ravis])) ?? [])).toEqual(byId([goa, guessed]));
+    expect(byId(await meera.sync([goa, guessed]))).toEqual(byId([goa, guessed]));
+  });
+
+  it("a keep just made here takes this device's list, even if the page closed before it was sent", async () => {
+    const c = cloud();
+    const store = memoryStore();
+    const own = await createKeep({ ...opts(c, { store }), invite: INVITE });
+    const again = await resumeKeep(opts(c, { store }), null);
+    expect(await again?.sync([ravis])).toEqual([ravis]);
+    expect(await openKeep(own.code, opts(c)).then((k) => k.sync([]))).toEqual([ravis]);
+  });
+});
+
 describe("what the server can see", () => {
   it("holds none of the planted words, dates, amounts, ids or the code, and was sent none of them", async () => {
     const c = cloud();
@@ -268,17 +359,19 @@ describe("refusals", () => {
     expect(await failure(createKeep({ ...local, invite: "test" }))).toBe("no failure");
   });
 
-  it("slows down wrong invites from one address, and caps keeps per invite", async () => {
+  it("never turns away a right invite after wrong ones, and caps keeps per invite with its own answer", async () => {
     const c = cloud();
-    for (let i = 0; i < 10; i++)
+    for (let i = 0; i < 30; i++)
       expect(await failure(createKeep({ ...opts(c), invite: `guess-guess-guess-${i}` }))).toBe("invite");
-    // Now even the right invite waits, from this address.
-    expect(await failure(createKeep({ ...opts(c), invite: INVITE }))).toBe("busy");
-    c.clock.now += 11 * 60_000;
+    // Wrong invites from the same place, many of them, change nothing for the right one.
     expect(await failure(createKeep({ ...opts(c), invite: INVITE }))).toBe("no failure");
-    // Nine more today, then no more until tomorrow.
+    // Nine more today, then no more until tomorrow, said as such and asked once, not again and again.
     for (let i = 0; i < 9; i++) expect(await failure(createKeep({ ...opts(c), invite: INVITE }))).toBe("no failure");
-    expect(await failure(createKeep({ ...opts(c), invite: INVITE }))).toBe("busy");
+    const before = c.sent.length;
+    expect(await failure(createKeep({ ...opts(c), invite: INVITE }))).toBe("today");
+    expect(c.sent.length - before).toBe(1);
+    c.clock.now += 24 * 3600_000;
+    expect(await failure(createKeep({ ...opts(c), invite: INVITE }))).toBe("no failure");
     // The counters hold numbers and times only, under a name that is not the invite itself on Cloudflare.
     for (const store of c.counts.values())
       expect(JSON.stringify([...(await store.list({ prefix: "" }))])).not.toContain(INVITE);
@@ -412,6 +505,26 @@ describe("a server that misbehaves", () => {
     const b = await openKeep(a.code, opts(c));
     expect(await b.sync([])).toEqual([]);
     expect(b.status().warning).toBe("changed-on-server");
+  });
+
+  it("drops an item of the wrong shape, written by someone holding the code, and keeps the rest", async () => {
+    const c = cloud();
+    const a = await createKeep({ ...opts(c), invite: INVITE });
+    // Whoever holds the code can lock anything: these are not items this app could show.
+    const wrong = [
+      { id: "bad-title", of: null, title: { x: 1 }, when: { from: "2027-01-09" }, yes: true },
+      { id: "bad-when", of: null, title: "Gym", when: { from: "not-a-day" }, yes: true },
+      { id: "bad-rule", of: null, title: "Gym", when: { rule: { days: "every", from: "2027-01-09" } }, yes: true },
+      { id: "bad-amount", of: null, title: "Gym", when: null, yes: true, amount: "lots" },
+      { id: "bad-basis", of: null, title: "Gym", when: null, yes: true, basis: { kind: "rumour", note: "", on: "x" } },
+      { id: "bad-yes", of: null, title: "Gym", when: null },
+    ] as unknown as Item[];
+    await a.sync([goa, ...wrong, { ...shop, extra: "<script>" } as Item]);
+    const peek = await peekKeep(a.code, opts(c));
+    expect(peek.ok && byId(peek.items)).toEqual(byId([goa, shop]));
+    const b = await openKeep(a.code, opts(c));
+    expect(byId(await b.sync([]))).toEqual(byId([goa, shop]));
+    expect(b.status().warning).toBe("unreadable");
   });
 
   it("an older copy of a record is noticed and the newer one put back", async () => {

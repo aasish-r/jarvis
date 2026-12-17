@@ -237,12 +237,21 @@
 @media (max-width: 420px) {
   .bring {
     grid-template-columns: 1fr;
+    gap: 8px;
   }
   .bring-way {
     min-height: 0;
     grid-template-columns: 44px 1fr;
     align-items: center;
     column-gap: 10px;
+    row-gap: 0;
+    padding: 9px 12px;
+  }
+  .bring-way b {
+    font-size: 17px;
+  }
+  .bring-way span {
+    font-size: 13.5px;
   }
   .bring-way .bring-icon {
     grid-row: span 2;
@@ -588,4 +597,124 @@ fieldset.start-examples {
 .arrived .j-block {
   flex: none;
   max-width: 60%;
+}
+
+/* What came in from mail or files, in two plain groups, then what couldn't be read. */
+.found {
+  display: grid;
+  gap: 14px;
+}
+.found section {
+  display: grid;
+  gap: 6px;
+}
+.found h3 {
+  font: 650 13px var(--mono);
+  color: var(--soft);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.found-list {
+  display: grid;
+  gap: 6px;
+  padding: 0;
+  list-style: none;
+  font-weight: 600;
+}
+.found-list li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  column-gap: 12px;
+}
+.found-when {
+  font: 400 13px / 1.6 var(--mono);
+  color: var(--soft);
+}
+.unread {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
+.unread-list {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  padding: 0;
+  list-style: none;
+}
+.unread-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 2px solid var(--line);
+  border-radius: var(--r-m);
+}
+.unread-what {
+  display: grid;
+  min-width: 0;
+}
+.unread-list small {
+  font-size: 14px;
+  color: var(--soft);
+}
+.unread-list .j-button {
+  flex: none;
+}
+
+/* Shared from outside: said plainly that it may not be the person's own, and shown as it came. */
+.arrived-maybe {
+  padding: 10px 12px;
+  border-radius: var(--r-s);
+  background: color-mix(in srgb, var(--amber) 20%, var(--paper));
+  font-weight: 550;
+}
+.arrived-text {
+  margin: 0;
+  padding: 10px 14px;
+  border-left: 3px solid var(--line);
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+
+/* "Are these yours?": the first names in them */
+.keep-titles {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 10px 14px;
+  border-radius: var(--r-m);
+  background: var(--raise);
+  box-shadow: inset 0 0 0 1px var(--line);
+  list-style: none;
+  font-weight: 600;
+}
+.keep-titles li:not(.try-quiet) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.keep-empty {
+  padding: 10px 12px;
+  border-radius: var(--r-s);
+  background: color-mix(in srgb, var(--coral) 22%, var(--paper));
+  font-size: 16px;
+}
+
+/* Under "What else is coming?": what still waits */
+.ws-waiting {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+/* The page broke: the way out is still there */
+.broken {
+  display: grid;
+  gap: 16px;
+  max-width: 520px;
+  margin: 0 auto;
+  padding: 40px 22px;
 }

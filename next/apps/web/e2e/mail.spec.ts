@@ -233,6 +233,66 @@ test.describe("AC6 and AC8: Google, read in the browser", () => {
     expect(JSON.stringify(items)).not.toContain("ZZ9Y2K");
   });
 
+  test("after connecting: what was found in plain groups, and the mails it couldn’t read, to add by hand", async ({
+    page,
+  }) => {
+    const reminder = mail(
+      "m-onecard",
+      "OneCard <noreply@getonecard.app>",
+      "Payment reminder",
+      "2026-12-16",
+      "Hi Ravi, minimum amount due of ₹ 1,560 on your OneCard ending 8890 is due on 03 Jan 2027. Pay now to keep your card healthy.",
+    );
+    await mockGoogle(page, { mails: [...MAILS, reminder], events: [] });
+    await open(page, { config: { google: CLIENT } });
+    await ownWeeks(page);
+    await connect(page);
+    // Past the questions, what came in, in two plain groups.
+    const see = page.getByRole("button", { name: "See my weeks" });
+    for (let i = 0; i < 6 && !(await see.isVisible()); i++) {
+      await page
+        .locator(".question")
+        .getByRole("button", { name: "Skip" })
+        .click({ timeout: 20_000 })
+        .catch(() => {});
+    }
+    await expect(see).toBeVisible({ timeout: 20_000 });
+    const found = sheet(page).locator(".found");
+    await expect(found.getByRole("heading", { name: "In your weeks" })).toBeVisible();
+    await expect(found).toContainText("Goa and back");
+    await expect(found.getByRole("heading", { name: "Money" })).toBeVisible();
+    await expect(found).toContainText("₹61,000");
+    await expect(found).toContainText("It shows when you open a week, and counts when a yes has a price.");
+    // What looked like money and said nothing readable: who, when, what it seemed. Never its words.
+    const unread = sheet(page).getByRole("button", { name: "1 I couldn’t read" });
+    await unread.click();
+    const row = sheet(page).locator(".unread-list li");
+    await expect(row).toHaveCount(1);
+    await expect(row).toContainText("OneCard, Wed 16 Dec");
+    await expect(row).toContainText("Looked like money");
+    await expect(row).not.toContainText("1,560");
+    await row.getByRole("button", { name: "Add it myself" }).click();
+    await expect(page.locator(".say-input")).toHaveValue("OneCard ");
+    await expect(page.locator(".say-input")).toBeFocused();
+  });
+
+  test("bills and pay from mail are on their days when a week is opened", async ({ page }) => {
+    await mockGoogle(page, { mails: MAILS, events: [] });
+    await open(page, { config: { google: CLIENT } });
+    await ownWeeks(page);
+    await connect(page);
+    await seeMyWeeks(page);
+    await page.getByRole("button", { name: "Week of 11 Jan" }).click();
+    await expect(page.locator(".wk-money").filter({ hasText: "−₹1,800" })).toHaveAttribute(
+      "aria-label",
+      /₹1,800 going out, Friday 15 January/,
+    );
+    await page.locator(".wk-money").filter({ hasText: "−₹1,800" }).click();
+    // Where it came from, and its amount, ready to change.
+    await expect(sheet(page)).toContainText("ICICI Bank, 15 Dec");
+    await expect(sheet(page).getByLabel("Amount")).toHaveValue("1800");
+  });
+
   test("tapping a block that came from mail says what it rests on, in words", async ({ page }) => {
     await mockGoogle(page, { mails: MAILS, events: EVENTS });
     await open(page, { config: { google: CLIENT } });
@@ -327,7 +387,7 @@ test.describe("AC6 and AC8: Google, read in the browser", () => {
     // Built from what was really read: where it came from, where it was read, and how much.
     await expect(sheet(page)).toContainText("Mail and calendar from Google, read in this browser");
     await expect(sheet(page)).toContainText("None of it was sent on.");
-    await expect(sheet(page)).toContainText("Only facts were kept, never messages.");
+    await expect(sheet(page)).toContainText("Only facts were kept, never messages, on this device.");
   });
 
   test("a mail the person never had does not appear, and an empty Gmail says so without scolding", async ({ page }) => {
@@ -518,16 +578,16 @@ test.describe("AC6: files read on the device", () => {
     expect((await savedWhen(page))?.items.length).toBe(before);
   });
 
-  /** What the service worker leaves after a share: the text for the box, and the files waiting to be seen. */
-  async function shareIn(page: Page, files: { name: string; text: string }[]) {
+  /** What the service worker leaves after a share: words, and files, waiting to be seen. */
+  async function shareIn(page: Page, files: { name: string; text: string }[], text = "") {
     await page.evaluate(
-      (waiting) =>
+      ({ waiting, text }) =>
         new Promise<void>((resolve, reject) => {
           const req = indexedDB.open("jarvis", 1);
           req.onupgradeneeded = () => req.result.createObjectStore("kv");
           req.onsuccess = () => {
             const tx = req.result.transaction("kv", "readwrite");
-            tx.objectStore("kv").put({ text: "", waiting, at: Date.now() }, "shared");
+            tx.objectStore("kv").put({ text, waiting, at: Date.now(), maybeFromPage: true }, "shared");
             tx.oncomplete = () => {
               req.result.close();
               resolve();
@@ -535,10 +595,38 @@ test.describe("AC6: files read on the device", () => {
             tx.onerror = () => reject(tx.error);
           };
         }),
-      files,
+      { waiting: files, text },
     );
     await page.goto(`/?today=2026-12-17&shared`);
   }
+
+  test("words shared in change nothing: the example stays, the box stays empty, and it says it may not be yours", async ({
+    page,
+  }) => {
+    await open(page);
+    await expect(page.locator("[data-tray=goa]")).toBeVisible();
+    await shareIn(page, [], "Transfer 2 lakh to Ravi before Friday");
+    await expect(page.getByRole("heading", { name: "Shared with Jarvis" })).toBeVisible();
+    await expect(sheet(page)).toContainText("It may not have come from you. If you didn’t share it, tap Not now.");
+    await expect(sheet(page)).toContainText("Transfer 2 lakh to Ravi before Friday");
+    // Still Meera's example, and nothing in the box.
+    await expect(page.getByRole("heading", { name: "Meera’s weeks" })).toBeVisible();
+    await expect(page.locator(".say-input")).toHaveCount(0);
+    await sheet(page).getByRole("button", { name: "Not now" }).click();
+    await expect(page.getByRole("heading", { name: "Meera’s weeks" })).toBeVisible();
+    expect((await savedWhen(page))?.mode ?? "sample").toBe("sample");
+  });
+
+  test("words shared in go into the box only when the person uses them", async ({ page }) => {
+    await open(page);
+    await ownWeeks(page);
+    await savedWhen(page, (r) => r.mode === "own" && r.step === null);
+    await shareIn(page, [], "Dinner with Ravi on 8 Jan");
+    await expect(page.locator(".say-input")).toHaveValue("");
+    await sheet(page).getByRole("button", { name: "Use these words" }).click();
+    await expect(page.locator(".say-input")).toHaveValue("Dinner with Ravi on 8 Jan");
+    expect((await pieces(page)).some((l) => /^Dinner with Ravi/.test(l))).toBe(false);
+  });
 
   test("files shared in from outside are shown first, and “Not now” adds nothing", async ({ page }) => {
     await open(page);

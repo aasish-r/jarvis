@@ -41,7 +41,7 @@ test.describe("AC1: the first thing seen is a try", () => {
     page,
   }) => {
     await keysOn(page, "goa", 3);
-    await expect(headline(page)).toHaveText("That’s Kiln install.");
+    await expect(headline(page)).toHaveText("You’d miss Kiln install.");
     // Focus has moved to the answer, so the next key decides.
     await expect(yes(page)).toBeFocused();
   });
@@ -128,7 +128,7 @@ test.describe("AC3: what a yes takes, then Yes, No and undo", () => {
     await tapOn(page, "goa", "2027-01-16");
     await no(page).click();
     await tapOn(page, "goa", "2027-01-09");
-    await expect(headline(page)).toHaveText("That’s Kiln install.");
+    await expect(headline(page)).toHaveText("You’d miss Kiln install.");
     await expect(yes(page)).toHaveText("Yes anyway");
   });
 });

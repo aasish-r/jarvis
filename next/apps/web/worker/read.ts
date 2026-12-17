@@ -4,7 +4,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { answerRead, MAX_BODY, readCapped } from "reading/server";
 import { isLocal } from "vault/server";
 import { type Env, json } from "./env.ts";
-import { counter, guardFor } from "./limits.ts";
+import { counter } from "./limits.ts";
 
 export async function read(req: Request, env: Env): Promise<Response> {
   if (req.method !== "POST") return json(405, { error: "unavailable" });
@@ -15,7 +15,6 @@ export async function read(req: Request, env: Env): Promise<Response> {
   const answer = await answerRead(raw, {
     codes: env.INVITE_CODES,
     local: isLocal(req.url),
-    guard: guardFor(req, env),
     claude: env.ANTHROPIC_API_KEY
       ? new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, logLevel: "off", timeout: 30_000, maxRetries: 1 })
       : null,

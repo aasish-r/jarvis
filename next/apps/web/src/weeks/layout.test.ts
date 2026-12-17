@@ -91,6 +91,43 @@ describe("rows", () => {
     ];
     const [first] = rows(pieces, range);
     expect(first?.boxes.filter((b) => b.kind !== "empty")).toEqual([]);
+    // Money is not drawn, but its week holds it on its day, to list when the week is opened.
+    expect(first?.money.map((p) => [p.item.id, p.from])).toEqual([["p", "2026-12-16"]]);
+  });
+
+  it("lists bills and pay in the week of their day, in day order", () => {
+    const bill = { ...want("bill", "2026-12-24"), hours: 0, amount: -1800 };
+    const pay = { ...want("pay", "2026-12-21"), hours: 0, amount: 61000 };
+    const rent = { ...want("rent", "2026-12-16"), hours: 0, amount: -22000 };
+    const [a, b] = draw([bill, pay, rent]);
+    expect(a?.money.map((p) => p.item.id)).toEqual(["rent"]);
+    expect(b?.money.map((p) => p.item.id)).toEqual(["pay", "bill"]);
+  });
+
+  it("says how many things stack on one day, so the row can grow to keep each readable", () => {
+    // A plan Saturday to Monday, a trip being tried on the same weekend, and a run under them on Sunday.
+    const piece = (id: string, from: string, to: string, hours?: number): Piece => ({
+      key: `${id}@${from}`,
+      item: { ...want(id, from, to), ...(hours ? { hours } : {}) },
+      want: id,
+      from,
+      to,
+      was: from,
+      state: "stays",
+    });
+    const [first, second] = rows(
+      [
+        piece("wedding", "2026-12-19", "2026-12-21"),
+        piece("trip", "2026-12-19", "2026-12-20"),
+        piece("run", "2026-12-20", "2026-12-20", 2),
+      ],
+      range,
+    );
+    expect(first?.lanes).toBe(3);
+    // The plan carries on into Monday: one lane there, its end and its start both open.
+    expect(second?.lanes).toBe(1);
+    expect(first?.boxes.find((b) => b.piece?.item.id === "wedding")?.open).toEqual({ start: false, end: true });
+    expect(second?.boxes.find((b) => b.piece?.item.id === "wedding")?.open).toEqual({ start: true, end: false });
   });
 
   it("draws the unknown-day dot only where nothing is known", () => {

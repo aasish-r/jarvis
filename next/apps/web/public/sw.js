@@ -79,8 +79,10 @@ async function asset(req) {
  * - The referrer names the page that posted, unless that page hid it, so it can only say no, never yes.
  * - Only a navigation reaches here from outside: another site's `fetch` is never handed to this worker.
  *
- * None of these can prove a share came from the person, so nothing shared is ever taken in here: it waits, and the
- * app shows it and asks before adding anything.
+ * None of these can prove a share came from the person: a page that hides its referrer sends none of them. So every
+ * share is treated as if a page might have sent it. Nothing shared is taken in here, and the record says so
+ * (`maybeFromPage`): the app shows it as something shared, says it may not have come from the person, and changes
+ * nothing (not the weeks, not the box, not which weeks are open) until the person chooses.
  */
 function fromAnotherSite(req) {
   if (req.mode !== "navigate") return true;
@@ -112,9 +114,8 @@ async function share(req) {
       if (typeof f === "string" || f.size > 5_000_000) continue;
       waiting.push({ name: f.name || "shared", text: await f.text() });
     }
-    // Files wait for the person: the app shows them and adds them only when asked. The text goes to the box,
-    // where nothing happens until the person sends it.
-    if (text || waiting.length) await put("shared", { text, waiting, at: Date.now() });
+    // Text and files both wait for the person: the app shows them and does nothing with them until asked.
+    if (text || waiting.length) await put("shared", { text, waiting, at: Date.now(), maybeFromPage: true });
   } catch {
     // Nothing readable was shared: open the app as it is.
   }

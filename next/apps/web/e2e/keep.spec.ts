@@ -134,7 +134,9 @@ test.describe("AC9: keeping needs no account", () => {
       await other.goto(START + new URL(link).hash);
       // Before anything opens: what is inside, and who can see it.
       await expect(other.getByRole("heading", { name: "Are these yours?" })).toBeVisible({ timeout: 15_000 });
-      await expect(other.locator(".ws-sheet")).toContainText("Weeks with 1 thing, last changed today.");
+      // The count, when, and the names in them, so the person can tell whether these are theirs.
+      await expect(other.locator(".ws-sheet")).toContainText("Weeks with 1 thing, last changed today:");
+      await expect(other.locator(".keep-titles")).toContainText(MARK);
       await expect(other.locator(".ws-sheet")).toContainText("Whoever has this link sees everything in them");
       await theyAreMine(other);
       await expect(other.getByRole("heading", { name: "Your weeks" })).toBeVisible({ timeout: 15_000 });
@@ -143,6 +145,41 @@ test.describe("AC9: keeping needs no account", () => {
       // The code left the address.
       expect(await other.evaluate(() => location.hash)).toBe("");
       expect(other.url()).not.toContain("keep=");
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  test("a link to empty weeks says to open them only if you made them", async ({ page, browser }) => {
+    await open(page, { invite: true });
+    const { link } = await keepFrom(page);
+    await page.getByRole("button", { name: "Done" }).click();
+    await page
+      .getByLabel(new RegExp(`^${MARK}, `))
+      .first()
+      .click();
+    await sheet(page)
+      .getByRole("button", { name: /^Remove / })
+      .first()
+      .click();
+    await expect.poll(async () => (await pieces(page)).some((l) => l.startsWith(MARK))).toBe(false);
+    await page.getByRole("button", { name: "Kept" }).click();
+    await expect
+      .poll(
+        async () => {
+          await wake(page);
+          return sheet(page).innerText();
+        },
+        { timeout: 20_000 },
+      )
+      .toMatch(/In step, /);
+    const { ctx, other } = await otherDevice(page, browser);
+    try {
+      await other.goto(START + new URL(link).hash);
+      await expect(other.getByRole("heading", { name: "Are these yours?" })).toBeVisible({ timeout: 15_000 });
+      await expect(other.locator(".keep-empty")).toHaveText(
+        "Nothing is in these weeks yet. Only open them if you made them.",
+      );
     } finally {
       await ctx.close();
     }
@@ -326,6 +363,92 @@ test.describe("AC9: keeping needs no account", () => {
       await other.getByRole("button", { name: "Kept" }).click();
       await other.getByRole("button", { name: "Show the code" }).click();
       expect((await other.locator(".keep-code [aria-hidden]").innerText()).replace(/[\s-]/g, "")).toBe(mine);
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  test("a reload while the weeks are still coming down changes nothing on this device, and nothing of its goes", async ({
+    page,
+    browser,
+  }) => {
+    await open(page, { invite: true });
+    const { link } = await keepFrom(page);
+    const { ctx, other } = await otherDevice(page, browser);
+    try {
+      await open(other, { invite: true });
+      await startOwn(other);
+      await say(other, "Dentist on 12 Jan");
+      await finishStarting(other);
+      await savedWhen(other, (r) => r.items.length > 0 && r.step === null);
+      await other.goto("about:blank");
+      await other.goto(START + new URL(link).hash);
+      await expect(other.getByRole("heading", { name: "Are these yours?" })).toBeVisible({ timeout: 15_000 });
+      const posts: string[] = [];
+      other.on("request", (r) => r.method() === "POST" && posts.push(r.url()));
+      await other.route("**/records?since=*", () => {}); // never answered
+      await other.getByRole("button", { name: "Yes, open them" }).click();
+      await expect(sheet(other)).toContainText("Opening your weeks");
+      await other.goto("about:blank");
+      await other.unroute("**/records?since=*");
+      await other.goto(START);
+      await expect.poll(async () => (await pieces(other)).some((l) => l.startsWith("Dentist"))).toBe(true);
+      await expect(other.getByRole("button", { name: "Keep these weeks" })).toBeVisible();
+      await wake(other);
+      await other.waitForTimeout(1500);
+      expect(posts).toEqual([]);
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  test("opening other weeks while this device’s own keep is still syncing stays opened after a reload", async ({
+    page,
+    browser,
+  }) => {
+    await open(page, { invite: true });
+    const { link } = await keepFrom(page);
+    const { ctx, other } = await otherDevice(page, browser);
+    try {
+      await open(other, { invite: true });
+      await startOwn(other);
+      await say(other, "Dentist on 12 Jan");
+      await finishStarting(other);
+      await other.getByRole("button", { name: "Keep these weeks" }).click();
+      await other.getByRole("button", { name: "Keep them" }).click();
+      await expect(other.getByRole("heading", { name: "Your weeks are kept" })).toBeVisible({ timeout: 15_000 });
+      await other.getByRole("button", { name: "Show the code" }).click();
+      const own = (await other.locator(".keep-code [aria-hidden]").innerText()).replace(/[\s-]/g, "");
+      // The page opens again with the link, and its own keep's sync is slow to answer.
+      let first = true;
+      await other.route("**/records?since=*", async (route) => {
+        if (first) {
+          first = false;
+          await new Promise((r) => setTimeout(r, 5000));
+        }
+        await route.continue().catch(() => {});
+      });
+      await other.goto("about:blank");
+      await other.goto(START + new URL(link).hash);
+      await theyAreMine(other);
+      await expect
+        .poll(async () => (await pieces(other)).some((l) => l.startsWith(MARK)), { timeout: 15_000 })
+        .toBe(true);
+      await other.waitForTimeout(6000); // the slow answer lands
+      await other.reload();
+      await wake(other);
+      await other.waitForTimeout(2500);
+      const now = await pieces(other);
+      expect(now.some((l) => l.startsWith(MARK))).toBe(true);
+      expect(now.some((l) => l.startsWith("Dentist"))).toBe(false);
+      // This device's own keep is whole: another device opens it and finds the dentist, and only that.
+      await page.goto("about:blank");
+      await page.goto(`${START}#keep=${own}`);
+      await theyAreMine(page);
+      await expect
+        .poll(async () => (await pieces(page)).some((l) => l.startsWith("Dentist")), { timeout: 15_000 })
+        .toBe(true);
+      expect((await pieces(page)).some((l) => l.startsWith(MARK))).toBe(false);
     } finally {
       await ctx.close();
     }
@@ -579,6 +702,50 @@ test.describe("reload and offline", () => {
     await page.locator(".say-input").fill("Something I have not decided to add");
     await page.waitForTimeout(500);
     expect(await everythingStored(page)).not.toContain("not decided");
+  });
+
+  test("if the page breaks, “Save a copy” and “Delete everything” are still there", async ({ page }) => {
+    await open(page);
+    await startOwn(page);
+    await say(page, `${MARK} on 6 Feb`);
+    await finishStarting(page);
+    await savedWhen(page, (r) => r.items.length > 0 && r.step === null);
+    // Something the weeks can't draw: a title that isn't words.
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve, reject) => {
+          const req = indexedDB.open("jarvis", 1);
+          req.onerror = () => reject(req.error);
+          req.onsuccess = () => {
+            const tx = req.result.transaction("kv", "readwrite");
+            const kv = tx.objectStore("kv");
+            const got = kv.get("saved");
+            got.onsuccess = () => {
+              const rec = got.result;
+              rec.items.push({ id: "odd", of: null, title: { x: 1 }, when: { from: "2027-01-09" }, yes: true });
+              kv.put(rec, "saved");
+            };
+            tx.oncomplete = () => {
+              req.result.close();
+              resolve();
+            };
+          };
+        }),
+    );
+    page.on("pageerror", () => {});
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "Something on this page broke" })).toBeVisible({ timeout: 15_000 });
+    const download = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Save a copy" }).click();
+    const file = await download;
+    expect(file.suggestedFilename()).toBe("jarvis-weeks-2026-12-17.json");
+    const { readFile } = await import("node:fs/promises");
+    expect(await readFile((await file.path()) as string, "utf8")).toContain(MARK);
+    await page.getByRole("button", { name: "Delete everything" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Delete everything" }).click();
+    await expect(page.getByRole("heading", { name: "Meera’s weeks" })).toBeVisible({ timeout: 15_000 });
+    const left = await everythingStored(page);
+    expect(left).not.toContain(MARK);
   });
 
   test("a deleted-everything browser reloads as a first visit", async ({ page }) => {

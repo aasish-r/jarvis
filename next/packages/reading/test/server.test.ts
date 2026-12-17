@@ -111,22 +111,16 @@ describe("POST /api/read", () => {
     expect((await answerRead(body({ code: "test" }), { ...short, local: true })).status).toBe(200);
   });
 
-  it("slows down wrong codes from one address, even when the next one is right", async () => {
-    const misses: number[] = [];
-    let blocked = false;
+  it("never turns away a right code, however many wrong ones came first", async () => {
     const f = fake(gym);
-    const guard = {
-      blocked: async () => blocked,
-      missed: async () => {
-        misses.push(1);
-        if (misses.length >= 3) blocked = true;
-      },
-    };
-    for (const code of ["guess-guess-guess-1", "guess-guess-guess-2", "guess-guess-guess-3"])
-      expect((await answerRead(body({ code }), { ...f.server, guard })).status).toBe(403);
-    expect(await answerRead(body(), { ...f.server, guard })).toEqual({ status: 429, body: { error: "limit" } });
+    for (let i = 0; i < 30; i++)
+      expect(await answerRead(body({ code: `guess-guess-guess-${i}` }), f.server)).toEqual({
+        status: 403,
+        body: { error: "code" },
+      });
     expect(f.sent).toEqual([]);
-    expect(misses.length).toBe(3);
+    expect(f.taken).toEqual([]);
+    expect((await answerRead(body(), f.server)).status).toBe(200);
   });
 
   it("stops reading a body past its cap, chunked or not", async () => {
@@ -165,6 +159,11 @@ describe("POST /api/read", () => {
       "spent 99 on lunch",
       "45$ for the book",
       "call meera on nine eight four five zero one two three four five",
+      "coffee 60 with ravi",
+      "couple of lakhs for the wedding",
+      "the code is four four one two seven seven",
+      "meera dot iyer at gmail dot com",
+      "tees hazaar for the phone",
     ]) {
       const f = fake(gym);
       expect(await answerRead(body({ text }), f.server), text).toEqual({ status: 422, body: { error: "blocked" } });

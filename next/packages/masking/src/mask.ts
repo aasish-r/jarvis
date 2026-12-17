@@ -1,7 +1,8 @@
 // The masked copy: what a sentence looks like when it leaves the device. Amounts, numbers, contacts, codes and
 // names become placeholders such as [[AMT1]]; the real values stay in `values`, in memory on the device.
 import { type DetectorType, detect } from "./detectors.ts";
-import { type Amount, dateLike, findAmounts, spelledNumbers } from "./money.ts";
+import { type Amount, dateLike, findAmounts, numberWord, spelledNumbers, spokenCodes, vagueAmounts } from "./money.ts";
+import { strayNumbers } from "./strict.ts";
 import { base, known } from "./words.ts";
 
 export type Why = "name" | "place" | "amount" | "number" | "contact" | "secret" | "you";
@@ -69,6 +70,7 @@ const RANK: Record<Why, number> = { you: 100, secret: 90, contact: 80, number: 7
 const PLACE_AFTER = new Set(["to", "in", "at", "from", "visit", "visiting", "near", "via", "around"]);
 const NAME_AFTER = new Set([
   "with",
+  "w", // "w ravi", "w/ ravi"
   "meet",
   "meeting",
   "call",
@@ -139,6 +141,8 @@ function wordSpans(text: string, shown: Set<string>, taken: Span[]): Span[] {
     if (!w || taken.some((t) => t.start < end && start < t.end)) continue;
     if (shown.has(base(w))) continue;
     const prev = i > 0 ? (words[i - 1]?.w.toLowerCase() ?? "") : "";
+    // A title is not the name: "dr" stays, "kestrel" after it goes. A number word is the number rule's to judge.
+    if (TITLES.has(w.toLowerCase()) || numberWord(w) !== undefined) continue;
     const capital = w[0] !== w[0]?.toLowerCase();
     const afterTrigger =
       PLACE_AFTER.has(prev) || ((prev === "and" || prev === "&") && lastHidden === i - 2) || NAME_AFTER.has(prev);
@@ -146,8 +150,11 @@ function wordSpans(text: string, shown: Set<string>, taken: Span[]): Span[] {
     const pw = words[i - 1];
     const gapBefore = pw ? text.slice(pw.start + pw.w.length, start) : "";
     const afterHidden = lastHidden === i - 1 && gapBefore === " ";
-    const afterTitle = TITLES.has(prev) && gapBefore === " ";
-    const hide = (!known(w) && (capital || possessive || afterTrigger || afterHidden)) || (afterTitle && !known(w));
+    // "dr sharma", "dr. kestrel", "dr.kestrel"
+    const afterTitle = TITLES.has(prev) && /^\.? ?$/.test(gapBefore) && gapBefore !== "";
+    // The first word of a sentence, typed in lower case, is as likely a name as anything: "ravi bday sat".
+    const opening = /^[\s"'“‘(]*$|[.!?\n]\s*[\s"'“‘(]*$/.test(text.slice(0, start));
+    const hide = !known(w) && (capital || possessive || afterTrigger || afterHidden || afterTitle || opening);
     if (!hide) continue;
     // A name directly after another hidden word joins it: "Ravi Kumar" is one placeholder.
     const before = out[out.length - 1];
@@ -188,23 +195,48 @@ function numberSpans(text: string, taken: { start: number; end: number }[]): Spa
   return out;
 }
 
-/** Detector hits, and phone numbers spelt out in words. */
+const TLD = new Set("com in org net co io edu gov me uk us info biz app dev test ai".split(" "));
+/** Emails read out: "meera dot iyer at gmail dot com". */
+export function spelledEmails(text: string): { start: number; end: number }[] {
+  const re =
+    /[\p{L}\d_+-]+(?:\s+(?:dot|underscore|\.)\s+[\p{L}\d_+-]+)*\s+(?:at|@)\s+([\p{L}\d-]+(?:\s+(?:dot|\.)\s+[\p{L}\d-]+)+)/giu;
+  const out: { start: number; end: number }[] = [];
+  for (const m of text.matchAll(re)) {
+    const tld = (m[1] ?? "").split(/\s+/).at(-1)?.toLowerCase() ?? "";
+    if (TLD.has(tld)) out.push({ start: m.index, end: m.index + m[0].length });
+  }
+  return out;
+}
+
+const overlapsAny = (s: { start: number; end: number }, list: { start: number; end: number }[]) =>
+  list.some((f) => f.start < s.end && s.start < f.end);
+
+/** Detector hits, phone numbers and emails spelt out in words, and codes read out after "code" or "pin". */
 function contacts(text: string): Span[] {
   const found = detect(text).map((d): Span => ({ start: d.start, end: d.end, why: WHY_OF[d.type] }));
-  const spelled = spelledNumbers(text)
-    .filter((s) => !found.some((f) => f.start < s.end && s.start < f.end))
+  const codes = spokenCodes(text).map((s): Span => ({ ...s, why: "secret" }));
+  const spelled = [...spelledNumbers(text), ...spelledEmails(text)]
+    .filter((s) => !overlapsAny(s, found))
     .map((s): Span => ({ ...s, why: "contact" }));
-  return [...found, ...spelled];
+  return [...found, ...codes, ...spelled];
+}
+
+/** Money in figures and in words, and money said with no figure ("a couple of lakhs"). */
+function moneySpans(text: string, skip: Span[]): Span[] {
+  const money = findAmounts(text, skip).map((a): Span => ({ start: a.start, end: a.end, why: "amount", amount: a }));
+  const vague = vagueAmounts(text, [...skip, ...money]).map((v): Span => ({ ...v, why: "amount" }));
+  return [...money, ...vague];
 }
 
 function spansOf(text: string, choices: Choices, shown: Set<string>): Span[] {
   const you = phraseSpans(text, choices.hidden ?? []);
   const found = contacts(text);
-  const money = findAmounts(text, found).map((a): Span => ({ start: a.start, end: a.end, why: "amount", amount: a }));
+  const money = moneySpans(text, found);
   const sure = [...you, ...found, ...money];
   const numbers = numberSpans(text, sure);
-  const names = wordSpans(text, shown, [...sure, ...numbers]);
-  return union([...sure, ...numbers, ...names]);
+  const stray = strayNumbers(text, [...sure, ...numbers]).map((s): Span => ({ ...s, why: "number" }));
+  const names = wordSpans(text, shown, [...sure, ...numbers, ...stray]);
+  return union([...sure, ...numbers, ...stray, ...names]);
 }
 
 /**
@@ -242,8 +274,10 @@ function probe(text: string, spans: Span[]): string {
 /** What `leaks` would find in a probe, as spans to hide. */
 function leftover(text: string): Span[] {
   const found = contacts(text);
-  const money = findAmounts(text, found).map((a): Span => ({ start: a.start, end: a.end, why: "amount" }));
-  return [...found, ...money, ...numberSpans(text, [...found, ...money])];
+  const money = moneySpans(text, found).map(({ amount: _, ...s }): Span => s);
+  const numbers = numberSpans(text, [...found, ...money]);
+  const stray = strayNumbers(text, [...found, ...money, ...numbers]).map((s): Span => ({ ...s, why: "number" }));
+  return [...found, ...money, ...numbers, ...stray];
 }
 
 /** One masking session: the same real value gets the same placeholder in the sentence and in want titles. */
@@ -313,10 +347,5 @@ export function unmask(text: string, values: Map<string, HiddenValue>): string |
  */
 export function leaks(text: string): Why[] {
   const plain = text.replace(PLACEHOLDER, " PH ");
-  const found = detect(plain);
-  const out = new Set<Why>(found.map((d) => WHY_OF[d.type]));
-  if (spelledNumbers(plain).length) out.add("contact");
-  if (findAmounts(plain, found).length) out.add("amount");
-  if (numberSpans(plain, found).length) out.add("number");
-  return [...out];
+  return [...new Set(leftover(plain).map((s) => s.why))];
 }

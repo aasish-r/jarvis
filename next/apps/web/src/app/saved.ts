@@ -2,6 +2,7 @@
 // from what the app really did, so the list it shows can't drift from the truth.
 import type { Day, Item } from "days";
 import type { Segment } from "reading";
+import { itemsOf } from "vault";
 import { get, set } from "./db.ts";
 
 /** What came of a sentence that left for Claude. Recorded as it leaves, then updated when the answer comes. */
@@ -55,6 +56,13 @@ export interface Saved {
   brought: Brought[];
   /** A keep was made or opened on this device. */
   kept?: boolean;
+  /** How: made here, or opened from someone's link (whoever sent it holds the same code). */
+  keptFrom?: "made" | "link";
+  /**
+   * The code of the keep this list came from or was sent to. The list and the keep are stored apart, so this is what
+   * says they belong together: a list that followed other weeks is never sent to this keep.
+   */
+  follows?: string;
   /** Typed things being weighed before they join the weeks, first one on show. A reload brings them back. */
   queue?: Item[];
   /** A yes put on a weekend and not yet answered: the item and the Saturday (null: a price weighed on its own). */
@@ -97,14 +105,8 @@ export function readCopy(text: string): { items: Item[]; currency?: string } | n
   try {
     const j = JSON.parse(text) as { jarvis?: unknown; items?: unknown; currency?: unknown };
     if (j.jarvis !== 1 || !Array.isArray(j.items)) return null;
-    const items = j.items.filter(
-      (i): i is Item =>
-        typeof i === "object" &&
-        i !== null &&
-        typeof (i as Item).id === "string" &&
-        typeof (i as Item).title === "string" &&
-        typeof (i as Item).yes === "boolean",
-    );
+    // The same check a keep's items get: each rebuilt from known fields, anything malformed left out.
+    const { items } = itemsOf(j.items);
     return { items, currency: typeof j.currency === "string" ? j.currency : undefined };
   } catch {
     return null;

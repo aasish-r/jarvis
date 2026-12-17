@@ -95,7 +95,7 @@
 .wk-head,
 .wk-row {
   display: grid;
-  grid-template-rows: var(--wk-h);
+  grid-template-rows: var(--wk-rh);
   align-items: start;
 }
 
@@ -114,6 +114,8 @@
 }
 
 .wk-row {
+  /* A row's height: one line of blocks, more when things stack on one day (set on the row). */
+  --wk-rh: var(--wk-h);
   position: relative;
   margin-bottom: var(--wk-gap);
 }
@@ -132,7 +134,7 @@
   content: "";
   grid-row: 1;
   grid-column: 1 / -1;
-  height: calc(var(--wk-h) + 8px);
+  height: calc(var(--wk-rh) + 8px);
   margin: -4px -6px;
   border-radius: 12px;
   background: color-mix(in srgb, var(--ink) 6%, transparent);
@@ -145,7 +147,7 @@
 
 .wk-cell {
   grid-row: 1;
-  height: var(--wk-h);
+  height: var(--wk-rh);
   margin-inline: 1.5px;
   display: grid;
   place-items: center;
@@ -174,7 +176,7 @@
 }
 .wk-today-end {
   grid-row: 1;
-  height: var(--wk-h);
+  height: var(--wk-rh);
   margin-inline: 1.5px;
   border-radius: 7px;
   box-shadow: 0 0 0 2px var(--ink);
@@ -184,7 +186,7 @@
 
 /* Every box sits in row 1 of its week; lanes stack when things share a day */
 .wk-box {
-  --lh: calc((var(--wk-h) - (var(--lanes) - 1) * 2px) / var(--lanes));
+  --lh: calc((var(--wk-rh) - (var(--lanes) - 1) * 2px) / var(--lanes));
   grid-row: 1;
   align-self: start;
   height: var(--lh);
@@ -225,15 +227,24 @@
   white-space: nowrap;
   padding: 0 2px;
 }
+/* A plan that carries on into the next week: its end points on, and the next week's part takes it up, so the two
+   read as one plan wrapping like a line of text. */
 .wk-open-start {
   border-top-left-radius: 0;
   border-bottom-left-radius: 0;
   margin-left: 0;
+  padding-left: 9px;
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, 6px 50%);
 }
 .wk-open-end {
   border-top-right-radius: 0;
   border-bottom-right-radius: 0;
-  margin-right: 0;
+  margin-right: -4px;
+  padding-right: 9px;
+  clip-path: polygon(0 0, calc(100% - 7px) 0, 100% 50%, calc(100% - 7px) 100%, 0 100%);
+}
+.wk-open-start.wk-open-end {
+  clip-path: polygon(0 0, calc(100% - 7px) 0, 100% 50%, calc(100% - 7px) 100%, 0 100%, 6px 50%);
 }
 
 .wk-empty {
@@ -524,7 +535,7 @@
 /* "When?": every day from today on is a button over its cell */
 .wk-pick {
   grid-row: 1;
-  height: var(--wk-h);
+  height: var(--wk-rh);
   margin-inline: 1.5px;
   border-radius: 7px;
   z-index: 3;
@@ -546,7 +557,7 @@
 /* A week's date: a quiet button that opens the week in place */
 .wk-label--button {
   justify-self: start;
-  height: var(--wk-h);
+  height: var(--wk-rh);
   padding: 0 4px 0 2px;
   margin-left: -2px;
   border-radius: 6px;
@@ -630,9 +641,91 @@
 .wk-aside:empty {
   display: none;
 }
+/* Money on its day in an opened week: words, not a block. It takes no time. */
+.wk-money {
+  min-height: 30px;
+  padding: 0 6px;
+  border-radius: 8px;
+  font: 500 13.5px var(--text);
+  color: var(--soft);
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.wk-money:hover {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+}
 
 .try-change {
   align-self: flex-start;
   font-size: 15px;
   color: var(--soft);
+}
+
+/* How the money line adds up: each part, where it came from, and the sum that is the line */
+.sum {
+  display: grid;
+  gap: 8px;
+}
+.sum-parts {
+  display: grid;
+  gap: 2px;
+  padding: 0;
+  list-style: none;
+}
+.sum-part {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 2px 12px;
+  width: 100%;
+  min-height: var(--tap);
+  padding: 6px 8px;
+  border-radius: 10px;
+  text-align: left;
+  cursor: pointer;
+}
+.sum-part:disabled {
+  cursor: default;
+  color: inherit;
+  opacity: 1;
+}
+.sum-part:not(:disabled):hover,
+.sum-part[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+}
+.sum-title {
+  font-weight: 650;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.sum-part > small {
+  grid-column: 1 / -1;
+  font-size: 13.5px;
+  color: var(--soft);
+}
+.sum-effect {
+  font: 600 14px var(--mono);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+.sum-total {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 0;
+  padding: 8px 8px 0;
+  border-top: 2px solid var(--ink);
+  font-weight: 650;
+}
+.sum-figure {
+  font: 700 15px var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+.sum-edit {
+  display: grid;
+  gap: 10px;
+  padding: 6px 8px 12px;
 }

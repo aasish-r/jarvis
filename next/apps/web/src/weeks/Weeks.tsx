@@ -6,7 +6,7 @@ import { motion, type Transition } from "motion/react";
 import { type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode, useCallback } from "react";
 import { blockClass } from "../ui/Block.tsx";
 import { type Box, headerTemplate, type Row } from "./layout.ts";
-import { dayLong, dayWords, short, spanWords, weekendWords } from "./words.ts";
+import { cash, dayLong, dayWords, short, signed, spanWords, weekendWords } from "./words.ts";
 import "./weeks.css";
 
 /** Springs, not easings: quick to settle, a little give at the end. */
@@ -134,7 +134,7 @@ function WeekRow({
       data-sat={row.saturday}
       data-over={here || undefined}
       data-holding={holding || undefined}
-      style={{ gridTemplateColumns: row.template }}
+      style={rowStyle(row)}
     >
       {label}
       {row.weekdayCol.map((c, i) => {
@@ -203,6 +203,25 @@ function WeekRow({
   );
 }
 
+/** Lanes no thinner than a line of small type: a row with three things on a day grows to hold them. */
+const LANE = 19;
+function rowStyle(row: Row): CSSProperties {
+  const style: Record<string, string> = { gridTemplateColumns: row.template };
+  if (row.lanes > 1) style["--wk-rh"] = `max(var(--wk-h), ${row.lanes * LANE + (row.lanes - 1) * 2}px)`;
+  return style as CSSProperties;
+}
+
+/** "Salary +₹61,000", "Card bill −₹18,430", "ICICI Bank account ••5530 had ₹41,260". */
+function moneyWords(p: Piece): { shown: string; said: string } {
+  const a = p.item.amount;
+  if (typeof a !== "number") return { shown: p.item.title, said: p.item.title };
+  if (p.item.have) return { shown: `${p.item.title} had ${cash(a)}`, said: `${p.item.title} had ${cash(a)}` };
+  return {
+    shown: `${p.item.title} ${signed(a)}`,
+    said: `${p.item.title}, ${cash(Math.abs(a))} ${a < 0 ? "going out" : "coming in"}`,
+  };
+}
+
 /**
  * One week opened in place: a line a day, each block with its name and its hours. The blocks are the same
  * layout elements as in the closed row, so they glide from their cells to their lines and back.
@@ -234,7 +253,8 @@ function OpenWeek({
       >
         {row.days.map((day, i) => {
           const here = shown.filter((b) => b.from === day);
-          const on = row.boxes.some((b) => b.piece && b.from <= day && b.to >= day);
+          const money = row.money.filter((p) => p.from === day);
+          const on = row.boxes.some((b) => b.piece && b.from <= day && b.to >= day) || money.length > 0;
           return (
             <li
               key={day}
@@ -247,6 +267,20 @@ function OpenWeek({
                 {here.map((b) => (
                   <Block key={b.id} box={{ ...b, named: true }} order={order} line {...rest} only={null} />
                 ))}
+                {money.map((p) => {
+                  const w = moneyWords(p);
+                  return (
+                    <button
+                      key={p.key}
+                      type="button"
+                      className="wk-money"
+                      aria-label={`${w.said}, ${dayLong(day)}`}
+                      onClick={(e) => rest.onPiece?.(p, e.detail === 0)}
+                    >
+                      {w.shown}
+                    </button>
+                  );
+                })}
                 {!on && (
                   <span className="wk-day__none">
                     <span className="j-hidden">Nothing I know of</span>

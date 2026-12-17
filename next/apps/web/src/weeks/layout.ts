@@ -51,15 +51,28 @@ export interface Row {
   today: number;
   /** Days with something drawn on them, Monday first: their "nothing I know of" dot is not drawn. */
   busy: boolean[];
+  /** The most things stacked on one day: the row grows so each stays readable. */
+  lanes: number;
+  /** Money on its day (a bill, a pay, a balance read). Not drawn in the row: an opened week lists it, quietly. */
+  money: Piece[];
 }
 
-/** Things that take no time and carry money (pay, rent) are not drawn: money shows only when a choice has a price. */
-const drawn = (p: Piece) => p.state !== "lost" && !(p.item.hours === 0 && p.item.amount != null);
+/** Things that take no time and carry money (pay, rent, a balance) take no room in the weeks. */
+const isMoney = (p: Piece) => p.item.hours === 0 && p.item.amount != null;
+/** Drawn: everything that takes time. Money is listed in an opened week instead, and counts when a yes has a price. */
+const drawn = (p: Piece) => p.state !== "lost" && !isMoney(p);
 
 export function rows(pieces: Piece[], range: Range, tryingId?: string): Row[] {
   const out: Row[] = [];
   const shown = pieces.filter(drawn);
-  for (let m = num(range.from); m <= num(range.to); m += 7) out.push(row(m, shown, range, tryingId));
+  const money = pieces.filter((p) => p.state !== "lost" && isMoney(p));
+  for (let m = num(range.from); m <= num(range.to); m += 7) {
+    const r = row(m, shown, range, tryingId);
+    r.money = money
+      .filter((p) => num(p.from) >= m && num(p.from) <= m + 6)
+      .sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : a.key < b.key ? -1 : 1));
+    out.push(r);
+  }
   return out;
 }
 
@@ -175,6 +188,8 @@ function row(m: number, pieces: Piece[], range: Range, tryingId?: string): Row {
     boxes,
     today: t >= 0 && t < 7 ? t : -1,
     busy: days.map((_, d) => covered(d) || (byDay[d]?.length ?? 0) > 0),
+    lanes: Math.max(1, ...boxes.map((b) => b.lanes)),
+    money: [],
   };
 }
 

@@ -1,7 +1,7 @@
 // What moves, what loses its place and what the money says. Pure code: no clock, no network, no model.
 // The rules in plain words are in this package's README; keep the two in step.
 import { iso, monday, num } from "./dates.ts";
-import { moneyFor, payDayOf } from "./money.ts";
+import { moneyFor, moneyForEach, payDayOf } from "./money.ts";
 import { type Occ, occurrences, partDay, ruleOf, spanOf, wantDate, wantOf, wholeDay } from "./occur.ts";
 import type { Day, Item, Money, Piece, Squeeze, Verdict, Weeks } from "./types.ts";
 import { headline, moneyHeadline } from "./words.ts";
@@ -351,19 +351,25 @@ export function everyWeekend(items: Item[], trying: Item, range: Range, days?: n
   const b0 = num(range.to);
   // A want whose pieces hang on its date changes weeks far from the weekend, so it needs the whole range.
   const wide = items.some((i) => i.of === trying.id);
-  const money = new Map<string, Money | null>();
-  const out: Weekend[] = [];
+  const tries: { from: number; sun: number; t: Item }[] = [];
   for (let sun = monday(a0 + len - 1) + 6; sun <= b0; sun += 7) {
     const from = sun - len + 1;
     if (from < a0) continue;
-    const t: Item = { ...trying, when: { from: iso(from), to: iso(sun) } };
+    tries.push({ from, sun, t: { ...trying, when: { from: iso(from), to: iso(sun) } } });
+  }
+  // The money looks as far as each weekend's trip, so it is worked out per weekend from one reading of the money.
+  const money = moneyForEach(
+    items,
+    range.today,
+    tries.map((x) => x.t),
+  );
+  const out: Weekend[] = [];
+  tries.forEach(({ from, sun, t }, k) => {
     const sub: Range = wide
       ? range
       : { today: range.today, from: iso(Math.max(monday(from), num(range.from))), to: iso(sun) };
-    const pay = payDayOf(t, range.today) ?? "";
-    if (!money.has(pay)) money.set(pay, moneyFor(items, range.today, t));
-    const { weeks, ...v } = judge(items, t, sub, money.get(pay), false);
+    const { weeks, ...v } = judge(items, t, sub, money[k] ?? null, false);
     out.push({ ...v, from: iso(from), to: iso(sun), clash: weeks.clash });
-  }
+  });
   return out;
 }

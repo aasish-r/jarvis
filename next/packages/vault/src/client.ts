@@ -5,6 +5,7 @@ import { b64u, sha256, utf8 } from "./bytes.ts";
 import { checkCode, makeCode } from "./code.ts";
 import { deriveKeys, type Keys, prove, recordId } from "./keys.ts";
 import { lock, type Plain, tooBig, unlock } from "./seal.ts";
+import { itemOf } from "./shape.ts";
 import type {
   Keep,
   KeepCode,
@@ -34,6 +35,7 @@ export const FAILURE_TEXT: Record<KeepFailure, string> = {
   offline: "Can’t reach the keep right now. Nothing here is lost; try again in a moment.",
   clock: "This device’s clock is far off. Set it right and try again.",
   busy: "Too many tries just now. Wait a minute and try again.",
+  today: "This invite has made all the keeps it can today. Try again tomorrow.",
   server: "Something went wrong on our side. Nothing here is lost.",
   replace: "This device already keeps other weeks. Open them with their own code, or replace them here.",
 };
@@ -46,6 +48,8 @@ export const WARNING_TEXT: Record<KeepWarning, string> = {
   full: "Your keep is full, so the newest changes stay on this device only.",
   "too-big": "One item is too big to keep. It stays on this device.",
   missing: "This keep isn’t on the server any more. Everything is still on this device.",
+  unreadable: "Something in these weeks couldn’t be read, so I left it out.",
+  elsewhere: "Other weeks were opened in this browser, in another tab. Reload this page to see them.",
 };
 
 /** What this device remembers about one item. */
@@ -83,8 +87,10 @@ interface State {
   synced: number | null;
   offline: boolean;
   warning: KeepWarning | null;
-  /** Opened from a code and not synced yet: the first sync sends only what the person chose to bring. */
+  /** The app has not yet built its list on this keep's: nothing the device holds may be sent to it as it is. */
   fresh?: true;
+  /** Made on this device, or opened from a code someone else may hold too. */
+  from?: "made" | "link";
 }
 
 export function memoryStore(): KeepStore {
@@ -148,6 +154,12 @@ async function request(ctx: Ctx, method: string, path: string, payload?: unknown
       }
     }
     if (res.status === 429) {
+      // A cap for the day won't lift in a few seconds: say so at once instead of trying again.
+      const why = (await res
+        .clone()
+        .json()
+        .catch(() => ({}))) as { error?: unknown };
+      if (why.error === "today") throw fail("today");
       last = "busy";
       continue;
     }
@@ -158,6 +170,14 @@ async function request(ctx: Ctx, method: string, path: string, payload?: unknown
     return res;
   }
   throw fail(last);
+}
+
+/** The record's contents with a well-shaped item, or null. A deletion (`item: null`) is fine. */
+function wellShaped(p: Plain): Plain | null {
+  if (typeof p !== "object" || p === null || typeof p.i !== "string" || !Number.isFinite(p.t)) return null;
+  if (p.item === null) return { i: p.i, t: p.t, item: null };
+  const item = itemOf(p.item);
+  return item && item.id === p.i ? { i: p.i, t: p.t, item } : null;
 }
 
 function emptyState(code: KeepCode): State {
@@ -175,10 +195,28 @@ async function loadState(store: KeepStore): Promise<State | null> {
   }
 }
 
-function makeKeep(ctx: Ctx, first: State, bring: Item[] = []): Keep {
+/** Which keep a store belongs to now. A keep another one took over from may finish its work but never write here. */
+const owners = new WeakMap<KeepStore, object>();
+
+/** `opening`: not this device's keep yet. It becomes so, in one step, when its list has come down. */
+function makeKeep(ctx: Ctx, first: State, opening?: { bring: Item[] }): Keep {
   let st = first;
   let queue: Promise<unknown> = Promise.resolve();
-  const save = () => ctx.opts.store.set(STORE_KEY, JSON.stringify(st));
+  const me = {};
+  const { store } = ctx.opts;
+  let waiting = Boolean(opening);
+  const bring = opening?.bring ?? [];
+  if (!waiting) owners.set(store, me);
+  /** False when another keep took this store over: in this page, or in another tab. */
+  const mine = async () => owners.get(store) === me && (await loadState(store))?.code === st.code;
+  const save = async () => {
+    if (!waiting && (await mine()) && owners.get(store) === me) await store.set(STORE_KEY, JSON.stringify(st));
+  };
+  const claim = async () => {
+    waiting = false;
+    owners.set(store, me);
+    await store.set(STORE_KEY, JSON.stringify(st));
+  };
   const now = ctx.opts.now ?? Date.now;
   const tick = () => {
     st.clock = Math.max(now(), st.clock + 1);
@@ -239,7 +277,13 @@ function makeKeep(ctx: Ctx, first: State, bring: Item[] = []): Keep {
       warn("changed-on-server");
       return;
     }
-    const { n, plain } = opened;
+    // Opened with the code, but whoever holds the code wrote it: check its shape before the app sees it.
+    const plain = wellShaped(opened.plain);
+    if (!plain) {
+      warn("unreadable");
+      return;
+    }
+    const { n } = opened;
     st.clock = Math.max(st.clock, plain.t);
     const h = await hashOf(plain.item);
     const e = st.items[plain.i];
@@ -360,19 +404,18 @@ function makeKeep(ctx: Ctx, first: State, bring: Item[] = []): Keep {
     return clash;
   }
 
-  /** The first result of a freshly opened keep has been handed to the app. */
-  let joined = false;
+  /** The app has been handed this keep's own list, so what it gives back was built on it. */
+  let joined = !st.fresh;
 
   async function run(given: Item[], seen: number, after: boolean): Promise<Item[]> {
-    // A keep opened from a code joins only what the person chose to bring, never whatever the device had. That holds
-    // for every call made before the app was handed the keep's own list, queued ones included, and, since the mark is
-    // stored, across a reload in between.
-    // What the keep already knows may come along; anything else on this device stays here.
+    if (!waiting && !(await mine())) {
+      st.warning = "elsewhere";
+      return given;
+    }
+    // Until the app was handed the keep's own list, what the device holds belongs somewhere else. Only what the
+    // person chose to bring goes; that holds for queued calls too. Nothing missing from the list was deleted here.
     const joining = st.fresh && !after;
-    const input = joining
-      ? [...bring, ...given.filter((i) => st.items[i.id] && !bring.some((b) => b.id === i.id))]
-      : given;
-    // Nothing missing from such a list was deleted here: the list was never built on the keep's own.
+    const input = joining ? bring : given;
     if (joining) seen = -1;
     if (after) delete st.fresh;
     seenByCall = seen;
@@ -380,9 +423,11 @@ function makeKeep(ctx: Ctx, first: State, bring: Item[] = []): Keep {
     const out = new Map<string, Item>();
     await noteLocal(input, out, seen);
     await save();
+    let pulled = false;
     try {
       for (let round = 0; round < ROUNDS; round++) {
         await pull(out);
+        pulled = true;
         if (!(await push(out))) break;
       }
       st.offline = false;
@@ -392,14 +437,21 @@ function makeKeep(ctx: Ctx, first: State, bring: Item[] = []): Keep {
       else st.offline = true;
     }
     st.out = next();
+    if (pulled) {
+      // From here on this device follows this keep. Before this line nothing about it was stored.
+      if (waiting) await claim();
+      joined = true;
+    }
     await save();
-    joined = true;
     return [...out.values()];
   }
 
   return {
     get code() {
       return st.code;
+    },
+    get from() {
+      return st.from;
     },
     sync: (items) => {
       const seen = delivered();
@@ -410,7 +462,7 @@ function makeKeep(ctx: Ctx, first: State, bring: Item[] = []): Keep {
       serial(async () => {
         const res = await request(ctx, "DELETE", `/api/vault/${ctx.keys.vault}`);
         if (!res.ok && res.status !== 404) throw fail("server");
-        await ctx.opts.store.remove(STORE_KEY);
+        if (!waiting && (await mine())) await store.remove(STORE_KEY);
         st = emptyState(st.code);
       }),
     clearWarning() {
@@ -423,6 +475,7 @@ function makeKeep(ctx: Ctx, first: State, bring: Item[] = []): Keep {
         waiting: Object.values(st.items).filter((e) => e.dirty).length,
         offline: st.offline,
         warning: st.warning,
+        joining: !joined,
       };
     },
   };
@@ -439,7 +492,7 @@ export async function createKeep(opts: KeepOptions & { code?: KeepCode; invite: 
   });
   if (res.status === 403) throw fail("invite");
   if (!res.ok) throw fail(res.status === 404 ? "unknown" : "server");
-  const st = emptyState(checked.code);
+  const st: State = { ...emptyState(checked.code), from: "made" };
   await opts.store.set(STORE_KEY, JSON.stringify(st));
   return makeKeep(ctx, st);
 }
@@ -454,7 +507,11 @@ export interface OpenOptions extends KeepOptions {
   bring?: Item[];
 }
 
-/** Open a keep made on another device. The first sync brings everything down, and sends only `bring`. */
+/**
+ * Open a keep made on another device. The first sync brings everything down, and sends only `bring`. Nothing about
+ * this device changes until that sync has the keep's list (`status().joining` turns false): a page closed or a
+ * network lost before then leaves the device as it was, its own keep included.
+ */
 export async function openKeep(code: string, opts: OpenOptions): Promise<Keep> {
   const checked = checkCode(code);
   if (!checked.ok) throw fail("code");
@@ -466,9 +523,8 @@ export async function openKeep(code: string, opts: OpenOptions): Promise<Keep> {
   const res = await request(ctx, "PUT", `/api/vault/${ctx.keys.vault}`, { key: ctx.keys.publicKey });
   if (res.status === 403 || res.status === 404) throw fail("unknown");
   if (!res.ok) throw fail("server");
-  const st: State = had?.code === checked.code ? had : { ...emptyState(checked.code), fresh: true };
-  await opts.store.set(STORE_KEY, JSON.stringify(st));
-  return makeKeep(ctx, st, opts.bring ?? []);
+  const from = had?.code === checked.code ? had.from : "link";
+  return makeKeep(ctx, joinAfresh(checked.code, from), { bring: opts.bring ?? [] });
 }
 
 /** What a keep holds, read without joining it: nothing is stored on this device and nothing from it is sent. */
@@ -497,8 +553,11 @@ export async function peekKeep(
       for (const rec of got.records) {
         since = Math.max(since, rec.seq);
         try {
-          const { plain } = await unlock(ctx.keys, rec.id, rec.body);
-          if ((await recordId(ctx.keys, plain.i)) !== rec.id) continue;
+          const opened = await unlock(ctx.keys, rec.id, rec.body);
+          if ((await recordId(ctx.keys, opened.plain.i)) !== rec.id) continue;
+          // Not an item this app can show: left out, like a record that doesn't open.
+          const plain = wellShaped(opened.plain);
+          if (!plain) continue;
           const had = byItem.get(plain.i);
           if (!had || plain.t >= had.t) byItem.set(plain.i, { t: plain.t, item: plain.item });
         } catch {
@@ -515,9 +574,24 @@ export async function peekKeep(
   }
 }
 
-/** The keep this device already has, without touching the network. Null when there is none. */
-export async function resumeKeep(opts: KeepOptions): Promise<Keep | null> {
-  const st = await loadState(opts.store);
+const joinAfresh = (code: KeepCode, from: State["from"]): State => ({ ...emptyState(code), fresh: true, from });
+
+/**
+ * The keep this device already has, without touching the network. Null when there is none.
+ *
+ * `builtOn`: the code of the keep the app's saved list came from, or null when from none. The list and the keep are
+ * stored apart, so a page closed at the wrong moment, or a second tab, can leave a list that belongs to other weeks.
+ * Such a list is never sent: the keep is joined afresh, and the next sync only brings its own list down.
+ */
+export async function resumeKeep(opts: KeepOptions, builtOn?: KeepCode | null): Promise<Keep | null> {
+  let st = await loadState(opts.store);
   if (!st) return null;
+  // Made here and never synced: the list on this device is exactly what it was made for.
+  const justMade = st.synced === null && st.from === "made";
+  const strange = builtOn === undefined ? st.fresh : builtOn !== st.code && !justMade;
+  if (strange) {
+    st = joinAfresh(st.code, st.from);
+    await opts.store.set(STORE_KEY, JSON.stringify(st));
+  } else delete st.fresh;
   return makeKeep({ keys: await deriveKeys(st.code), opts, skew: 0 }, st);
 }

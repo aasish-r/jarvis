@@ -21,7 +21,16 @@ export type KeepView =
    * What a link or code holds, before anything joins: how many things and when they last changed. `mine`: things on
    * this device now. `own`: the code of a different keep this device already has.
    */
-  | { kind: "look"; code: string; things: number; changedAt: number | null; mine: number; own: string | null }
+  | {
+      kind: "look";
+      code: string;
+      things: number;
+      /** The first few names in them, so the person can tell whether these are theirs. */
+      titles: string[];
+      changedAt: number | null;
+      mine: number;
+      own: string | null;
+    }
   | { kind: "on"; code: string; link: string; status: KeepStatus };
 
 function ago(ms: number | null): string {
@@ -134,11 +143,24 @@ function Look({
   const id = useId();
   return (
     <Sheet title="Are these yours?" aria-describedby={id}>
-      <p className="keep-look" id={id}>
-        {view.things
-          ? `Weeks with ${things(view.things)}${changedWords(view.changedAt)}.`
-          : "Weeks with nothing in them yet."}
-      </p>
+      {view.things ? (
+        <div id={id}>
+          <p className="keep-look">{`Weeks with ${things(view.things)}${changedWords(view.changedAt)}:`}</p>
+          <ul className="keep-titles">
+            {view.titles.map((t, i) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: names can repeat; the order is the keep's
+              <li key={i}>{t}</li>
+            ))}
+            {view.things > view.titles.length && (
+              <li className="try-quiet">And {view.things - view.titles.length} more.</li>
+            )}
+          </ul>
+        </div>
+      ) : (
+        <p className="keep-look keep-empty" id={id}>
+          Nothing is in these weeks yet. Only open them if you made them.
+        </p>
+      )}
       <p className="try-quiet">Whoever has this link sees everything in them, and anything added.</p>
       {view.own && (
         <div className="keep-other">

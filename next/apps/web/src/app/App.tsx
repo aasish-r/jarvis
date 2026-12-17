@@ -5,8 +5,8 @@
 // Everything the person has lives in one record in IndexedDB (saved.ts). Every change goes through `change`,
 // which keeps the step before it for Undo. Mail, files and shared text are read here and never sent.
 import { accept, type Day, type Item, iso, layOut, merge, monday, num, spanOf, tryYes, type Verdict } from "days";
-import type { Fact, Letter } from "mail";
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { Fact, Letter, Unread } from "mail";
+import { Component, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   codeToLink,
   createKeep,
@@ -18,6 +18,7 @@ import {
   openKeep,
   peekKeep,
   resumeKeep,
+  WARNING_TEXT,
 } from "vault";
 import { connect, disconnect, type Finished, granted, isGoogleError, token } from "../google/auth.ts";
 import { Button } from "../ui/Button.tsx";
@@ -26,7 +27,7 @@ import { hueOf } from "../ui/hue.ts";
 import { isPurchase, rangeFor } from "../weeks/cost.ts";
 import { meera } from "../weeks/demo.ts";
 import { type Tried, WeeksScreen } from "../weeks/WeeksScreen.tsx";
-import { cash, dayWords, midSentence, ruleWords, setCurrency, whenWords } from "../weeks/words.ts";
+import { cash, dayWords, midSentence, ruleWords, setCurrency, tidyTitle, whenWords } from "../weeks/words.ts";
 import {
   type Answer,
   type Arrived,
@@ -112,7 +113,90 @@ export function App({ boot }: { boot: Boot }) {
   // Nothing to show until the record is read: it takes a few milliseconds, and a flash of the wrong weeks
   // would be worse than none.
   if (!saved) return null;
-  return <Life boot={boot} initial={saved} />;
+  return (
+    <Guard today={boot.today}>
+      <Life boot={boot} initial={saved} />
+    </Guard>
+  );
+}
+
+/**
+ * If the page breaks (something unreadable in a keep, a bug), the person can still save a copy of what this browser
+ * holds and delete everything. Nothing about the error is sent or logged anywhere.
+ */
+class Guard extends Component<{ today: Day; children: ReactNode }, { broke: boolean }> {
+  override state = { broke: false };
+  static getDerivedStateFromError() {
+    return { broke: true };
+  }
+  override render() {
+    return this.state.broke ? <Broken today={this.props.today} /> : this.props.children;
+  }
+}
+
+function Broken({ today }: { today: Day }) {
+  const [sure, setSure] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [words, setWords] = useState<string | null>(null);
+  const saveCopy = async () => {
+    const s = await load();
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(copyOf(s));
+    a.download = `jarvis-weeks-${today}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+  const deleteAll = async () => {
+    setBusy(true);
+    const k = await resumeKeep({ fetch: (...a) => fetch(...a), store: keepStore() }).catch(() => null);
+    if (k) {
+      try {
+        await k.forget();
+      } catch {
+        setBusy(false);
+        setWords("I couldn’t reach our server, so the kept copy is still there. Nothing was deleted.");
+        return;
+      }
+    }
+    if (!(await wipe())) {
+      setBusy(false);
+      setWords(
+        "Jarvis is open in another tab, so this browser’s copy couldn’t be deleted yet. Close it and try again.",
+      );
+      return;
+    }
+    location.replace("/");
+  };
+  return (
+    <main className="broken">
+      <h1 className="ws-who">Something on this page broke</h1>
+      <p>Your weeks are still in this browser. Reload to try again, or save a copy first.</p>
+      <div className="j-row">
+        <Button look="solid" onClick={() => location.reload()}>
+          Reload
+        </Button>
+        <Button onClick={() => void saveCopy()}>Save a copy</Button>
+      </div>
+      {words && <p role="alert">{words}</p>}
+      {sure ? (
+        <div className="delete-sure" role="alertdialog" aria-labelledby="broken-delete">
+          <p id="broken-delete">
+            <b>Delete your weeks from this browser, and any kept copy? This can’t be undone.</b>
+          </p>
+          <div className="j-row">
+            <Button look="solid" className="delete-yes" disabled={busy} onClick={() => void deleteAll()}>
+              {busy ? "Deleting…" : "Delete everything"}
+            </Button>
+            <Button onClick={() => setSure(false)}>Keep it</Button>
+          </div>
+        </div>
+      ) : (
+        <Button look="quiet" className="delete-ask" onClick={() => setSure(true)}>
+          Delete everything
+        </Button>
+      )}
+    </main>
+  );
 }
 
 function Life({ boot, initial }: { boot: Boot; initial: Saved }) {
@@ -130,6 +214,18 @@ function Life({ boot, initial }: { boot: Boot; initial: Saved }) {
 
   // --- changes and undo --------------------------------------------------------------------------------
   const history = useRef<Item[][]>([]);
+  /** What was being weighed at each step of history, so undoing a change made during a try keeps the try. */
+  const weighing = useRef<Item[][]>([]);
+  const queueNow = useRef<Item[]>([]);
+  queueNow.current = s.queue ?? [];
+  const remember = useCallback((base: Item[]) => {
+    history.current = [...history.current.slice(1 - UNDO_DEPTH), base];
+    weighing.current = [...weighing.current.slice(1 - UNDO_DEPTH), queueNow.current];
+  }, []);
+  const forgetHistory = useCallback(() => {
+    history.current = [];
+    weighing.current = [];
+  }, []);
   const [note, setNote] = useState<string | null>(null);
   const [canUndo, setCanUndo] = useState(false);
 
@@ -140,19 +236,22 @@ function Life({ boot, initial }: { boot: Boot; initial: Saved }) {
   }, []);
   const change = useCallback(
     (next: Item[], said: string) => {
-      history.current = [...history.current.slice(1 - UNDO_DEPTH), itemsRef.current];
+      remember(itemsRef.current);
       setCanUndo(true);
       setItems(next);
       setNote(said);
     },
-    [setItems],
+    [setItems, remember],
   );
   const undo = useCallback(() => {
     const prev = history.current.pop();
     if (!prev) return;
+    const was = weighing.current.pop() ?? [];
     setItems(prev);
-    // Whatever was being weighed came with the change that is undone.
-    setS((p) => (p.queue?.length ? { ...p, queue: [] } : p));
+    // A try that came or went with the change goes with its undoing; a try that was open, untouched, while a
+    // figure changed under it stays open.
+    const same = (q: Item[]) => q.length === was.length && q.every((it, i) => it.id === was[i]?.id);
+    setS((p) => (p.queue?.length && !same(p.queue) ? { ...p, queue: [] } : p));
     setCanUndo(history.current.length > 0);
     setNote(history.current.length ? "Undone." : "Undone. That’s as far back as it goes.");
   }, [setItems]);
@@ -226,23 +325,26 @@ function Life({ boot, initial }: { boot: Boot; initial: Saved }) {
   const [noMoney, setNoMoney] = useState(false);
   const sayInput = useRef<HTMLInputElement>(null);
 
-  const startOwn = useCallback((keepItems: Item[] = []) => {
-    history.current = [];
-    setCanUndo(false);
-    setNote(null);
-    setVerdict(null);
-    setS((p) => ({
-      ...p,
-      mode: "own",
-      items: keepItems,
-      step: keepItems.length ? null : "want",
-      queue: [],
-      tried: null,
-      asking: null,
-    }));
-    itemsRef.current = keepItems;
-    modeRef.current = "own";
-  }, []);
+  const startOwn = useCallback(
+    (keepItems: Item[] = []) => {
+      forgetHistory();
+      setCanUndo(false);
+      setNote(null);
+      setVerdict(null);
+      setS((p) => ({
+        ...p,
+        mode: "own",
+        items: keepItems,
+        step: keepItems.length ? null : "want",
+        queue: [],
+        tried: null,
+        asking: null,
+      }));
+      itemsRef.current = keepItems;
+      modeRef.current = "own";
+    },
+    [forgetHistory],
+  );
   const onVerdict = useCallback(
     (v: Verdict | null) => {
       setVerdict(v);
@@ -304,7 +406,15 @@ function Life({ boot, initial }: { boot: Boot; initial: Saved }) {
     setLanding((l) => new Set([...l].filter((k) => k !== key)));
   }, []);
 
-  const prepare = useCallback((list: Item[]) => withHues(list, itemsRef.current), []);
+  /** Typed things get their colours, and places and names said the way they're written ("Trip to Coorg"). */
+  const prepare = useCallback(
+    (list: Item[]) =>
+      withHues(
+        list.map((i) => (!i.basis || i.basis.kind === "said" ? { ...i, title: tidyTitle(i.title) } : i)),
+        itemsRef.current,
+      ),
+    [],
+  );
 
   /**
    * A reading the person said yes to. Decided things go in; maybes and anything with a cost are tried first; a price
@@ -372,7 +482,7 @@ function Life({ boot, initial }: { boot: Boot; initial: Saved }) {
 
   /** The device couldn't read it and Claude can't be asked: the words go in as they are, and "When?" is asked. */
   const byHand = (text: string, unread: boolean) => {
-    const title = (text.charAt(0).toUpperCase() + text.slice(1)).slice(0, 80);
+    const title = tidyTitle(text.charAt(0).toUpperCase() + text.slice(1)).slice(0, 80);
     const it = withHues(
       [
         {
@@ -465,12 +575,18 @@ function Life({ boot, initial }: { boot: Boot; initial: Saved }) {
 
   // --- bringing things in: Google, files, shared messages ----------------------------------------------
   const [imp, setImp] = useState<Import | null>(null);
-  const reads = useRef<{ facts: Fact[]; base: Item[]; looked: number; answered: Set<string> } | null>(null);
+  const reads = useRef<{
+    facts: Fact[];
+    base: Item[];
+    looked: number;
+    unread: Unread[];
+    answered: Set<string>;
+  } | null>(null);
   const qKey = (q: Unsure) => `${q.fact.ref}|${q.why}`;
 
   /** Read on the device, a step at a time, so things land in the weeks as they're found. */
   const land = async (pre: Fact[], letters: Letter[], from: "google" | "file", events: number, why?: string) => {
-    const { readLetter, toItems } = await import("mail");
+    const { readMail, toItems } = await import("mail");
     const base = itemsRef.current;
     const total = letters.length || pre.length;
     const steps = Math.max(1, Math.min(10, total));
@@ -478,13 +594,16 @@ function Life({ boot, initial }: { boot: Boot; initial: Saved }) {
     let shown = new Set(base.map((i) => i.id));
     /** Mails that said anything at all: the honest "told me something". */
     let told = 0;
+    /** Mails that looked like money or a booking and said nothing that could be read. */
+    const unread: Unread[] = [];
     for (let k = 1; k <= steps; k++) {
       const a = Math.floor(((k - 1) * letters.length) / steps);
       const b = Math.floor((k * letters.length) / steps);
       for (const l of letters.slice(a, b)) {
-        const said = readLetter(l);
-        if (said.length) told++;
-        facts = facts.concat(said);
+        const said = readMail([l]);
+        if (said.facts.length) told++;
+        facts = facts.concat(said.facts);
+        unread.push(...said.unread);
       }
       const partial = from === "file" && !letters.length ? pre.slice(0, Math.ceil((k * pre.length) / steps)) : facts;
       const found = toItems(partial, { today, items: base, looked: letters.length });
@@ -496,14 +615,15 @@ function Life({ boot, initial }: { boot: Boot; initial: Saved }) {
       setImp({ phase: "read", from, read: letters.length ? b : partial.length, total, found: found.items.length });
       await sleep(steps > 1 ? 140 : 0);
     }
-    const found = toItems(facts, { today, items: base, looked: letters.length });
+    const found = toItems(facts, { today, items: base, looked: letters.length, unread });
     const next = merge(base, found.items);
-    history.current = [...history.current.slice(1 - UNDO_DEPTH), base];
+    remember(base);
     setCanUndo(true);
     setItems(next);
     const added = next.length - base.length;
     setNote(added ? `Brought in ${added} thing${added === 1 ? "" : "s"}.` : "Nothing new to bring in.");
-    reads.current = { facts, base, looked: letters.length, answered: new Set() };
+    reads.current = { facts, base, looked: letters.length, unread: found.unread, answered: new Set() };
+    const known = new Set(base.map((i) => i.id));
     setImp({
       phase: "done",
       from,
@@ -511,6 +631,8 @@ function Life({ boot, initial }: { boot: Boot; initial: Saved }) {
       used: told,
       events,
       added,
+      items: next.filter((i) => !known.has(i.id)),
+      unread: found.unread,
       unsure: found.unsure,
       why,
     });
@@ -563,15 +685,17 @@ function Life({ boot, initial }: { boot: Boot; initial: Saved }) {
           basis: { kind: "said", note: "your answer", on: today, ref: `balance:${q.fact.account}` },
         });
     }
-    const found = toItems(facts, { today, items: base, looked: r.looked });
+    const found = toItems(facts, { today, items: base, looked: r.looked, unread: r.unread });
     const next = merge(merge(base, found.items), extra);
     reads.current = { ...r, facts, base };
     setItems(next);
+    const known = new Set(r.base.map((i) => i.id));
     setImp((p) =>
       p?.phase === "done"
         ? {
             ...p,
             added: next.length - r.base.length,
+            items: next.filter((i) => !known.has(i.id)),
             unsure: found.unsure.filter((u) => !r.answered.has(qKey(u))),
           }
         : p,
@@ -667,22 +791,25 @@ function Life({ boot, initial }: { boot: Boot; initial: Saved }) {
    * something here, so they are read on the device and shown, and wait for "Add it".
    */
   const [arrived, setArrived] = useState<Arrived | null>(null);
-  const offerFiles = async (files: File[], how: Arrived["how"]) => {
-    if (!files.length) return;
+  const offerFiles = async (files: File[], how: Arrived["how"], text?: string) => {
+    if (!files.length && !text) return;
     const r = await readFiles(files);
-    const { readLetter, toItems } = await import("mail");
-    const facts = [...r.facts, ...r.letters.flatMap((l) => readLetter(l))];
+    const { readMail, toItems } = await import("mail");
+    const facts = [...r.facts, ...readMail(r.letters).facts];
     const base = own ? itemsRef.current : [];
     const found = toItems(facts, { today, items: base, looked: r.letters.length });
     const known = new Set(base.map((i) => i.id));
     const fresh = merge(base, found.items).filter((i) => !known.has(i.id));
-    setArrived({ how, names: files.map((f) => f.name), items: fresh, ...r });
+    setArrived({ how, text, names: files.map((f) => f.name), items: fresh, ...r });
   };
+  /** The person chose what arrived: files are read into the weeks, shared words go into the box to read. */
   const addArrived = async () => {
     const a = arrived;
     setArrived(null);
     if (!a) return;
     if (!own) startOwn();
+    if (a.text) setFill({ text: a.text, n: Date.now() });
+    if (!a.items.length) return;
     setImp({ phase: "read", from: "file", read: 0, total: a.names.length, found: 0 });
     await land(a.facts, a.letters, "file", a.events, a.why);
   };
@@ -737,24 +864,35 @@ function Life({ boot, initial }: { boot: Boot; initial: Saved }) {
       return;
     }
     syncing.current = true;
+    const joining = k.status().joining;
     try {
       const base = itemsRef.current;
       const got = await k.sync(base);
-      // Another keep was opened meanwhile: this answer belongs to weeks that are no longer on screen.
-      if (keep.current !== k) return;
-      const now = itemsRef.current;
-      const next = rebase(base, now, got);
-      if (JSON.stringify(next) !== JSON.stringify(now)) {
-        itemsRef.current = next;
-        setS((p) => ({ ...p, items: next }));
-      }
+      const { warning, joining: still } = k.status();
+      // Another keep was opened meanwhile: this answer belongs to weeks that are no longer on screen. And weeks that
+      // haven't come down yet have nothing to show.
+      if (keep.current === k && !still && warning !== "elsewhere") {
+        const now = itemsRef.current;
+        const had = new Set(base.map((i) => i.id));
+        // Weeks joined afresh replace what was here, which belonged to others. Only what was added since comes along.
+        const next = joining ? [...got, ...now.filter((i) => !had.has(i.id))] : rebase(base, now, got);
+        const changed = JSON.stringify(next) !== JSON.stringify(now);
+        if (changed) itemsRef.current = next;
+        if (joining) modeRef.current = "own";
+        setS((p) =>
+          changed || joining || p.follows !== k.code
+            ? { ...p, items: next, follows: k.code, ...(joining ? { mode: "own" as const, step: null } : {}) }
+            : p,
+        );
+        if (joining) setNote("Your kept weeks are here.");
+      } else if (keep.current === k && warning === "elsewhere") setNote(WARNING_TEXT.elsewhere);
     } finally {
       syncing.current = false;
       // Fresh "in step" words, but never over a question or an answer on screen (a link being looked at).
       const k2 = keep.current;
       if (k2)
         setKeepView((v) =>
-          v.kind === "look" || v.kind === "failed"
+          v.kind === "look" || v.kind === "failed" || v.kind === "busy"
             ? v
             : { kind: "on", code: k2.code, link: codeToLink(k2.code, location.origin), status: k2.status() },
         );
@@ -782,10 +920,12 @@ function Life({ boot, initial }: { boot: Boot; initial: Saved }) {
         setKeepView({ kind: "failed", words: keepFailure(peek.failure, fromLink) });
         return;
       }
+      const wants = peek.items.filter((i) => i.of == null || !peek.items.some((w) => w.id === i.of));
       setKeepView({
         kind: "look",
         code,
-        things: peek.items.filter((i) => i.of == null || !peek.items.some((w) => w.id === i.of)).length,
+        things: wants.length,
+        titles: wants.slice(0, 3).map((i) => i.title.slice(0, 60)),
         changedAt: peek.changedAt,
         mine: modeRef.current === "own" ? itemsRef.current.length : 0,
         own: keep.current && keep.current.status().warning !== "missing" ? keep.current.code : null,
@@ -800,14 +940,30 @@ function Life({ boot, initial }: { boot: Boot; initial: Saved }) {
     try {
       const mine = bring && modeRef.current === "own" ? itemsRef.current : [];
       const k = await openKeep(code, { ...keepOpts, replace: true, bring: mine });
-      // Only now does this device follow the new keep: nothing on screen before this can be sent to it.
       const got = await k.sync(mine);
+      // The weeks didn't come down: nothing here has changed, this device's own keep included.
+      if (k.status().joining) {
+        setKeepView({ kind: "failed", words: FAILURE_TEXT.offline });
+        return;
+      }
+      // Only now does this device follow the new keep: nothing on screen before this can be sent to it.
       keep.current = k;
-      history.current = [];
+      forgetHistory();
       setCanUndo(false);
       itemsRef.current = got;
       modeRef.current = "own";
-      setS((p) => ({ ...p, mode: "own", items: got, step: null, kept: true, queue: [], tried: null, asking: null }));
+      setS((p) => ({
+        ...p,
+        mode: "own",
+        items: got,
+        step: null,
+        kept: true,
+        keptFrom: k.from ?? "link",
+        follows: k.code,
+        queue: [],
+        tried: null,
+        asking: null,
+      }));
       setNote("Your kept weeks are here.");
       showKeep();
       setPanel(null);
@@ -821,8 +977,9 @@ function Life({ boot, initial }: { boot: Boot; initial: Saved }) {
     setKeepView({ kind: "busy", words: "Locking your weeks…" });
     try {
       keep.current = await createKeep({ ...keepOpts, invite: s.invite });
-      setS((p) => ({ ...p, kept: true }));
+      setS((p) => ({ ...p, kept: true, keptFrom: "made", follows: keep.current?.code }));
       await syncNow();
+      showKeep();
     } catch (e) {
       setKeepView({ kind: "off", error: isKeepError(e) ? FAILURE_TEXT[e.kind] : FAILURE_TEXT.server });
     }
@@ -834,9 +991,13 @@ function Life({ boot, initial }: { boot: Boot; initial: Saved }) {
     if (booted.current) return;
     booted.current = true;
     void (async () => {
-      const k = await resumeKeep(keepOpts).catch(() => null);
+      // A list saved before lists said which keep they follow is taken at its word that it is kept.
+      const builtOn = initial.follows ?? (initial.kept ? undefined : null);
+      const k = await resumeKeep(keepOpts, builtOn).catch(() => null);
       if (k) {
         keep.current = k;
+        // One fact, read from the keep itself: this device follows one, and how it came by it.
+        setS((p) => ({ ...p, kept: true, keptFrom: k.from ?? p.keptFrom }));
         showKeep();
         void syncNow();
       }
@@ -847,21 +1008,16 @@ function Life({ boot, initial }: { boot: Boot; initial: Saved }) {
         if (boot.google.ok) void runGoogle();
         else setImp({ phase: "failed", words: boot.google.words, again: true });
       }
+      // Something shared may have been sent by a page, not the person: it changes nothing (not the weeks, not the
+      // box, not which weeks are open). It is shown, says so, and waits for the person to choose it.
       if (boot.shared) {
         const got = await take<{ text?: string; waiting?: { name: string; text: string }[] }>("shared").catch(
           () => undefined,
         );
         if (got) {
-          if (got.text) {
-            if (initial.mode !== "own") startOwn(initial.items);
-            setFill({ text: got.text.replace(/\s+/g, " ").trim().slice(0, 600), n: Date.now() });
-          }
-          // Files wait to be seen: they are shown, and added only when the person says so.
-          if (got.waiting?.length)
-            void offerFiles(
-              got.waiting.map((f) => new File([f.text], f.name)),
-              "shared",
-            );
+          const text = typeof got.text === "string" ? got.text.replace(/\s+/g, " ").trim().slice(0, 600) : "";
+          const files = (got.waiting ?? []).map((f) => new File([f.text], f.name));
+          if (text || files.length) void offerFiles(files, "shared", text || undefined);
         }
       }
     })();
@@ -959,6 +1115,8 @@ function Life({ boot, initial }: { boot: Boot; initial: Saved }) {
       />
     );
   let showSay = own;
+  /** "What else is coming?" keeps what waits (a coffee machine, a trip with no day) in sight under it. */
+  let trayToo = false;
   if (own && !shownPanel) {
     if (askingItem)
       shownPanel = (
@@ -986,6 +1144,10 @@ function Life({ boot, initial }: { boot: Boot; initial: Saved }) {
           today={today}
           onAnswer={(q, a) => void answer(q, a)}
           onDone={closeImport}
+          onMyself={(u) => {
+            closeImport();
+            setFill({ text: `${u.from} ${u.about === "booking" ? "booking " : ""}`, n: Date.now() });
+          }}
           onAgain={() => {
             if (token()) void runGoogle();
             else {
@@ -998,11 +1160,13 @@ function Life({ boot, initial }: { boot: Boot; initial: Saved }) {
     else if (panel === "google")
       shownPanel = (
         <GooglePanel
+          kept={kept}
           onGo={() => config.google && connect({ clientId: config.google, wants: ["mail", "calendar"] })}
           onBack={() => setPanel(null)}
         />
       );
-    else if (panel === "bring" || s.step === "else")
+    else if (panel === "bring" || s.step === "else") {
+      trayToo = true;
       shownPanel = (
         <BringPanel
           google={Boolean(config.google)}
@@ -1020,7 +1184,7 @@ function Life({ boot, initial }: { boot: Boot; initial: Saved }) {
           }}
         />
       );
-    else if (s.step === "want")
+    } else if (s.step === "want")
       shownPanel = <WantStep today={today} headingId={sayId} onExample={(text) => setFill({ text, n: Date.now() })} />;
   }
   if (askingItem || imp || arrived || panel === "google" || panel === "keep" || panel === "leaves") showSay = false;
@@ -1032,6 +1196,8 @@ function Life({ boot, initial }: { boot: Boot; initial: Saved }) {
         sent={s.sent}
         brought={s.brought}
         kept={kept}
+        keptFrom={s.keptFrom}
+        claude={claude}
         amounts={items.some((i) => i.amount != null)}
         items={items.length}
         onSave={saveCopy}
@@ -1137,6 +1303,7 @@ function Life({ boot, initial }: { boot: Boot; initial: Saved }) {
         }
         prompt={prompt}
         panel={shownPanel}
+        panelWithTray={trayToo}
         cover={cover}
         foot={foot}
         proposal={own ? proposal : null}

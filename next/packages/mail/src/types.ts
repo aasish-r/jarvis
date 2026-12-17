@@ -25,8 +25,19 @@ export type Fact = {
   doubt?: string;
 } & (
   | { kind: "balance"; account: string; amount: number }
-  /** Money out. A refund or a reversal is `spent` with a negative amount, so it cancels what it gives back. */
-  | { kind: "spent"; amount: number; where: string; account?: string; sort?: "bill" | "self" | "invest" }
+  /**
+   * Money out. A refund or a reversal is `spent` with a negative amount, so it cancels what it gives back; `back`
+   * says which. `failed` is a payment that did not go through, whose debit will come back: it only cancels the
+   * matching debit, and on its own it is nothing.
+   */
+  | {
+      kind: "spent";
+      amount: number;
+      where: string;
+      account?: string;
+      sort?: "bill" | "self" | "invest";
+      back?: "reversal" | "refund" | "failed";
+    }
   | { kind: "income"; amount: number; from: string; account?: string; salary?: boolean }
   /** A bill, EMI or subscription with a date still to come. */
   | { kind: "due"; what: string; amount: number; due: Day; account?: string }
@@ -46,6 +57,8 @@ export type Fact = {
       hours?: number;
       /** What it is, so a stay inside a trip can join it. */
       sort?: "flight" | "train" | "bus" | "stay" | "event" | "car" | "table";
+      /** A schedule change: these are the new days. It never brings back a booking that was cancelled. */
+      moved?: boolean;
     }
   | {
       kind: "event";
@@ -59,12 +72,25 @@ export type Fact = {
 
 export type FactKind = Fact["kind"];
 
+/**
+ * A mail that looks like money or a booking from a sender who sends those, but that could not be read. Only who,
+ * when and what about: never its words, so a screen can say "3 I couldn’t read" and list them.
+ */
+export interface Unread {
+  /** The sender's brand name ("HDFC Bank"), never an address. */
+  from: string;
+  on: Day;
+  about: "money" | "booking";
+}
+
 export interface Found {
   /** Ready to merge into the person's weeks. Each carries a `basis`. */
   items: Item[];
   /** Plain counts for the screen: "214 mails looked at, 31 told me something". */
   looked: number;
   used: number;
+  /** Mails that looked like money or a booking and could not be read (passed in by the caller from `readMail`). */
+  unread: Unread[];
   /** Things it saw but could not be sure of. Shown as questions, never as facts. */
   unsure: {
     fact: Fact;

@@ -16,4 +16,5 @@ export {
 } from "./client.ts";
 export { CODE_PROBLEM, checkCode, codeToLink, linkToCode, makeCode } from "./code.ts";
 export { qr, qrPath } from "./qr.ts";
+export { isDay, itemOf, itemsOf } from "./shape.ts";
 export * from "./types.ts";

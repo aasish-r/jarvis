@@ -8,8 +8,10 @@ export interface Figure {
   foreign: boolean;
   /** No currency word beside it, only written like money ("1,99,473.16"). */
   bare: boolean;
-  /** "Dr" or "CR" written right after it. */
-  side?: "dr" | "cr";
+  /** "Dr", "CR" or "OD" (overdrawn) written right after it. */
+  side?: "dr" | "cr" | "od";
+  /** Written as below zero: a minus or "(-)" before it, or the whole figure in brackets ("(1,200.00)"). */
+  minus?: boolean;
 }
 
 const CUR = String.raw`(?:rs\.?|inr|₹|rupees)`;
@@ -18,7 +20,7 @@ const FOREIGN = String.raw`(?:usd|us\$|\$|eur|€|gbp|£|aed|sgd|thb|myr|aud|cad
 const GROUPED = String.raw`(?:\d{1,2}(?:,\d{2})*,\d{3}|\d{1,3}(?:,\d{3})+)`;
 const NUMBER = String.raw`(?:${GROUPED}|\d+)(?:\.\d{1,2})?`;
 const TOKEN = new RegExp(
-  String.raw`(?:(?<pre>(?<![a-z])${CUR}\s*[:.]?\s*(?:${CUR}\s*[:.]?\s*)?)|(?<fpre>(?<![a-z])${FOREIGN}\s*))?(?<!\d)(?<!\d,)(?<!\d\.)(?<num>${NUMBER})(?![\d]|,\d|\.\d|[^\W\d_])(?:(?<post>\s*(?:/-|inr\b|rupees\b|rs\b))|(?<fpost>\s*(?:usd|eur|gbp|aed|sgd)\b))?(?:\s*(?<side>dr|cr)\b\.?)?`,
+  String.raw`(?:(?<pre>(?<![a-z])${CUR}\s*[:.]?\s*(?:${CUR}\s*[:.]?\s*)?(?<sign>\(-\)\s*|[-−](?=\d))?)|(?<fpre>(?<![a-z])${FOREIGN}\s*))?(?<!\d)(?<!\d,)(?<!\d\.)(?<num>${NUMBER})(?![\d]|,\d|\.\d|[^\W\d_])(?:(?<post>\s*(?:/-|inr\b|rupees\b|rs\b))|(?<fpost>\s*(?:usd|eur|gbp|aed|sgd)\b))?(?:\s*(?<side>dr|cr|od)\b\.?)?`,
   "gi",
 );
 const NOT_MONEY_AFTER = /^\s*(?:%|x\b|points?\b|pts\b|km\b|kg\b|mins?\b|hrs?\b|am\b|pm\b|days?\b|nights?\b|months?\b)/i;
@@ -49,14 +51,24 @@ export function figures(text: string): Figure[] {
     if (/^[/:-]\d/.test(after)) continue;
     const value = toNumber(num);
     if (value === null) continue;
-    const side = g.side ? (g.side.toLowerCase() as "dr" | "cr") : undefined;
+    const side = g.side ? (g.side.toLowerCase() as "dr" | "cr" | "od") : undefined;
+    const start = m.index ?? 0;
+    // Below zero: a minus or "(-)" before the figure or its currency word, or a bare figure alone in brackets
+    // as accounts write it ("(1,200.00)"). "(INR 1,078.17)" beside a foreign figure is not below zero.
+    const minus =
+      Boolean(g.sign) ||
+      /(?:\(-\)\s*|(?<![\w-])[-−])$/.test(text.slice(Math.max(0, start - 4), start)) ||
+      (!g.pre &&
+        /\(\s*$/.test(text.slice(Math.max(0, start - 2), start)) &&
+        /^\s*\)/.test(text.slice(start + m[0].length)));
     out.push({
       value,
-      start: m.index ?? 0,
-      end: (m.index ?? 0) + m[0].length,
+      start,
+      end: start + m[0].length,
       foreign,
       bare: !marked && !foreign,
       ...(side ? { side } : {}),
+      ...(minus ? { minus } : {}),
     });
   }
   return out;

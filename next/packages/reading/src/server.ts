@@ -16,19 +16,14 @@ export interface ReadServer {
   take: (code: string) => Promise<boolean>;
   /** The request came to localhost, where a short code such as "test" is allowed. Anywhere else it is refused. */
   local?: boolean;
-  /** Wrong codes from one address, counted for a few minutes. Absent: not counted (tests, local runs). */
-  guard?: Guard;
 }
 
-/** Slows down guessing: wrong codes counted per hashed address, forgotten within minutes. */
-export interface Guard {
-  /** True when this address has had too many wrong codes lately. */
-  blocked(): Promise<boolean>;
-  /** Count one wrong code from this address. */
-  missed(): Promise<void>;
-}
-
-/** Invite codes shorter than this are refused unless the request is to localhost: they could be guessed. */
+/**
+ * Invite codes shorter than this are refused unless the request is to localhost: they could be guessed. Length is
+ * the only guard against guessing. There is no count of wrong codes per address: a right code must never be
+ * refused, and a guesser would see a right code work even while "blocked", so such a count can't slow guessing at
+ * all; it could only lock out others behind the same address. Make invites at random (`openssl rand -base64 18`).
+ */
 export const MIN_CODE = 16;
 
 /** The body as text, or null as soon as it passes `cap` bytes, without reading the rest. A chunked body has no
@@ -116,13 +111,8 @@ export async function answerRead(raw: string, server: ReadServer): Promise<ReadA
   if (new TextEncoder().encode(raw).length > MAX_BODY) return fail(413, "long");
   const req = parse(raw);
   if (!req) return fail(400, "unreadable");
-  // Too many wrong codes from this address lately: wait, whatever this one is, so guessing gets nowhere.
-  if (server.guard && (await server.guard.blocked())) return fail(429, "limit");
   const code = await matchCode(req.code, server.codes, server.local);
-  if (!code) {
-    await server.guard?.missed();
-    return fail(403, "code");
-  }
+  if (!code) return fail(403, "code");
   if (!req.text.trim() || new TextEncoder().encode(req.text).length > MAX_TEXT) return fail(413, "long");
   // Refuse anything the device should have hidden: a contact, a code, a number or a money figure.
   if (leaks(req.text).length || req.wants.some((w) => leaks(w.title).length)) return fail(422, "blocked");

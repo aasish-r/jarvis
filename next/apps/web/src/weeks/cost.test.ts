@@ -1,6 +1,8 @@
-import { layOut, num, sample, weekday } from "days";
+import { layOut, moneySum, num, sample, weekday } from "days";
 import { describe, expect, it } from "vitest";
-import { everyWeekend, onWeekend, quietCost, rangeFor } from "./cost.ts";
+import { everyWeekend, onWeekend, quietCost, rangeFor, verdictFor } from "./cost.ts";
+import { meera } from "./demo.ts";
+import { moneyLine } from "./words.ts";
 
 const today = "2026-12-17";
 const s = sample(today);
@@ -40,5 +42,31 @@ describe("onWeekend", () => {
   });
   it("gives a yes with no day Friday to Sunday", () => {
     expect(onWeekend(s.yes, "2027-01-31").when).toEqual({ from: "2027-01-29", to: "2027-01-31" });
+  });
+});
+
+describe("how it adds up is the same money the line speaks for", () => {
+  // Meera's weeks have a balance, a pay, rent, a card bill and a usual week: every weekend's money line has parts.
+  const items = meera(today);
+  const goa = items.find((i) => i.id === "goa");
+  if (!goa) throw new Error("no Goa in the sample");
+  const costs = everyWeekend(items, goa, range);
+
+  it("on every weekend, the parts are what the line counted and they add up to its figure", () => {
+    let seen = 0;
+    for (const w of costs.values()) {
+      const v = verdictFor(items, w, range);
+      if (!v.money) continue;
+      const sum = moneySum(items, today, v.trying);
+      expect(sum?.money, `money on ${w.to}`).toEqual(v.money);
+      if (!sum) continue;
+      seen++;
+      expect(sum.parts.reduce((t, p) => t + p.effect, 0)).toBe(sum.figure);
+      // The line's own figure, where it shows one, is the sum.
+      const line = moneyLine(v.money) ?? "";
+      const figure = /₹[\d,]+/.exec(line)?.[0];
+      if (figure) expect(figure.replace(/\D/g, "")).toBe(String(Math.abs(sum.figure)));
+    }
+    expect(seen).toBeGreaterThan(5);
   });
 });

@@ -1,7 +1,7 @@
 // The careful reader that runs on the device, with no network. It reads what people really type and says
 // nothing (null) when it is not sure: a wrong date is worse than asking.
 import { type Day, type Item, iso, monday, num, type Rule, weekday } from "days";
-import { type Amount, detect, findAmounts, known } from "masking";
+import { type Amount, detect, findAmounts, known, vagueAmounts } from "masking";
 import type { Proposed, ReadContext, Reading } from "./types.ts";
 
 // ---- facts: the parts of a sentence that carry a date, a rhythm, a length or a figure ------------------------
@@ -476,6 +476,11 @@ const KINDS: Kind[] = [
     whole: true,
   },
 ];
+/** The most days in a row anything but time away may take without saying which days of the week. */
+const LONGEST_UNBROKEN = 14;
+/** Time away, which may take every day for weeks. */
+const AWAY =
+  /\b(trip|holiday|vacation|getaway|travel|travelling|traveling|tour|abroad|stay|staying|visit|visiting|leave|sabbatical|honeymoon|retreat|away|off)\b/;
 const kindOf = (title: string): Kind | undefined => KINDS.find((k) => k.re.test(title.toLowerCase()));
 
 const OUT =
@@ -845,6 +850,9 @@ function draft(c: Clause, today: Day, question: boolean, id: () => string): Draf
     ];
   }
   if (days.length > 1 && to) decline();
+  // More than two weeks of whole days is a trip or a stay. Anything else that long ("training from 4 jan till 21
+  // feb") happens on some days, not all of them: taking every day would swallow the weeks, so ask instead.
+  if (to && num(to) - num(days[0] ?? to) + 1 > LONGEST_UNBROKEN && !(place || AWAY.test(lower))) decline();
   return days.map((d) => ({
     proposed: { item: item(to && to !== d ? { from: d, to } : { from: d }), ...currency },
     rhythm: false,
@@ -1017,6 +1025,9 @@ export function readHere(text: string, ctx: ReadContext): Reading | null {
   if (!trimmed || trimmed.length > 500) return null;
   // A phone number, a card or a code in the sentence: not something to turn into an item here.
   if (detect(trimmed).length) return null;
+  // Money with no figure ("a couple of lakhs"), or a yearly salary ("18 LPA"): nothing here to put on a day.
+  if (vagueAmounts(trimmed, findAmounts(trimmed)).length || /\b(?:lpa|ctc|per annum|p\.a\.)(?![a-z])/i.test(trimmed))
+    return null;
   const id = ctx.id ?? (() => crypto.randomUUID());
   try {
     const sc = scanFacts(trimmed, ctx.today);

@@ -220,10 +220,128 @@ test.describe("AC5: money only when the yes has a price", () => {
   });
 });
 
+test.describe("money a person can see and correct, only when it matters", () => {
+  /** The trip, the bank and the pay, with no usual week: the line then says its figure. */
+  async function tripWithMoney(page: Page) {
+    await say(page, "Maybe a trip to the hills 22 Jan to 24 Jan, 30k");
+    const ask = page.locator(".money-ask");
+    await ask.getByLabel("Today, roughly").fill("52k");
+    await ask.getByRole("button", { name: "Use it" }).click();
+    await ask.getByLabel("Next pay day").fill("2027-01-31");
+    await ask.getByLabel("How much").fill("90k");
+    await ask.getByRole("button", { name: "Use it" }).click();
+    await expect(ask.getByRole("heading", { name: "What does a usual week cost you?" })).toBeVisible();
+  }
+  const rupees = (s: string) => Number(s.replace(/[^\d]/g, ""));
+
+  test("“how it adds up” lists exactly what was counted, where each came from, and a sum that is the line", async ({
+    page,
+  }) => {
+    await tripWithMoney(page);
+    const line = sheet(page).locator(".try-money");
+    await expect(line).toContainText("₹22,000 left in");
+    await line.click();
+    const parts = sheet(page).locator(".sum-part");
+    await expect(parts).toHaveCount(2);
+    await expect(parts.nth(0)).toContainText("In the bank");
+    await expect(parts.nth(0)).toContainText("Your answer, 17 Dec");
+    await expect(parts.nth(1)).toContainText("Trip to the hills");
+    await expect(parts.nth(1)).toContainText("This yes, paid 17 Dec");
+    // The parts add up to the figure on the line, to the rupee.
+    const effects = await sheet(page).locator(".sum-effect").allInnerTexts();
+    const total = effects.reduce((t, e) => t + (e.startsWith("−") ? -rupees(e) : rupees(e)), 0);
+    expect(total).toBe(22000);
+    await expect(sheet(page).locator(".sum-figure")).toHaveText("₹22,000");
+  });
+
+  test("a figure changed in “how it adds up” changes the line at once, and can be undone", async ({ page }) => {
+    await tripWithMoney(page);
+    await sheet(page).locator(".try-money").click();
+    await sheet(page).locator(".sum-part").filter({ hasText: "In the bank" }).click();
+    await sheet(page).getByLabel("Amount").fill("40k");
+    await sheet(page).getByRole("button", { name: "Use it" }).first().click();
+    await expect(sheet(page).locator(".try-money")).toContainText("₹10,000 left in");
+    await expect(sheet(page).locator(".sum-figure")).toHaveText("₹10,000");
+    await expect(note(page)).toContainText("Changed in the bank.");
+    const rec = await savedWhen(page, (r) => r.items.some((i) => i.have && i.amount === 40000));
+    expect(rec?.items.some((i) => i.have && i.amount === 52000)).toBe(false);
+    await note(page).getByRole("button", { name: "Undo" }).click();
+    await expect(sheet(page).locator(".try-money")).toContainText("₹22,000 left in");
+  });
+
+  test("a part can be removed from what is counted, and the line follows", async ({ page }) => {
+    await say(page, "Rent 5k on the 1st");
+    await tripWithMoney(page);
+    await expect(sheet(page).locator(".try-money")).toContainText("₹17,000 left in");
+    await sheet(page).locator(".try-money").click();
+    await sheet(page).locator(".sum-part").filter({ hasText: "Rent" }).first().click();
+    await sheet(page).getByRole("button", { name: "Remove rent" }).click();
+    await expect(sheet(page).locator(".sum-part").filter({ hasText: "Rent" })).toHaveCount(0);
+    await expect(sheet(page).locator(".try-money")).toContainText("₹22,000 left in");
+  });
+
+  test("opening a week shows bills and pay on their days, quietly, and a tap changes one", async ({ page }) => {
+    await say(page, "Rent 25k on the 1st");
+    await finishStarting(page);
+    // Money is not a block in the weeks.
+    expect((await pieces(page)).some((l) => /^Rent/.test(l))).toBe(false);
+    await page.getByRole("button", { name: "Week of 28 Dec" }).click();
+    const rent = page.locator(".wk-money").filter({ hasText: "Rent" });
+    await expect(rent).toHaveText("Rent −₹25,000");
+    await expect(rent).toHaveAttribute("aria-label", "Rent, ₹25,000 going out, Friday 1 January");
+    await rent.click();
+    await sheet(page).getByLabel("Amount").fill("26k");
+    await sheet(page).getByLabel("Amount").press("Enter");
+    await expect(note(page)).toContainText("Changed Rent.");
+    await sheet(page).getByRole("button", { name: "Done" }).click();
+    // The week stays open behind the sheet; open it again only if it closed.
+    const after = page.locator(".wk-money").filter({ hasText: "Rent" });
+    if (!(await after.isVisible())) await page.getByRole("button", { name: "Week of 28 Dec" }).click();
+    await expect(after).toHaveText("Rent −₹26,000");
+  });
+});
+
+test.describe("a crowded weekend stays readable", () => {
+  test("three things on one weekend each keep a readable line, a Sat–Mon plan reads as one, and the clash says what is missed", async ({
+    page,
+  }) => {
+    await say(page, "bros wedding jaipur 6-8 feb");
+    await say(page, "marathon training sundays till 21 feb");
+    await say(page, "maybe trip to coorg 6-7 feb");
+    await expect(headline(page)).toHaveText("You’d miss Bros wedding Jaipur and one Marathon training.");
+    const row = page.locator('.wk-row[data-sat="2027-02-06"]');
+    const boxes = row.locator("[data-piece]");
+    await expect(boxes).toHaveCount(3);
+    // Once they have grown in, each is at least a line of type tall.
+    await expect
+      .poll(async () =>
+        Math.min(...(await boxes.evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height)))),
+      )
+      .toBeGreaterThanOrEqual(17);
+    // The wedding runs on past Sunday, and is taken up again on Monday the 8th.
+    await expect(row.locator(".wk-open-end")).toHaveCount(1);
+    await expect(page.locator(".wk-open-start")).toHaveCount(1);
+  });
+});
+
 test.describe("nothing typed vanishes, and what was understood is said", () => {
+  test("a price with no day stays in sight while “What else is coming?” asks", async ({ page }) => {
+    await say(page, "New coffee machine 1.4 lakh");
+    await expect(page.getByRole("heading", { name: "What else is coming?" })).toBeVisible();
+    const machine = page.locator("[data-tray]").filter({ hasText: "New coffee machine" });
+    await expect(machine).toBeVisible();
+    await expect(machine).toContainText("₹1,40,000");
+    await say(page, "Maybe a trip to Coorg");
+    // A maybe with no day waits beside it, still under the same question.
+    await expect(page.getByRole("heading", { name: "What else is coming?" })).toBeVisible();
+    await expect(page.locator("[data-tray]").filter({ hasText: "Trip to Coorg" })).toBeVisible();
+    await expect(machine).toBeVisible();
+  });
+
   test("the top line says what was understood, with the day", async ({ page }) => {
     await say(page, "frnd wedding in kochi 23 jan");
-    await expect(note(page)).toContainText("Friend wedding in kochi, Sat 23 Jan.");
+    // A place it knows is written the way it is spelt; every other word stays as typed.
+    await expect(note(page)).toContainText("Friend wedding in Kochi, Sat 23 Jan.");
   });
 
   test("a price with no day waits in the tray with its price, and a tap says what the money says", async ({ page }) => {

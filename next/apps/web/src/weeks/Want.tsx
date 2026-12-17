@@ -7,8 +7,13 @@ import { Chip } from "../ui/Chip.tsx";
 import { Field } from "../ui/Field.tsx";
 import { hueClass } from "../ui/hue.ts";
 import { Sheet } from "../ui/Sheet.tsx";
+import { readAmount } from "./amount.ts";
 import { edited, isPurchase } from "./cost.ts";
 import { basisWords, cash, midSentence, WEEKDAYS, whenWords } from "./words.ts";
+
+/** "₹61,000", "₹3,000 to ₹5,000 a week": an amount as it reads beside a name. */
+const amountWords = (a: Item["amount"]): string =>
+  Array.isArray(a) ? `${cash(a[0])} to ${cash(a[1])} a week` : typeof a === "number" ? cash(Math.abs(a)) : "";
 
 export interface WantProps {
   items: Item[];
@@ -80,7 +85,11 @@ export function Want({ items, id, hue, onItems, onClose, extra }: WantProps) {
               <i aria-hidden="true" />
               <b>{item.title}</b>
               <span className="want-when">
-                {isPurchase(item) ? cash(Math.abs(item.amount as number)) : whenWords(item)}
+                {isPurchase(item)
+                  ? amountWords(item.amount)
+                  : [item.amount != null ? amountWords(item.amount) : "", item.when ? whenWords(item) : ""]
+                      .filter(Boolean)
+                      .join(", ") || whenWords(item)}
               </span>
               {item.basis && item.id !== want.id && <small>{basisWords(item.basis)}</small>}
             </button>
@@ -99,6 +108,37 @@ export function Want({ items, id, hue, onItems, onClose, extra }: WantProps) {
         </Button>
       )}
     </Sheet>
+  );
+}
+
+/** The amount, changed by hand. Money out stays out and money in stays in; a usual week is a range. */
+function AmountField({ item, onChange }: { item: Item; onChange: (next: Item, said: string) => void }) {
+  const a = item.amount;
+  const [wrong, setWrong] = useState(false);
+  const shown = Array.isArray(a) ? `${a[0]} to ${a[1]}` : typeof a === "number" ? String(Math.abs(a)) : "";
+  const set = (text: string) => {
+    if (text.trim() === shown) return;
+    const read = readAmount(text);
+    if (!read) return setWrong(true);
+    setWrong(false);
+    if (Array.isArray(a)) {
+      const [lo, hi] = Array.isArray(read.value) ? read.value : [read.value, read.value];
+      return onChange({ ...item, amount: [lo, hi] }, `Changed ${midSentence(item.title)}.`);
+    }
+    if (Array.isArray(read.value)) return setWrong(true);
+    const sign = typeof a === "number" && a < 0 ? -1 : 1;
+    onChange({ ...item, amount: sign * Math.abs(read.value) }, `Changed ${midSentence(item.title)}.`);
+  };
+  return (
+    <Field
+      label={Array.isArray(a) ? "A usual week" : item.have ? "What was in it" : "Amount"}
+      inputMode="decimal"
+      autoComplete="off"
+      defaultValue={shown}
+      hint={wrong ? "I couldn’t read that amount." : undefined}
+      onBlur={(e) => set(e.currentTarget.value)}
+      onKeyDown={(e) => e.key === "Enter" && set(e.currentTarget.value)}
+    />
   );
 }
 
@@ -138,7 +178,8 @@ function Edit({
         onBlur={(e) => rename(e.currentTarget.value)}
         onKeyDown={(e) => e.key === "Enter" && rename(e.currentTarget.value)}
       />
-      {(span || !rule) && item.hours !== 0 && (
+      {item.amount != null && <AmountField item={item} onChange={onChange} />}
+      {(span || (!rule && item.hours !== 0)) && (
         <Field
           label={span?.to && span.to !== span.from ? "Starts" : "Day"}
           type="date"

@@ -110,6 +110,35 @@ describe("reading on the device", () => {
       expect(one(text), text).toBeNull();
     }
   });
+
+  it("never lets an activity take every day for more than two weeks, but lets a trip", () => {
+    // Seven weeks of whole days would swallow everything else in them: ask instead.
+    for (const text of [
+      "training from 4 jan till 21 feb",
+      "training from 4 jan for 7 weeks",
+      "classes 4 jan till 21 feb",
+      "course from 4 jan to 21 feb",
+      "exams 4 jan to 21 jan",
+      "night shifts 4 jan to 25 jan",
+    ])
+      expect(one(text), text).toBeNull();
+    expect(one("training 4 jan to 17 jan")?.[0]?.item.when).toEqual({ from: "2027-01-04", to: "2027-01-17" });
+    expect(one("trip to europe from 4 jan till 21 feb")?.[0]?.item.when).toEqual({
+      from: "2027-01-04",
+      to: "2027-02-21",
+    });
+    expect(one("vacation 4 jan to 25 jan")?.[0]?.item.hours).toBeNull();
+  });
+
+  it("puts no figure on money said without one, or on a yearly salary", () => {
+    for (const text of [
+      "few lakhs for a car",
+      "new car, couple of lakhs",
+      "laptop few thousand rupees",
+      "I make 18 LPA",
+    ])
+      expect(one(text), text).toBeNull();
+  });
 });
 
 describe("the eval sentences, on the device", () => {

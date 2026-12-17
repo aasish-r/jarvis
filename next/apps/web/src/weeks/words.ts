@@ -1,6 +1,6 @@
 // Every sentence the weeks say, in one place, so the rules of tone hold: few words, no scores, no scolding,
 // and a blank day is "nothing I know of", never "free".
-import { type Basis, type Day, type Item, type Money, ruleOf, spanOf, type Verdict } from "days";
+import { type Basis, type Day, type Item, type Money, type Piece, ruleOf, spanOf, type Verdict } from "days";
 
 /** Monday first, like a rule's `days`. */
 export const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"] as const;
@@ -149,13 +149,132 @@ export function moneyDetail(m: Money): string | null {
   }
 }
 
-/** What a claim rests on, so a screen can always answer "how do you know?". */
+/** Under the sum in "how it adds up": what the figure means, without repeating it. */
+export function afterSum(m: Money): string | null {
+  switch (m.kind) {
+    case "unseen":
+      return null;
+    case "short":
+      return m.what
+        ? `${m.what} goes out on ${short(m.on)} and the money isn’t there yet.`
+        : `With your usual spending, the money runs out around ${short(m.on)}, before the next pay.`;
+    case "tight":
+    case "wont-hold":
+      return `You usually need ${cash(round(m.usual[0]))} to ${cash(round(m.usual[1]))} in that time.`;
+    case "fine":
+      return "That’s more than you usually need in that time.";
+    case "no-usual":
+      return "I don’t know what you usually need yet.";
+  }
+}
+
+const cap = (s: string) => (s[0] ?? "").toUpperCase() + s.slice(1);
+/** A note that already says its day: "HDFC Bank, 15 Dec", "SBI, 28 Nov: 2 months running". */
+const DAY_IN_NOTE = /\b\d{1,2} (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b/;
+
+/**
+ * What a claim rests on, so a screen can always answer "how do you know?": where it came from and on which day.
+ * "HDFC Bank, 15 Dec", "IndiGo booking Q4ZT8M, 12 Dec", "Your answer, 17 Dec". Changed by hand: it says so.
+ */
 export function basisWords(b: Basis | undefined): string {
   if (!b) return "You put this here.";
-  const note = b.note.replace(/^your\s+/i, "").trim();
-  const what = note || { said: "words", mail: "mail", calendar: "calendar", file: "file" }[b.kind];
-  return `From your ${what}, ${short(b.on)}`;
+  const note = b.note.trim();
+  if (b.kind === "said" && !b.born) {
+    const what = !note || /^your sentence$/i.test(note) ? "Your words" : cap(note);
+    return `${what}, ${short(b.on)}`;
+  }
+  const source = b.born ?? b.kind;
+  const what = note || { said: "Your words", mail: "A mail", calendar: "Your calendar", file: "A file" }[source];
+  const said = DAY_IN_NOTE.test(what) ? cap(what) : `${cap(what)}, ${short(b.on)}`;
+  return b.born ? `${said}. You changed it.` : said;
 }
+
+/** Money as a change to a figure: "+₹61,000", "−₹1,800". */
+export const signed = (n: number): string => (n < 0 ? `−${cash(-n)}` : `+${cash(n)}`);
+
+/**
+ * Places and names a person types in lower case, said the way they are written. Only words that are certain:
+ * a place anywhere ("bros wedding jaipur"), a name only after "with", "to" or "and" ("lunch with ravi").
+ */
+const PLACES = new Map(
+  (
+    "Goa Coorg Kerala Jaipur Mumbai Delhi Bangalore Bengaluru Chennai Kochi Cochin Munnar Ooty Manali Shimla Pune " +
+    "Hyderabad Kolkata Udaipur Jodhpur Jaisalmer Rishikesh Haridwar Pondicherry Puducherry Mysore Mysuru Hampi " +
+    "Gokarna Ladakh Leh Kashmir Srinagar Sikkim Gangtok Darjeeling Agra Varanasi Amritsar Lonavala Alibaug " +
+    "Wayanad Alleppey Alappuzha Varkala Kovalam Madurai Coimbatore Mangalore Mangaluru Chandigarh Lucknow " +
+    "Ahmedabad Surat Vadodara Nagpur Nashik Indore Bhopal Guwahati Shillong Meghalaya Assam Rajasthan Gujarat " +
+    "Punjab Himachal Uttarakhand Karnataka Tamil Nadu Andaman Lakshadweep Mussoorie Nainital Dharamshala " +
+    "Kasol Spiti Kodaikanal Chikmagalur Pushkar Khajuraho Kutch Tirupati Vizag Visakhapatnam Thiruvananthapuram " +
+    "Trivandrum Noida Gurgaon Gurugram Bali Dubai Singapore Thailand Bangkok Phuket Vietnam Japan Tokyo Paris " +
+    "London Europe Italy Rome Spain Barcelona Lisbon Amsterdam Berlin Prague Vienna Switzerland Iceland Greece " +
+    "Turkey Istanbul Egypt Kenya Australia Sydney Melbourne Canada Toronto America Nepal Kathmandu Bhutan " +
+    "Lanka Maldives Malaysia Kuala Lumpur Hong Kong Seoul Korea China Mauritius Seychelles Scotland Ireland"
+  )
+    .split(" ")
+    .map((w) => [w.toLowerCase(), w]),
+);
+const NAMES = new Set(
+  (
+    "ravi meera arjun priya rahul anjali amit neha rohan kavya aditya ananya vikram pooja sneha karan nisha " +
+    "deepak divya suresh ramesh lakshmi kiran vijay ajay sanjay manish rajesh sunita geeta anita kavita arun " +
+    "varun asha isha riya aarav vivaan ishaan diya aditi shreya sahil nikhil akash ankit swati shweta preeti " +
+    "rekha usha meena vinod mohan gopal krishnan lata radhika ritu nandini tanvi tara zoya farah imran ayesha " +
+    "fatima sameer salman irfan arjun jaya devika harish girish naveen praveen pradeep sandeep anil sunil " +
+    "sarah emma olivia james david michael daniel sophia priyanka abhishek siddharth gaurav kunal manoj " +
+    "venkat srinivas raghav madhav keshav pallavi shruti smita sudha uma vidya yamini"
+  ).split(" "),
+);
+const BEFORE_NAME = new Set(["with", "to", "and", "&"]);
+
+/** A title as typed, with certain places and names capitalised. Every other word is left as the person wrote it. */
+export function tidyTitle(title: string): string {
+  const words = title.split(/(\s+)/);
+  let prev = "";
+  return words
+    .map((w) => {
+      if (/^\s+$/.test(w)) return w;
+      const m = /^([a-z]+)([’']s)?([^a-z]*)$/.exec(w);
+      const before = prev;
+      prev = w.toLowerCase();
+      if (!m) return w;
+      const [, word = "", poss = "", rest = ""] = m;
+      const place = PLACES.get(word);
+      if (place) return place + poss + rest;
+      if (NAMES.has(word) && BEFORE_NAME.has(before)) return cap(word) + poss + rest;
+      return w;
+    })
+    .join("");
+}
+
+/**
+ * The line for a try that lands on whole days already spoken for, in plain words: what a yes would make the person
+ * miss. "You’d miss Bros wedding Jaipur and one Marathon training."
+ */
+export function clashWords(clash: Piece[]): string {
+  const byTitle = new Map<string, { days: Set<Day>; repeats: boolean }>();
+  for (const p of clash) {
+    const t = byTitle.get(p.item.title) ?? { days: new Set<Day>(), repeats: false };
+    t.days.add(p.from);
+    // Only a rhythm repeats; a one-off that belongs to a want (a kiln install for the shop) is named as itself.
+    t.repeats ||= ruleOf(p.item) != null;
+    byTitle.set(p.item.title, t);
+  }
+  const named = [...byTitle].map(([title, t]) =>
+    !t.repeats
+      ? title
+      : t.days.size === 1
+        ? `one ${title}`
+        : t.days.size === 2
+          ? `${title} twice`
+          : `${title} ${t.days.size} times`,
+  );
+  const all = `You’d miss ${listWords(named)}.`;
+  if (all.length <= 72 || named.length < 2) return all;
+  return `You’d miss ${named[0]} and ${named.length - 1} more.`;
+}
+
+/** The one line at the top of a try: the rules' own line, or what a clash would make the person miss. */
+export const headlineOf = (v: Verdict): string => (v.weeks.clash.length ? clashWords(v.weeks.clash) : v.headline);
 
 /** Screen-reader name for a whole weekend. */
 export const weekendWords = (saturday: Day): string => `the weekend of ${short(saturday)}`;

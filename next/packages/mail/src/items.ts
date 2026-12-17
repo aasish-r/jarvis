@@ -3,7 +3,8 @@
 
 import type { Basis, Day, Item } from "days";
 import { iso, lastOfMonth, monday, num, spanOf } from "days";
-import type { Fact, Found } from "./types.ts";
+import { sameCode } from "./letter.ts";
+import type { Fact, Found, Unread } from "./types.ts";
 
 type F<K extends Fact["kind"]> = Extract<Fact, { kind: K }>;
 
@@ -13,6 +14,8 @@ export interface ToItemsOptions {
   items: Item[];
   /** How many mails, files or entries were looked at, for the "looked at" count. Defaults to the facts' sources. */
   looked?: number;
+  /** Mails that could not be read (`readMail`'s `unread`), handed on in the result so the screen can list them. */
+  unread?: Unread[];
 }
 
 /** A balance older than this is not today's money (the rules agree: see `moneyFor`). */
@@ -46,6 +49,8 @@ const kindOf = (f: Fact): Basis["kind"] =>
         ? "file"
         : "mail";
 const basis = (f: Fact, note: string, ref: string): Basis => ({ kind: kindOf(f), note, on: f.on, ref });
+/** Who told it and when, in plain words: "HDFC Bank, 15 Dec". Every money item's basis starts with this. */
+const told = (f: Fact) => `${f.source}, ${short(f.on)}`;
 const round = (n: number) => Math.round(n);
 const near = (a: number, b: number, share: number) => Math.abs(a - b) <= Math.max(Math.abs(a), Math.abs(b)) * share;
 
@@ -91,6 +96,48 @@ function ownMoves(spent: F<"spent">[], income: F<"income">[]): Set<Fact> {
     }
   }
   return moves;
+}
+
+/**
+ * Money back matched to the payment it undoes: the same amount, the same account (or one side naming none), the
+ * payment at most 45 days before. A failed payment's marker and a reversal of the same debit are one event, so the
+ * reversal is kept. A failed marker that matches nothing moved nothing and is dropped.
+ */
+function backs(spent: F<"spent">[]): { undone: Set<Fact>; dropped: Set<Fact> } {
+  const undone = new Set<Fact>();
+  const dropped = new Set<Fact>();
+  const sameAcct = (a: F<"spent">, b: F<"spent">) => !a.account || !b.account || a.account === b.account;
+  const back = spent.filter((f) => f.amount < 0 && f.back).sort((a, b) => num(a.on) - num(b.on));
+  for (const f of back) {
+    if (f.back !== "failed") continue;
+    const twin = back.find(
+      (r) => r.back !== "failed" && r.amount === f.amount && sameAcct(r, f) && Math.abs(num(r.on) - num(f.on)) <= 10,
+    );
+    if (twin) dropped.add(f);
+  }
+  for (const f of back) {
+    if (dropped.has(f)) continue;
+    const paid = spent
+      .filter(
+        (p) =>
+          p.amount === -f.amount &&
+          !undone.has(p) &&
+          !dropped.has(p) &&
+          sameAcct(p, f) &&
+          num(p.on) <= num(f.on) &&
+          num(f.on) - num(p.on) <= 45,
+      )
+      .sort((a, b) => num(b.on) - num(a.on))[0];
+    if (f.back === "failed") {
+      // A payment that failed moved nothing: it and the debit it cancels both go.
+      dropped.add(f);
+      if (paid) dropped.add(paid);
+    } else if (paid) {
+      undone.add(paid);
+      undone.add(f);
+    }
+  }
+  return { undone, dropped };
 }
 
 // --- Repetition: the same source, a similar amount, about a month apart -------------------------------------
@@ -180,7 +227,9 @@ export function toItems(facts: Fact[], opts: ToItemsOptions): Found {
   const allSpent = dedupe(of("spent"));
   const allIncome = dedupe(of("income"));
   const moves = ownMoves(allSpent, allIncome);
-  const spent = allSpent.filter((f) => !moves.has(f));
+  // Refunds, reversals and failed payments cancel what they undo; they never count as spending or income.
+  const { undone, dropped } = backs(allSpent);
+  const spent = allSpent.filter((f) => !moves.has(f) && !undone.has(f) && !dropped.has(f) && !f.back);
   const income = allIncome.filter((f) => !moves.has(f));
   const paid = of("paid");
 
@@ -220,7 +269,7 @@ export function toItems(facts: Fact[], opts: ToItemsOptions): Found {
       basis: {
         ...basis(
           r.facts[0] as Fact,
-          `Seen ${r.days.length} months running, around the ${ordinal(at)}`,
+          `${told(r.facts[0] as Fact)}: ${r.days.length} months running, around the ${ordinal(at)}`,
           `in:${key(r.name)}`,
         ),
         on: last,
@@ -244,7 +293,9 @@ export function toItems(facts: Fact[], opts: ToItemsOptions): Found {
         num(p.on) >= num(d.on) &&
         num(p.on) <= num(d.due) + 3 &&
         p.amount >= d.amount - 1 &&
-        (p.account === d.account || /card/i.test(p.what) === /card/i.test(d.what)),
+        // The same card or account; when either names none, the same sender. One card's payment never clears
+        // another card's bill.
+        (p.account && d.account ? p.account === d.account : p.source === d.source),
     );
     if (settled) {
       use([d]);
@@ -293,7 +344,7 @@ export function toItems(facts: Fact[], opts: ToItemsOptions): Found {
       basis: {
         ...basis(
           r.facts[0] as Fact,
-          `Paid ${r.days.length} months running, around the ${ordinal(at)}`,
+          `${told(r.facts[0] as Fact)}: paid ${r.days.length} months running, around the ${ordinal(at)}`,
           `out:${key(r.name)}`,
         ),
         on: last,
@@ -313,7 +364,7 @@ export function toItems(facts: Fact[], opts: ToItemsOptions): Found {
       yes: true,
       amount: -round(d.amount),
       // The same due told again by a later reminder keeps its ref, so it is updated, not doubled.
-      basis: basis(d, `${d.source} says it’s due ${short(d.due)}`, `due:${key(d.what)}:${d.due}`),
+      basis: basis(d, `${told(d)}: due ${short(d.due)}`, `due:${key(d.what)}:${d.due}`),
     });
     use([d]);
   }
@@ -367,7 +418,7 @@ export function toItems(facts: Fact[], opts: ToItemsOptions): Found {
       amount: usual.range,
       basis: {
         kind: "mail",
-        note: `A usual week, from ${usual.weeks} weeks of payments. Payments no mail told me about aren’t in it.`,
+        note: `${[...new Set(usual.facts.map((f) => f.source))].slice(0, 3).join(", ")}: a usual week, from ${usual.weeks} weeks of payments. Payments no mail told me about aren’t in it.`,
         on: today,
         ref: "usual",
       },
@@ -400,8 +451,18 @@ export function toItems(facts: Fact[], opts: ToItemsOptions): Found {
       ask: "swap",
     });
   for (const x of said ? [] : fresh) {
-    // Only days after the reading: a same-day payment may already be inside it.
-    const later = [...allSpent, ...allIncome, ...paid].filter(
+    // Below zero is real (an overdraft) but rare enough to check before any plan leans on it.
+    if (x.amount < 0) {
+      unsure.push({ fact: x, why: `${x.source} says ${x.account} is below zero. What’s in it?`, ask: "amount" });
+      continue;
+    }
+    // An alert that named no account may be one of the accounts named elsewhere: asked, never counted twice.
+    if (!/••/.test(x.account) && fresh.some((o) => o !== x && o.source === x.source && /••/.test(o.account))) {
+      unsure.push({ fact: x, why: `${x.source} didn’t say which account this is. What’s in it?`, ask: "amount" });
+      continue;
+    }
+    // Only days after the reading: a same-day payment may already be inside it. A failed payment moved nothing.
+    const later = [...allSpent.filter((f) => !dropped.has(f) && f.back !== "failed"), ...allIncome, ...paid].filter(
       (f) =>
         f.account === x.account &&
         num(f.on) > num(x.on) &&
@@ -425,7 +486,7 @@ export function toItems(facts: Fact[], opts: ToItemsOptions): Found {
       amount: round(total),
       basis: {
         kind: kindOf(x),
-        note: `${x.source}, ${short(x.on)}${later.length ? `, and ${later.length} payment${later.length > 1 ? "s" : ""} since` : ""}`,
+        note: `${told(x)}${later.length ? `, and ${later.length} payment${later.length > 1 ? "s" : ""} since` : ""}`,
         on: x.on,
         ref: `balance:${key(x.account)}`,
       },
@@ -434,7 +495,7 @@ export function toItems(facts: Fact[], opts: ToItemsOptions): Found {
   }
 
   const looked = opts.looked ?? new Set(facts.map((f) => letterOf(f.ref))).size;
-  return { items, looked, used: used.size, unsure };
+  return { items, looked, used: used.size, unsure, unread: opts.unread ?? [] };
 }
 
 const ordinal = (n: number) =>
@@ -457,11 +518,19 @@ function guessDay(d: Day, at: number): Day {
 function bookings(list: F<"booking">[], today: Day, existing: Item[], use: (f: Fact[]) => void): Item[] {
   const now = num(today);
   const sameTrip = (a: F<"booking">, b: F<"booking">) =>
-    (a.code && b.code && a.code === b.code) || (a.from === b.from && a.to === b.to && key(a.title) === key(b.title));
-  // Newest word about each booking wins: a cancellation after a confirmation removes it.
+    (a.code && b.code && sameCode(a.code, b.code)) ||
+    (a.from === b.from && a.to === b.to && key(a.title) === key(b.title));
+  // Newest word about each booking wins: a cancellation after a confirmation removes it, and a schedule change
+  // moves it. A schedule change never brings back a booking that was cancelled.
   const live: F<"booking">[] = [];
+  const gone: string[] = [];
   for (const b of [...list].sort((x, y) => num(x.on) - num(y.on) || (x.ref < y.ref ? -1 : 1))) {
     const k = live.findIndex((x) => sameTrip(x, b));
+    if (b.cancelled && b.code) gone.push(b.code);
+    if (b.moved && k < 0 && b.code && gone.some((c) => sameCode(c, b.code as string))) {
+      use([b]);
+      continue;
+    }
     if (b.cancelled) {
       if (k >= 0) live.splice(k, 1);
       // A cancellation that matches nothing by code may still match by dates and kind.
@@ -475,7 +544,9 @@ function bookings(list: F<"booking">[], today: Day, existing: Item[], use: (f: F
     if (k >= 0) {
       const had = live[k] as F<"booking">;
       // A later mail may change the dates; the booking was still made (and paid) when it was first told.
-      live[k] = { ...had, ...b, on: had.on, amount: b.amount ?? had.amount };
+      // A schedule change keeps what the booking was called; a bare "Flight" never replaces "Flight to Goa".
+      const plain = b.moved || /^(?:flight|train|bus|stay|booking)$/i.test(b.title);
+      live[k] = { ...had, ...b, on: had.on, amount: b.amount ?? had.amount, title: plain ? had.title : b.title };
     } else live.push(b);
   }
   const ahead = live.filter((b) => num(b.to) >= now);

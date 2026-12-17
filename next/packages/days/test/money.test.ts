@@ -41,28 +41,33 @@ describe("what the money says", () => {
     expect(v.money).toEqual({ kind: "short", short: 300, on: "2026-12-30", what: "" });
     expect(v.headline).toBe("Too soon. Money runs short before payday.");
   });
+  // A mid-January trip starts after the 31 Dec salary, and the salary is known past it, so the money is looked at
+  // up to the trip and its own payday: through 30 Jan, with the salary, the rent and the money set aside.
   it("is tight when the low end of usual spending fits and the high end does not", () => {
+    // 75,000 − 28,000 Goa − 15,000 − 6,000 − 18,400 + 92,000 − 22,000 − 40,000 = 37,600; 44 days of usual spending.
     expect(moneyFor(withBalance(75000), today, goa("2027-01-15", "2027-01-17"))).toEqual({
       kind: "tight",
-      month: "December",
-      left: 7600,
-      usual: [3900, 12629],
-      until: "2026-12-30",
+      month: "January",
+      left: 37600,
+      usual: [13200, 42743],
+      until: "2027-01-30",
     });
   });
   it("is fine when even the high end fits", () => {
     expect(moneyFor(withBalance(120000), today, goa("2027-01-15", "2027-01-17"))).toEqual({
       kind: "fine",
-      month: "December",
-      left: 52600,
+      month: "January",
+      left: 82600,
+      until: "2027-01-30",
     });
   });
   it("says what is left when it knows no usual spending", () => {
     const items = withBalance(120000).filter((i) => i.id !== "every");
     expect(moneyFor(items, today, goa("2027-01-15", "2027-01-17"))).toEqual({
       kind: "no-usual",
-      month: "December",
-      left: 52600,
+      month: "January",
+      left: 82600,
+      until: "2027-01-30",
     });
   });
   it("looks at the month of a stated pay day, through to the next salary", () => {
@@ -73,6 +78,29 @@ describe("what the money says", () => {
       usual: [13200, 42743],
       until: "2027-01-30",
     });
+  });
+  it("for a trip after payday, says which month it speaks for: the trip's when the pay is known that far", () => {
+    // Paid today, the trip is in February: the money is followed through to the day before February's salary.
+    const far = moneyFor(withBalance(120000), today, goa("2027-02-05", "2027-02-07"));
+    expect(far).toMatchObject({ month: "February", until: "2027-02-27" });
+    // With one known salary and nothing after it, it can only speak for this month, and says so.
+    const once = withBalance(120000).map((i) =>
+      i.id === "sal" ? { ...i, when: { from: "2026-12-31" }, hours: 0 } : i,
+    );
+    expect(moneyFor(once, today, goa("2027-02-05", "2027-02-07"))).toMatchObject({
+      month: "December",
+      until: "2026-12-30",
+    });
+  });
+  it("sees a bill in the trip's own month that this month's money hides", () => {
+    // Fine through December and January; a 1 Feb bill of 2,00,000 does not clear before the February salary.
+    const items: Item[] = [
+      ...withBalance(120000),
+      { id: "fee", of: null, title: "School fee", hours: 0, amount: -200000, yes: true, when: { from: "2027-02-01" } },
+    ];
+    const v = tryYes(items, goa("2027-02-05", "2027-02-07"), range);
+    expect(v.money).toMatchObject({ kind: "short", what: "School fee" });
+    expect(v.headline).toBe("Too soon. School fee won’t clear.");
   });
   it("shows no money for a yes without a price", () => {
     expect(tryYes(meera, goa("2027-01-15", "2027-01-17", { amount: undefined }), range).money).toBeNull();
@@ -130,7 +158,12 @@ describe("the balance", () => {
       },
     ];
     // 40,000 read on 16 Dec; the phone bill that day is already in it. 40,000 − 25,000 = 15,000 left.
-    expect(moneyFor(two, today, concert)).toEqual({ kind: "no-usual", month: "December", left: 15000 });
+    expect(moneyFor(two, today, concert)).toEqual({
+      kind: "no-usual",
+      month: "December",
+      left: 15000,
+      until: "2026-12-19",
+    });
   });
 });
 

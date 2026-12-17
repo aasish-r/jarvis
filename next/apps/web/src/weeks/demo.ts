@@ -24,7 +24,17 @@ export function meera(today: Day): Item[] {
   };
   // Money: what she has today, what is already promised, and what a week usually costs her.
   const money: Item[] = [
-    { id: "have", of: null, title: "Bank", when: { from: today }, yes: true, have: true, amount: 52000, hours: 0 },
+    {
+      id: "have",
+      of: null,
+      title: "Bank",
+      when: { from: today },
+      yes: true,
+      have: true,
+      amount: 52000,
+      hours: 0,
+      basis: { kind: "said", note: "Meera’s answer", on: today },
+    },
     {
       id: "pay",
       of: null,
@@ -33,6 +43,7 @@ export function meera(today: Day): Item[] {
       yes: true,
       amount: 92000,
       hours: 0,
+      basis: { kind: "said", note: "Meera’s answer", on: today },
     },
     {
       id: "rent",
@@ -42,6 +53,7 @@ export function meera(today: Day): Item[] {
       yes: true,
       amount: -22000,
       hours: 0,
+      basis: { kind: "said", note: "Meera’s answer", on: today },
     },
     {
       id: "card",
@@ -51,8 +63,17 @@ export function meera(today: Day): Item[] {
       yes: true,
       amount: -18400,
       hours: 0,
+      basis: { kind: "mail", note: "Card statement", on: plus(today, -3) },
     },
-    { id: "everyday", of: null, title: "Everyday spending", when: null, yes: true, amount: [2100, 6800] },
+    {
+      id: "everyday",
+      of: null,
+      title: "Everyday spending",
+      when: null,
+      yes: true,
+      amount: [2100, 6800],
+      basis: { kind: "said", note: "Meera’s answer", on: today },
+    },
   ];
   return [...items, ...money, goa];
 }

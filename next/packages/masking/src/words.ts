@@ -61,6 +61,16 @@ export const COMMON = new Set(
   hours opens opening open close closing install installation repair setup
   rest sleep nap off leave chores errands
   otp pin emi sip upi atm gst tv pc ac ok eta asap fyi diy km kms kg
+  teen teens appt appts bday bdays b'day tmrw tmr tmrw nite frnd frnds abt mtg mtgs pls plz thx wknd wk wks hr approx doc docs
+  send sends sending sent owe owes owed owing lend lends lending borrow borrows borrowing remind reminder book
+  booked booking text texted mail mailed email message pick picking picked drop dropping dropped collect renew
+  renewal order ordered cancel cancelled sort sorted check checked submit apply pack packing call called ring tell
+  told ask asked help helping plan finish finished take taking took put bring bringing brought need maybe
+  read reading write writing watch watching play playing visit wait waiting chapter page pages flat bus retreat
+  quoted quote gave give giving left came come had owe ring dinner car repair repairs advance fridge sofa auto
+  parking flowers app shoes haircut chai turning turn turns
+  piano guitar violin chess pottery painting dance dancing music singing supplier freelance garden
+  gardening kitchen
   `),
 );
 
