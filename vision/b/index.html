@@ -72,6 +72,7 @@ p,h1,h2,h3{margin:0}
 .w.doubt{text-decoration-style:wavy; text-decoration-color:var(--warn); text-decoration-thickness:1.5px}
 .w.pick{color:var(--touch); text-decoration-style:solid}
 .w.pick::after{content:"\2009\21C5"; font-weight:500; font-size:.8em}
+.opts .w{white-space:nowrap}
 .short-of{color:var(--warn); font-weight:750}
 .hers{color:var(--hers)}
 
@@ -85,7 +86,7 @@ p,h1,h2,h3{margin:0}
 .under .acts .w{font-weight:600; margin-right:14px; white-space:nowrap}
 
 /* time-led lines */
-.lines{display:grid; grid-template-columns:62px 1fr; gap:9px 10px; font-size:16.5px; line-height:1.34}
+.lines{display:grid; grid-template-columns:78px 1fr; gap:9px 8px; font-size:16.5px; line-height:1.34}
 .lines .k{color:var(--ink); font-weight:700}
 .lines .v{color:var(--soft)}
 .lines .v .w{font-weight:700}
@@ -137,11 +138,11 @@ svg.mini{display:inline-block; vertical-align:-3px; margin:0 3px}
 .say button:focus-visible{outline:2px solid var(--touch); outline-offset:2px}
 
 /* her own words */
-.own{font-size:29px; line-height:1.16; font-weight:600; letter-spacing:-.012em; color:var(--hers)}
-.quote{border-left:2px solid var(--hers); padding-left:14px; color:var(--hers) !important; font-weight:550}
+.page p.own{font-size:29px; line-height:1.16; font-weight:600; letter-spacing:-.012em; color:var(--hers)}
+.lines .quote{border-left:2px solid var(--hers); padding-left:14px; color:var(--hers) !important; font-weight:550}
 
 /* lock screen */
-.lock{background:var(--ink); color:var(--page); border-color:var(--ink)}
+.lock{--page:#FAFBF9; background:#131B18; color:var(--page); border-color:#35423C}
 .lock .status i{color:var(--page)}
 .lock .clock{font-size:92px; line-height:1; font-weight:300; letter-spacing:-.04em; text-align:center; margin-top:54px}
 .lock .date{text-align:center; font-size:17px; font-weight:500; margin-top:6px}
@@ -188,7 +189,7 @@ svg.mini{display:inline-block; vertical-align:-3px; margin:0 3px}
         HDFC ₹64,200, seen today. Less the kiln deposit ₹15,000 on 22 Dec, Dad’s gift ₹6,000 by 27 Dec and the card bill ₹18,400 on 28 Dec. SBI had ₹11,300 when I last saw it on 2 Dec; that is too old to count.
         <span class="acts"><span class="w" role="button" tabindex="0">Change a figure</span><span class="w" role="button" tabindex="0">That’s wrong</span></span>
       </div>
-      <p>The tightest day is <span class="w" role="button" tabindex="0">Mon 28 Dec</span> <svg class="mini" id="mini" width="92" height="20" role="img" aria-label="Balance falling in three steps to its lowest on 28 December"></svg> when the card bill lands. <span class="w" role="button" tabindex="0" data-u="u-wk">5 of the 9</span> weekends before the race have nothing I know of <span class="wk" data-wk></span></p>
+      <p>The tightest day is <span style="white-space:nowrap"><span class="w" role="button" tabindex="0">Mon 28 Dec</span> <svg class="mini" id="mini" width="92" height="20" role="img" aria-label="Balance falling in three steps to its lowest on 28 December"></svg></span> when the card bill lands. <span class="w" role="button" tabindex="0" data-u="u-wk">5 of the 9</span> weekends before the race have nothing I know of <span class="wk" data-wk></span></p>
       <div class="under" id="u-wk" hidden>Taken: Dad’s 60th 26–27 Dec, kiln install 9–10 Jan, cousin’s wedding 23–24 Jan, pottery fair 6–7 Feb. For the other five I have no mail and no calendar entry. That is not the same as free.</div>
       <p><b>Waiting for your yes or no:</b> <span class="w" role="button" tabindex="0">Goa with Ravi</span>, 15–17 Jan, ₹28,000. It fits if it’s paid in January.</p>
       <div class="rule"></div>
@@ -359,7 +360,7 @@ svg.mini{display:inline-block; vertical-align:-3px; margin:0 3px}
       <p class="t"><span class="w pick" role="button" tabindex="0">Focus</span>, last week</p>
       <p class="lead">The timer says <span class="w doubt" role="button" tabindex="0">31 hours</span>. I doubt it.</p>
       <p>That is about 4 h 26 every day for seven days, and some of it runs through nights your watch has you asleep. I have left it out of everything.</p>
-      <p style="line-height:2"><span class="w" role="button" tabindex="0">It’s right</span> &nbsp; <span class="w" role="button" tabindex="0">The timer was left running</span> &nbsp; <span class="w blank" role="button" tabindex="0">I don’t know</span></p>
+      <p style="line-height:2" class="opts"><span class="w" role="button" tabindex="0">It’s right</span> &nbsp; <span class="w" role="button" tabindex="0">The timer was left running</span> &nbsp; <span class="w blank" role="button" tabindex="0">I don’t know</span></p>
       <p class="small">If you say nothing it stays doubted and uncounted. I won’t ask again.</p>
     </div>
     <div class="box"><span class="caret"></span>Say or ask anything<svg class="mic" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="6.5" y="1.5" width="5" height="9" rx="2.5"/><path d="M3.5 8.5a5.5 5.5 0 0 0 11 0M9 14v2.5"/></svg></div>
@@ -412,7 +413,7 @@ svg.mini{display:inline-block; vertical-align:-3px; margin:0 3px}
     el(svg,'text',{x:lx-4,y:155,'class':'lbl '+(bad?'bad':'strong')},
       bad? inr(opt.low)+' short, Mon 28 Dec' : 'Tightest: '+inr(opt.low)+', Mon 28 Dec');
     el(svg,'text',{x:6,y:14,'class':'lbl'},'17 Dec '+inr(opt.start));
-    el(svg,'text',{x:X(14)+6,y:14,'class':'lbl'},'payday 31 Dec');
+    el(svg,'text',{x:X(15)+6,y:14,'class':'lbl'},'payday 31 Dec');
     el(svg,'text',{x:336,y:155,'text-anchor':'end','class':'lbl'},'31 Jan');
   }
 
@@ -454,15 +455,20 @@ svg.mini{display:inline-block; vertical-align:-3px; margin:0 3px}
     for(i=0;i<77;i++) v.push(6.83+(rnd()+rnd()+rnd()-1.5)*1.5);
     var known=v.filter(function(_,i){return i<65||i>71}), mean=known.reduce(function(a,b){return a+b},0)/known.length;
     v=v.map(function(h){return h+(6.8333-mean)});
-    var x=function(i){return 6+i*(330/77)}, y=function(h){return 140-(h-3)/6*116}, w=330/77-1.2;
-    v.forEach(function(h,i){ if(i>=65&&i<=71) return; el(svg,'rect',{x:x(i),y:y(h),width:w,height:140-y(h),'class':'bar',rx:1}); });
-    el(svg,'rect',{x:x(65)-1,y:y(8.6),width:x(72)-x(65)+1,height:140-y(8.6),'class':'gapbox'});
-    el(svg,'text',{x:x(68.5),y:y(8.6)-7,'text-anchor':'middle','class':'lbl strong'},'no record');
-    el(svg,'line',{x1:6,x2:x(65)-4,y1:y(6.8333),y2:y(6.8333),'class':'avg'});
-    el(svg,'line',{x1:x(72)+3,x2:336,y1:y(6.8333),y2:y(6.8333),'class':'avg'});
-    el(svg,'text',{x:6,y:y(9)+2,'class':'lbl strong'},'6 h 50 average');
+    var x=function(i){return 28+i*(306/76)}, y=function(h){return 140-(h-4)/5*112};
+    [5,8].forEach(function(h){
+      el(svg,'line',{x1:6,x2:336,y1:y(h),y2:y(h),'class':'zero'});
+      el(svg,'text',{x:6,y:y(h)-4,'class':'lbl'},h+' h');
+    });
+    v.forEach(function(h,i){ if(i>=65&&i<=71) return; el(svg,'circle',{cx:x(i),cy:y(Math.max(4.2,Math.min(8.9,h))),r:2.3,'class':'dot'}); });
+    el(svg,'rect',{x:x(64.5),y:y(9),width:x(71.5)-x(64.5),height:140-y(9),'class':'gapbox'});
+    el(svg,'text',{x:x(68),y:y(9)-7,'text-anchor':'middle','class':'lbl strong'},'no record');
+    el(svg,'line',{x1:6,x2:x(64.5)-3,y1:y(6.8333),y2:y(6.8333),'class':'avg'});
+    el(svg,'line',{x1:x(71.5)+3,x2:336,y1:y(6.8333),y2:y(6.8333),'class':'avg'});
+    el(svg,'text',{x:x(30),y:y(9)-7,'text-anchor':'middle','class':'lbl strong'},'6 h 50 average');
+    el(svg,'line',{x1:x(30),x2:x(30),y1:y(9)-3,y2:y(6.8333),'class':'avg','stroke-dasharray':'2 3'});
     el(svg,'line',{x1:6,x2:336,y1:140,y2:140,'class':'zero'});
-    [['1 Oct',0,'start'],['1 Nov',31,'middle'],['1 Dec',61,'middle'],['16 Dec',77,'end']].forEach(function(t){
+    [['1 Oct',0,'start'],['1 Nov',31,'middle'],['1 Dec',61,'middle'],['16 Dec',76,'end']].forEach(function(t){
       el(svg,'text',{x:x(t[1]),y:157,'text-anchor':t[2],'class':'lbl'},t[0]);
     });
   })();
