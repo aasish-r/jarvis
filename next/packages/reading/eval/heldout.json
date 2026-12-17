@@ -1,0 +1,323 @@
+{
+  "about": "Written after the reader was tuned on sentences.json and never used to tune it. Same rules as sentences.json.",
+  "today": "2026-12-17",
+  "items": [
+    {
+      "id": "race",
+      "of": null,
+      "title": "Half marathon",
+      "when": {
+        "from": "2027-02-21"
+      },
+      "yes": true
+    },
+    {
+      "id": "shop",
+      "of": null,
+      "title": "Shop opens",
+      "when": {
+        "from": "2027-02-28"
+      },
+      "yes": true
+    }
+  ],
+  "sentences": [
+    {
+      "text": "Ananya's engagement on 2 jan",
+      "expect": [
+        {
+          "title": "engagement",
+          "when": {
+            "from": "2027-01-02"
+          },
+          "yes": true
+        }
+      ]
+    },
+    {
+      "text": "pottery class every thursday 6-8pm",
+      "expect": [
+        {
+          "title": "pottery class",
+          "when": {
+            "rule": {
+              "from": "2026-12-17",
+              "days": "---T---"
+            }
+          },
+          "hours": 2,
+          "yes": true
+        }
+      ]
+    },
+    {
+      "text": "car service on 4 jan, about 8k",
+      "expect": [
+        {
+          "title": "car service",
+          "when": {
+            "from": "2027-01-04"
+          },
+          "amount": -8000,
+          "yes": true
+        }
+      ]
+    },
+    {
+      "text": "Weekend trek to Kudremukh 9-10 jan",
+      "expect": [
+        {
+          "title": "trek",
+          "when": {
+            "from": "2027-01-09",
+            "to": "2027-01-10"
+          },
+          "hours": null,
+          "yes": true
+        }
+      ]
+    },
+    {
+      "text": "school fees 45,000 due 10 jan",
+      "expect": [
+        {
+          "title": "school fees",
+          "when": {
+            "from": "2027-01-10"
+          },
+          "amount": -45000,
+          "hours": 0,
+          "yes": true
+        }
+      ]
+    },
+    {
+      "text": "Thinking about a new phone around 60k",
+      "expect": [
+        {
+          "title": "phone",
+          "when": null,
+          "ask": "when",
+          "amount": -60000,
+          "hours": 0,
+          "yes": false
+        }
+      ]
+    },
+    {
+      "text": "piano recital on 6 march, practice 30 mins every day",
+      "expect": [
+        {
+          "title": "recital",
+          "when": {
+            "from": "2027-03-06"
+          },
+          "yes": true
+        },
+        {
+          "title": "practice",
+          "when": {
+            "rule": {
+              "from": "2026-12-17",
+              "days": "MTWTFSS"
+            }
+          },
+          "hours": 0.5,
+          "of": "new:0",
+          "yes": true
+        }
+      ]
+    },
+    {
+      "text": "bonus 1 lakh expected in march",
+      "expect": [
+        {
+          "title": "bonus",
+          "when": null,
+          "ask": "when",
+          "amount": 100000,
+          "yes": true
+        }
+      ]
+    },
+    {
+      "text": "team offsite 21-23 jan in Coorg",
+      "expect": [
+        {
+          "title": "offsite",
+          "when": {
+            "from": "2027-01-21",
+            "to": "2027-01-23"
+          },
+          "hours": null,
+          "yes": true
+        }
+      ]
+    },
+    {
+      "text": "pay electricity bill 2,300 on 20th",
+      "expect": [
+        {
+          "title": "electricity",
+          "when": {
+            "rule": {
+              "from": "2026-12-17",
+              "at": 20
+            }
+          },
+          "amount": -2300,
+          "hours": 0,
+          "yes": true
+        }
+      ]
+    },
+    {
+      "text": "brunch with Kavya this saturday 11am",
+      "expect": [
+        {
+          "title": "brunch",
+          "when": {
+            "from": "2026-12-19"
+          },
+          "hours": 1.5,
+          "yes": true
+        }
+      ]
+    },
+    {
+      "text": "cricket on sundays from 3 jan",
+      "expect": [
+        {
+          "title": "cricket",
+          "when": {
+            "rule": {
+              "days": "------S",
+              "from": "2027-01-03"
+            }
+          },
+          "hours": 1,
+          "yes": true
+        }
+      ]
+    },
+    {
+      "text": "dad's surgery on 8 jan, staying at the hospital till 11 jan",
+      "expect": [
+        {
+          "title": "surgery",
+          "when": {
+            "from": "2027-01-08"
+          },
+          "yes": true
+        },
+        {
+          "title": "hospital",
+          "when": {
+            "from": "2027-01-08",
+            "to": "2027-01-11"
+          },
+          "hours": null,
+          "yes": true
+        }
+      ]
+    },
+    {
+      "text": "tax payment 18k on 15 march",
+      "expect": [
+        {
+          "title": "tax",
+          "when": {
+            "from": "2027-03-15"
+          },
+          "amount": -18000,
+          "hours": 0,
+          "yes": true
+        }
+      ]
+    },
+    {
+      "text": "should we do Ladakh in june?",
+      "expect": [
+        {
+          "title": "ladakh",
+          "when": null,
+          "ask": "when",
+          "yes": false
+        }
+      ]
+    },
+    {
+      "text": "half marathon training: long run every sunday",
+      "expect": [
+        {
+          "title": "long run",
+          "when": {
+            "rule": {
+              "from": "2026-12-17",
+              "days": "------S"
+            }
+          },
+          "hours": 2.5,
+          "of": "race",
+          "yes": true
+        }
+      ]
+    },
+    {
+      "text": "rent goes up to 24k from feb",
+      "expect": [
+        {
+          "title": "rent",
+          "when": {
+            "rule": {
+              "at": 1,
+              "from": "2027-02-01"
+            }
+          },
+          "amount": -24000,
+          "hours": 0,
+          "yes": true
+        }
+      ]
+    },
+    {
+      "text": "sister visiting from 24 dec for a week",
+      "expect": [
+        {
+          "title": "sister",
+          "when": {
+            "from": "2026-12-24",
+            "to": "2026-12-30"
+          },
+          "hours": null,
+          "yes": true
+        }
+      ]
+    },
+    {
+      "text": "lunch with Dev on the 22nd",
+      "expect": [
+        {
+          "title": "lunch",
+          "when": {
+            "from": "2026-12-22"
+          },
+          "hours": 1.5,
+          "yes": true
+        }
+      ]
+    },
+    {
+      "text": "Mira's school play 16 jan at 5pm",
+      "expect": [
+        {
+          "title": "play",
+          "when": {
+            "from": "2027-01-16"
+          },
+          "yes": true
+        }
+      ]
+    }
+  ]
+}

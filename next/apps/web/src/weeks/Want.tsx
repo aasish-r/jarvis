@@ -1,0 +1,167 @@
+// One want on its own: everything else fades, and its pieces are listed with what each rests on.
+// Change a day, rename or remove, right here; the weeks move as you do it, and undo is one tap away.
+import { type Day, type Hue, type Item, num, plus, ruleOf, spanOf } from "days";
+import { type ReactNode, useState } from "react";
+import { Button } from "../ui/Button.tsx";
+import { Chip } from "../ui/Chip.tsx";
+import { Field } from "../ui/Field.tsx";
+import { hueClass } from "../ui/hue.ts";
+import { Sheet } from "../ui/Sheet.tsx";
+import { basisWords, midSentence, WEEKDAYS, whenWords } from "./words.ts";
+
+export interface WantProps {
+  items: Item[];
+  /** The block that was tapped: a want, or one of its pieces. */
+  id: string;
+  hue: (want: string) => Hue;
+  /** A change, with the few words that say what changed (for the undo line). */
+  onItems: (next: Item[], said: string) => void;
+  onClose: () => void;
+  /** More about one item, under what it rests on: what left this device for it. */
+  extra?: (item: Item) => ReactNode;
+}
+
+export function Want({ items, id, hue, onItems, onClose, extra }: WantProps) {
+  const tapped = items.find((i) => i.id === id);
+  const want = tapped?.of ? items.find((i) => i.id === tapped.of) : tapped;
+  const [open, setOpen] = useState<string | null>(null);
+  if (!want) return null;
+  const pieces = items.filter((i) => i.of === want.id);
+  // A want with no day and nothing under it is still listed, so its day can be set right here.
+  const list = [...(want.when || pieces.length === 0 ? [want] : []), ...pieces];
+  const color = hueClass(hue(want.id));
+
+  const change = (next: Item, said: string) =>
+    onItems(
+      items.map((i) => (i.id === next.id ? next : i)),
+      said,
+    );
+  const remove = (item: Item) => {
+    const gone = new Set([item.id, ...(item.id === want.id ? pieces.map((p) => p.id) : [])]);
+    onItems(
+      items.filter((i) => !gone.has(i.id)),
+      `Removed ${midSentence(item.title)}.`,
+    );
+    if (item.id === want.id) onClose();
+  };
+
+  return (
+    <Sheet
+      title={
+        <span className={`want-head ${color}`}>
+          <span className="want-dot" aria-hidden="true" />
+          {want.title}
+        </span>
+      }
+      actions={
+        <Button look="solid" wide onClick={onClose}>
+          Done
+        </Button>
+      }
+    >
+      <p className="want-basis">{basisWords(want.basis)}</p>
+      {extra?.(want)}
+      {!want.when && pieces.length === 0 && (
+        <p className="try-quiet">No day yet, so I can’t show what it takes. Give it a day below.</p>
+      )}
+      <ul className="want-list">
+        {list.map((item) => (
+          <li key={item.id}>
+            <button
+              type="button"
+              className={`want-piece ${color}`}
+              aria-expanded={open === item.id}
+              aria-current={item.id === id || undefined}
+              onClick={() => setOpen(open === item.id ? null : item.id)}
+            >
+              <i aria-hidden="true" />
+              <b>{item.title}</b>
+              <span className="want-when">{whenWords(item)}</span>
+              {item.basis && <small>{basisWords(item.basis)}</small>}
+            </button>
+            {open === item.id && (
+              <>
+                {item.id !== want.id && extra?.(item)}
+                <Edit item={item} onChange={change} onRemove={() => remove(item)} />
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
+      {!list.some((i) => i.id === want.id) && (
+        <Button look="quiet" onClick={() => remove(want)}>
+          Remove {midSentence(want.title)}
+        </Button>
+      )}
+    </Sheet>
+  );
+}
+
+function Edit({
+  item,
+  onChange,
+  onRemove,
+}: {
+  item: Item;
+  onChange: (next: Item, said: string) => void;
+  onRemove: () => void;
+}) {
+  const span = spanOf(item);
+  const rule = ruleOf(item);
+  const rename = (title: string) => {
+    const t = title.trim();
+    if (t && t !== item.title) onChange({ ...item, title: t }, `Renamed to ${t}.`);
+  };
+  /** Moving a dated thing keeps its length: a weekend stays a weekend. */
+  const move = (from: Day) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(from)) return;
+    const length = span ? num(span.to ?? span.from) - num(span.from) : 0;
+    const to = length ? plus(from, length) : undefined;
+    onChange({ ...item, when: to ? { from, to } : { from } }, `Moved ${midSentence(item.title)}.`);
+  };
+  const toggle = (d: number) => {
+    if (!rule?.days) return;
+    const days = [...rule.days].map((c, i) => (i === d ? (c === "-" ? (WEEKDAYS[i]?.[0] ?? "x") : "-") : c)).join("");
+    onChange({ ...item, when: { rule: { ...rule, days } } }, `Changed ${midSentence(item.title)}.`);
+  };
+
+  return (
+    <div className="want-edit">
+      <Field
+        label="Name"
+        defaultValue={item.title}
+        onBlur={(e) => rename(e.currentTarget.value)}
+        onKeyDown={(e) => e.key === "Enter" && rename(e.currentTarget.value)}
+      />
+      {(span || !rule) && (
+        <Field
+          label={span?.to && span.to !== span.from ? "Starts" : "Day"}
+          type="date"
+          defaultValue={span?.from ?? ""}
+          onChange={(e) => move(e.currentTarget.value)}
+        />
+      )}
+      {rule?.days && (
+        <fieldset className="j-field">
+          <legend className="j-field__label">Days</legend>
+          <div className="want-days">
+            {WEEKDAYS.map((name, i) => (
+              <Chip
+                key={name}
+                mono
+                pressed={(rule.days?.[i] ?? "-") !== "-"}
+                aria-label={name}
+                onClick={() => toggle(i)}
+              >
+                {name[0]}
+              </Chip>
+            ))}
+          </div>
+        </fieldset>
+      )}
+      <div>
+        <Button onClick={onRemove}>Remove</Button>
+      </div>
+    </div>
+  );
+}

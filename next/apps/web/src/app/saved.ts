@@ -1,0 +1,88 @@
+// What this browser keeps, in one record, and the log behind "What leaves this device". The log is built
+// from what the app really did, so the list it shows can't drift from the truth.
+import type { Day, Item } from "days";
+import type { Segment } from "reading";
+import { get, set } from "./db.ts";
+
+/** One sentence that went to Claude: exactly the copy that left, placeholders and all. */
+export interface Sent {
+  on: Day;
+  /** The sentence as it left, stretch by stretch. No real values: only what Claude saw. */
+  segments: Pick<Segment, "text" | "hidden" | "why">[];
+  /** The names of the person's wants that went with it, covered the same way. */
+  wants: string[];
+  /** Items it gave, so each can show what left for it. */
+  ids: string[];
+}
+
+/** One time mail, a calendar or a file was read on this device. */
+export interface Brought {
+  on: Day;
+  from: "google" | "file";
+  looked: number;
+  used: number;
+}
+
+export interface Saved {
+  v: 1;
+  /** sample: Meera's weeks, nothing of the person's yet. own: theirs. */
+  mode: "sample" | "own";
+  items: Item[];
+  /** Where starting is up to: what they want, then what else is coming. Null once started. */
+  step: "want" | "else" | null;
+  currency?: string;
+  /** From the invite link. Lets this device ask Claude and make a keep. */
+  invite?: string;
+  sent: Sent[];
+  brought: Brought[];
+  /** A keep was made or opened on this device. */
+  kept?: boolean;
+}
+
+const KEY = "saved";
+
+export const fresh = (): Saved => ({ v: 1, mode: "sample", items: [], step: "want", sent: [], brought: [] });
+
+export async function load(): Promise<Saved> {
+  try {
+    const s = await get<Saved>(KEY);
+    if (s && s.v === 1 && Array.isArray(s.items)) return { ...fresh(), ...s };
+  } catch {
+    // Storage is off or broken: start as a first visit. Nothing is lost that was ever saved here.
+  }
+  return fresh();
+}
+
+export async function save(s: Saved): Promise<boolean> {
+  try {
+    await set(KEY, s);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** "Save a copy": everything the person typed or brought in, as a file only they hold. */
+export function copyOf(s: Saved): Blob {
+  const body = { jarvis: 1, saved: new Date().toISOString(), items: s.items, currency: s.currency };
+  return new Blob([JSON.stringify(body, null, 2)], { type: "application/json" });
+}
+
+/** "Open a copy". Null when the file is not one of ours. */
+export function readCopy(text: string): { items: Item[]; currency?: string } | null {
+  try {
+    const j = JSON.parse(text) as { jarvis?: unknown; items?: unknown; currency?: unknown };
+    if (j.jarvis !== 1 || !Array.isArray(j.items)) return null;
+    const items = j.items.filter(
+      (i): i is Item =>
+        typeof i === "object" &&
+        i !== null &&
+        typeof (i as Item).id === "string" &&
+        typeof (i as Item).title === "string" &&
+        typeof (i as Item).yes === "boolean",
+    );
+    return { items, currency: typeof j.currency === "string" ? j.currency : undefined };
+  } catch {
+    return null;
+  }
+}

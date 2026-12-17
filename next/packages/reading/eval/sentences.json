@@ -1,0 +1,643 @@
+{
+  "about": "Invented sentences, read as if today were Thursday 17 December 2026. Every person, place and figure is made up. Each expected item lists only what is graded: a missing key is not checked; title is a phrase the item's title must contain; of is a want id or new:N for the Nth expected item.",
+  "today": "2026-12-17",
+  "items": [
+    {
+      "id": "race",
+      "of": null,
+      "title": "Half marathon",
+      "when": {
+        "from": "2027-02-21"
+      },
+      "yes": true
+    },
+    {
+      "id": "shop",
+      "of": null,
+      "title": "Shop opens",
+      "when": {
+        "from": "2027-02-28"
+      },
+      "yes": true
+    }
+  ],
+  "sentences": [
+    {
+      "text": "goa with ravi 15-17 jan, 28k",
+      "expect": [
+        {
+          "title": "goa",
+          "when": {
+            "from": "2027-01-15",
+            "to": "2027-01-17"
+          },
+          "hours": null,
+          "yes": true,
+          "amount": -28000,
+          "of": null
+        }
+      ]
+    },
+    {
+      "text": "half marathon on 21 feb, long runs on saturdays",
+      "expect": [
+        {
+          "title": "half marathon",
+          "when": {
+            "from": "2027-02-21"
+          },
+          "hours": null,
+          "yes": true,
+          "of": null
+        },
+        {
+          "title": "long run",
+          "when": {
+            "rule": {
+              "from": "2026-12-17",
+              "days": "-----S-"
+            }
+          },
+          "hours": 2.5,
+          "flex": true,
+          "yes": true,
+          "of": "new:0"
+        }
+      ]
+    },
+    {
+      "text": "gym 3x a week",
+      "expect": [
+        {
+          "title": "gym",
+          "when": {
+            "rule": {
+              "from": "2026-12-17",
+              "n": 3
+            }
+          },
+          "hours": 1,
+          "flex": true,
+          "yes": true,
+          "of": null
+        }
+      ]
+    },
+    {
+      "text": "rent 22000 on the 1st",
+      "expect": [
+        {
+          "title": "rent",
+          "when": {
+            "rule": {
+              "from": "2026-12-17",
+              "at": 1
+            }
+          },
+          "hours": 0,
+          "yes": true,
+          "amount": -22000
+        }
+      ]
+    },
+    {
+      "text": "salary 92k on last day of month",
+      "expect": [
+        {
+          "title": "salary",
+          "when": {
+            "rule": {
+              "from": "2026-12-17",
+              "at": 31
+            }
+          },
+          "hours": 0,
+          "yes": true,
+          "amount": 92000
+        }
+      ]
+    },
+    {
+      "text": "cousin's wedding 23 and 24 jan",
+      "expect": [
+        {
+          "title": "wedding",
+          "when": {
+            "from": "2027-01-23",
+            "to": "2027-01-24"
+          },
+          "hours": null,
+          "yes": true
+        }
+      ]
+    },
+    {
+      "text": "shop hours every saturday 5 hours from 16 jan",
+      "expect": [
+        {
+          "title": "shop hours",
+          "when": {
+            "rule": {
+              "days": "-----S-",
+              "from": "2027-01-16"
+            }
+          },
+          "hours": 5,
+          "yes": true,
+          "of": "shop"
+        }
+      ]
+    },
+    {
+      "text": "I have 64,200 in the bank",
+      "expect": [
+        {
+          "title": "bank",
+          "when": {
+            "from": "2026-12-17"
+          },
+          "have": true,
+          "amount": 64200,
+          "yes": true
+        }
+      ]
+    },
+    {
+      "text": "trip next weekend",
+      "expect": [
+        {
+          "title": "trip",
+          "when": {
+            "from": "2026-12-26",
+            "to": "2026-12-27"
+          },
+          "hours": null,
+          "yes": true
+        }
+      ]
+    },
+    {
+      "text": "dentist tuesday 4pm",
+      "expect": [
+        {
+          "title": "dentist",
+          "when": {
+            "from": "2026-12-22"
+          },
+          "hours": 1,
+          "yes": true
+        }
+      ]
+    },
+    {
+      "text": "maybe a new laptop, 90k",
+      "expect": [
+        {
+          "title": "laptop",
+          "when": null,
+          "ask": "when",
+          "yes": false,
+          "amount": -90000,
+          "hours": 0
+        }
+      ]
+    },
+    {
+      "text": "long runs on saturdays till the race",
+      "expect": [
+        {
+          "title": "long run",
+          "when": {
+            "rule": {
+              "from": "2026-12-17",
+              "days": "-----S-"
+            }
+          },
+          "hours": 2.5,
+          "flex": true,
+          "yes": true,
+          "of": "race"
+        }
+      ]
+    },
+    {
+      "text": "Goa, 15 to 17 January?",
+      "expect": [
+        {
+          "title": "goa",
+          "when": {
+            "from": "2027-01-15",
+            "to": "2027-01-17"
+          },
+          "hours": null,
+          "yes": false
+        }
+      ]
+    },
+    {
+      "text": "what if we do Coorg in mid-january?",
+      "expect": [
+        {
+          "title": "coorg",
+          "when": null,
+          "ask": "when",
+          "yes": false
+        }
+      ]
+    },
+    {
+      "text": "Meera's birthday dinner on 9/1",
+      "expect": [
+        {
+          "title": "dinner",
+          "when": {
+            "from": "2027-01-09"
+          },
+          "hours": 2,
+          "yes": true
+        }
+      ]
+    },
+    {
+      "text": "yoga every tuesday and thursday",
+      "expect": [
+        {
+          "title": "yoga",
+          "when": {
+            "rule": {
+              "from": "2026-12-17",
+              "days": "-T-T---"
+            }
+          },
+          "hours": 1,
+          "flex": true,
+          "yes": true
+        }
+      ]
+    },
+    {
+      "text": "piano lessons on wednesdays 5-6pm",
+      "expect": [
+        {
+          "title": "piano",
+          "when": {
+            "rule": {
+              "from": "2026-12-17",
+              "days": "--W----"
+            }
+          },
+          "hours": 1,
+          "yes": true
+        }
+      ]
+    },
+    {
+      "text": "pay the card bill of 18,400 on 28 dec",
+      "expect": [
+        {
+          "title": "card bill",
+          "when": {
+            "from": "2026-12-28"
+          },
+          "hours": 0,
+          "amount": -18400,
+          "yes": true
+        }
+      ]
+    },
+    {
+      "text": "kerala trip 28 dec to 3 jan, around 40k",
+      "expect": [
+        {
+          "title": "kerala",
+          "when": {
+            "from": "2026-12-28",
+            "to": "2027-01-03"
+          },
+          "hours": null,
+          "amount": -40000,
+          "yes": true
+        }
+      ]
+    },
+    {
+      "text": "visiting parents 31 dec to 2 jan",
+      "expect": [
+        {
+          "title": "parents",
+          "when": {
+            "from": "2026-12-31",
+            "to": "2027-01-02"
+          },
+          "hours": null,
+          "yes": true
+        }
+      ]
+    },
+    {
+      "text": "swim twice a week from 4 jan",
+      "expect": [
+        {
+          "title": "swim",
+          "when": {
+            "rule": {
+              "n": 2,
+              "from": "2027-01-04"
+            }
+          },
+          "hours": 1,
+          "flex": true,
+          "yes": true
+        }
+      ]
+    },
+    {
+      "text": "emi 12,500 on the 5th every month",
+      "expect": [
+        {
+          "title": "emi",
+          "when": {
+            "rule": {
+              "from": "2026-12-17",
+              "at": 5
+            }
+          },
+          "hours": 0,
+          "amount": -12500,
+          "yes": true
+        }
+      ]
+    },
+    {
+      "text": "thinking of a weekend in Pondicherry",
+      "expect": [
+        {
+          "title": "pondicherry",
+          "when": null,
+          "ask": "when",
+          "yes": false,
+          "hours": null
+        }
+      ]
+    },
+    {
+      "text": "dinner with Ravi and Priya tomorrow",
+      "expect": [
+        {
+          "title": "dinner",
+          "when": {
+            "from": "2026-12-18"
+          },
+          "hours": 2,
+          "yes": true
+        }
+      ]
+    },
+    {
+      "text": "salary of 1.2 lakh lands on the 30th",
+      "expect": [
+        {
+          "title": "salary",
+          "when": {
+            "rule": {
+              "from": "2026-12-17",
+              "at": 30
+            }
+          },
+          "hours": 0,
+          "amount": 120000,
+          "yes": true
+        }
+      ]
+    },
+    {
+      "text": "I usually spend 4-6k a week",
+      "expect": [
+        {
+          "title": "",
+          "when": null,
+          "amount": [4000, 6000],
+          "hours": 0,
+          "yes": true
+        }
+      ]
+    },
+    {
+      "text": "concert on 14 feb, tickets 3,000",
+      "expect": [
+        {
+          "title": "concert",
+          "when": {
+            "from": "2027-02-14"
+          },
+          "hours": 3,
+          "amount": -3000,
+          "yes": true
+        }
+      ]
+    },
+    {
+      "text": "badminton on mondays and fridays 7pm",
+      "expect": [
+        {
+          "title": "badminton",
+          "when": {
+            "rule": {
+              "from": "2026-12-17",
+              "days": "M---F--"
+            }
+          },
+          "hours": 1,
+          "yes": true
+        }
+      ]
+    },
+    {
+      "text": "should I buy a bike for 1.5 lakh?",
+      "expect": [
+        {
+          "title": "bike",
+          "when": null,
+          "ask": "when",
+          "yes": false,
+          "amount": -150000,
+          "hours": 0
+        }
+      ]
+    },
+    {
+      "text": "exam on 10 march, study every evening for 2 hours",
+      "expect": [
+        {
+          "title": "exam",
+          "when": {
+            "from": "2027-03-10"
+          },
+          "hours": null,
+          "yes": true
+        },
+        {
+          "title": "study",
+          "when": {
+            "rule": {
+              "from": "2026-12-17",
+              "days": "MTWTFSS"
+            }
+          },
+          "hours": 2,
+          "of": "new:0",
+          "yes": true
+        }
+      ]
+    },
+    {
+      "text": "my sister's wedding in Jaipur on 6 and 7 feb",
+      "expect": [
+        {
+          "title": "wedding",
+          "when": {
+            "from": "2027-02-06",
+            "to": "2027-02-07"
+          },
+          "hours": null,
+          "yes": true
+        }
+      ]
+    },
+    {
+      "text": "haircut sat 11am",
+      "expect": [
+        {
+          "title": "haircut",
+          "when": {
+            "from": "2026-12-19"
+          },
+          "hours": 1,
+          "yes": true
+        }
+      ]
+    },
+    {
+      "text": "kiln install 9-10 jan for the shop",
+      "expect": [
+        {
+          "title": "kiln",
+          "when": {
+            "from": "2027-01-09",
+            "to": "2027-01-10"
+          },
+          "hours": null,
+          "of": "shop",
+          "yes": true
+        }
+      ]
+    },
+    {
+      "text": "long run this sunday",
+      "expect": [
+        {
+          "title": "long run",
+          "when": {
+            "from": "2026-12-20"
+          },
+          "hours": 2.5,
+          "yes": true
+        }
+      ]
+    },
+    {
+      "text": "freelance payment of 35k on 15 jan",
+      "expect": [
+        {
+          "title": "freelance",
+          "when": {
+            "from": "2027-01-15"
+          },
+          "hours": 0,
+          "amount": 35000,
+          "yes": true
+        }
+      ]
+    },
+    {
+      "text": "netflix 649 every month on the 12th",
+      "expect": [
+        {
+          "title": "netflix",
+          "when": {
+            "rule": {
+              "from": "2026-12-17",
+              "at": 12
+            }
+          },
+          "hours": 0,
+          "amount": -649,
+          "yes": true
+        }
+      ]
+    },
+    {
+      "text": "beach cleanup sometime soon",
+      "expect": [
+        {
+          "title": "beach cleanup",
+          "when": null,
+          "ask": "when",
+          "yes": true
+        }
+      ]
+    },
+    {
+      "text": "call mom every sunday evening",
+      "expect": [
+        {
+          "title": "call",
+          "when": {
+            "rule": {
+              "from": "2026-12-17",
+              "days": "------S"
+            }
+          },
+          "hours": 1,
+          "yes": true
+        }
+      ]
+    },
+    {
+      "text": "moving flats on 30 jan, deposit 45,000 on 20 jan",
+      "expect": [
+        {
+          "title": "moving",
+          "when": {
+            "from": "2027-01-30"
+          },
+          "hours": null,
+          "yes": true
+        },
+        {
+          "title": "deposit",
+          "when": {
+            "from": "2027-01-20"
+          },
+          "hours": 0,
+          "amount": -45000,
+          "yes": true
+        }
+      ]
+    },
+    {
+      "text": "I'll be in Bangalore for work 12-14 jan",
+      "expect": [
+        {
+          "title": "bangalore",
+          "when": {
+            "from": "2027-01-12",
+            "to": "2027-01-14"
+          },
+          "hours": null,
+          "yes": true
+        }
+      ]
+    }
+  ]
+}

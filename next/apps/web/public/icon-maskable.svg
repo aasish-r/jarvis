@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <title>Jarvis</title>
+  <rect width="512" height="512" fill="#131a22"/>
+  <g transform="translate(256 256) scale(0.72) translate(-256 -256)">
+    <rect x="88" y="120" width="214" height="76" rx="20" fill="#6cc3c0"/>
+    <rect x="318" y="122" width="104" height="72" rx="18" fill="none" stroke="#a3b0ba" stroke-width="5" stroke-dasharray="2 11" stroke-linecap="round"/>
+    <rect x="88" y="218" width="76" height="76" rx="20" fill="#e9b44c"/>
+    <rect x="180" y="218" width="242" height="76" rx="20" fill="#f08a5d"/>
+    <rect x="88" y="316" width="150" height="76" rx="20" fill="#b99bdc"/>
+    <rect x="254" y="316" width="76" height="76" rx="20" fill="#8cc084"/>
+    <rect x="346" y="316" width="76" height="76" rx="20" fill="#ee9fbb"/>
+  </g>
+</svg>

@@ -96,6 +96,15 @@ export type Money =
   | { kind: "tight" | "wont-hold"; month: string; left: number; usual: [number, number]; until: Day }
   | { kind: "fine"; month: string; left: number };
 
+/** A week where a times-a-week rhythm no longer has as many open days as it needs. */
+export interface Squeeze {
+  item: Item;
+  /** The Monday of that week. */
+  week: Day;
+  /** Open days left that week, fewer than `rule.n`. */
+  room: number;
+}
+
 export interface Verdict {
   trying: Item;
   weeks: Weeks;
@@ -105,4 +114,12 @@ export interface Verdict {
   money: Money | null;
   /** The one line at the top of the sheet. */
   headline: string;
+  /** Weeks this try leaves with too little room for a times-a-week rhythm. */
+  squeezed?: Squeeze[];
+  /** Trying a new date for something already there: pieces of its want that no longer happen. */
+  givesUp?: Piece[];
+  /** ...and pieces of its want that now happen that did not before. */
+  gains?: Piece[];
+  /** The day the try's money would move, when the item does not say: a booking is paid when it is made. */
+  pays?: Day;
 }

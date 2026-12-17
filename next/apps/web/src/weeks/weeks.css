@@ -1,0 +1,544 @@
+/* The weeks. One row a week; colour = a want; dotted = "I don't know"; movement = cost. */
+
+.ws {
+  --wk-label: 44px;
+  --wk-h: 36px;
+  --wk-gap: 8px;
+  height: 100dvh;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-areas: "top" "weeks" "sheet";
+  background: var(--paper);
+  overflow: hidden;
+}
+
+.ws-top {
+  grid-area: top;
+  padding: 18px 18px 6px;
+}
+
+.ws-scroll {
+  grid-area: weeks;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 10px 12px 8px;
+  scrollbar-width: thin;
+}
+
+.ws-sheet {
+  grid-area: sheet;
+  background: var(--paper);
+  position: relative;
+  max-height: 64dvh;
+  overflow-y: auto;
+  padding: 16px 20px calc(18px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+  border-radius: 22px 22px 0 0;
+  box-shadow: 0 -12px 30px rgb(19 26 34 / 0.06);
+  z-index: 4;
+}
+
+@media (min-width: 880px) {
+  .ws {
+    --wk-label: 64px;
+    --wk-h: 38px;
+    --wk-gap: 9px;
+    grid-template-columns: minmax(0, 720px) 400px;
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-areas: "top top" "weeks sheet";
+    justify-content: center;
+    column-gap: 28px;
+    padding: 28px 32px 32px;
+    background: var(--wall);
+  }
+  .ws-top {
+    padding: 0 6px 18px;
+  }
+  .ws-scroll {
+    align-self: start;
+    max-height: 100%;
+    background: var(--paper);
+    border-radius: 26px;
+    padding: 14px 22px 18px 14px;
+    box-shadow: var(--shadow);
+  }
+  .ws-sheet {
+    align-self: start;
+    max-height: none;
+    overflow: visible;
+    border: 0;
+    border-radius: 26px;
+    padding: 26px 26px 28px;
+    box-shadow: var(--shadow);
+  }
+}
+
+.ws-sheet .j-sheet__title {
+  font-size: 24px;
+}
+@media (min-width: 880px) {
+  .ws-sheet .j-sheet__title {
+    font-size: 28px;
+  }
+}
+
+.ws-who {
+  font: 650 30px / 1 var(--display);
+  letter-spacing: -0.025em;
+}
+
+/* the grid */
+.wk {
+  position: relative;
+}
+
+.wk-head,
+.wk-row {
+  display: grid;
+  grid-template-rows: var(--wk-h);
+  align-items: start;
+}
+
+.wk-head {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  height: 30px;
+  grid-template-rows: 30px;
+  align-items: center;
+  margin-bottom: 2px;
+  background: var(--paper);
+  font: 400 12px var(--mono);
+  color: var(--soft);
+  text-align: center;
+}
+
+.wk-row {
+  position: relative;
+  margin-bottom: var(--wk-gap);
+}
+
+.wk-label {
+  grid-row: 1;
+  grid-column: 1 / 2;
+  align-self: center;
+  font: 400 12px var(--mono);
+  color: var(--soft);
+  white-space: nowrap;
+  transition: color 0.15s;
+}
+/* The week under a held block */
+.wk-row[data-over]::before {
+  content: "";
+  grid-row: 1;
+  grid-column: 1 / -1;
+  height: calc(var(--wk-h) + 8px);
+  margin: -4px -6px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+  pointer-events: none;
+}
+.wk-row[data-over] .wk-label {
+  color: var(--ink);
+  font-weight: 650;
+}
+
+.wk-cell {
+  grid-row: 1;
+  height: var(--wk-h);
+  margin-inline: 1.5px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  font: 600 12px var(--mono);
+  color: var(--ink);
+}
+/* A day with nothing known: a dot, never "free" */
+.wk-cell::after {
+  content: "";
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: var(--soft);
+  opacity: 0.55;
+}
+.wk-cell[data-past]::after {
+  opacity: 0.18;
+}
+.wk-cell[data-today] {
+  box-shadow: inset 0 0 0 2px var(--ink);
+}
+.wk-cell[data-busy]::after,
+.wk-cell[data-today]::after {
+  display: none;
+}
+.wk-today-end {
+  grid-row: 1;
+  height: var(--wk-h);
+  margin-inline: 1.5px;
+  border-radius: 7px;
+  box-shadow: 0 0 0 2px var(--ink);
+  z-index: 2;
+  pointer-events: none;
+}
+
+/* Every box sits in row 1 of its week; lanes stack when things share a day */
+.wk-box {
+  --lh: calc((var(--wk-h) - (var(--lanes) - 1) * 2px) / var(--lanes));
+  grid-row: 1;
+  align-self: start;
+  height: var(--lh);
+  min-height: 0;
+  margin: calc(var(--lane) * (var(--lh) + 2px)) 1.5px 0;
+  padding: 0 3px;
+  border-radius: 7px;
+  justify-content: center;
+  font: 650 13.5px / 1 var(--text);
+  letter-spacing: -0.01em;
+  touch-action: pan-y;
+  cursor: pointer;
+  z-index: 1;
+}
+/* Part of a day: a block inside the day, visibly less than a whole day */
+.wk-part {
+  height: calc(var(--lh) - 6px);
+  margin-top: calc(var(--lane) * (var(--lh) + 2px) + 3px);
+  border-radius: 6px;
+  font-size: 12.5px;
+  letter-spacing: -0.02em;
+}
+.wk-part.wk-thin {
+  height: calc(var(--lh) - 2px);
+  margin-top: calc(var(--lane) * (var(--lh) + 2px) + 1px);
+}
+.wk-part:not(.wk-named) {
+  margin-inline: 4px;
+}
+.wk-thin {
+  font-size: 11.5px;
+  border-radius: 5px;
+}
+.wk-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0 2px;
+}
+.wk-open-start {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  margin-left: 0;
+}
+.wk-open-end {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+  margin-right: 0;
+}
+
+.wk-empty {
+  background: none;
+  border: 2px dotted color-mix(in srgb, var(--soft) 75%, transparent);
+  cursor: default;
+  z-index: 0;
+}
+.wk-row[data-holding] .wk-empty {
+  border-color: var(--ink);
+  opacity: 1;
+}
+
+/* The yes being tried: picked up again by dragging it */
+.wk-mine {
+  touch-action: none;
+  cursor: grab;
+  z-index: 2;
+  /* Still in hand until Yes: it floats a little above the page */
+  box-shadow:
+    0 0 0 2px var(--paper),
+    0 6px 16px rgb(19 26 34 / 0.22);
+}
+
+/* Moved by this try: the ring stays, so the cost is readable after the motion stops */
+.wk-moved {
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+  box-shadow: none;
+}
+
+/* One want on its own: the rest fade to colour alone */
+.wk-faded .wk-name {
+  visibility: hidden;
+}
+
+/* While a block is held, what each weekend would push lifts */
+.wk-lean {
+  box-shadow: 0 6px 14px rgb(19 26 34 / 0.22);
+  z-index: 2;
+}
+
+/* ...and what it would land on closes up */
+.wk-shut {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: repeating-linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--on-hue) 16%, transparent) 0 1.5px,
+    transparent 1.5px 7px
+  );
+  animation: wk-in 0.2s both;
+  pointer-events: none;
+}
+
+/* Holding by tap or keyboard: each week becomes one big target */
+.wk-drop {
+  grid-row: 1;
+  grid-column: 1 / -1;
+  align-self: stretch;
+  margin: calc(var(--wk-gap) / -2) 0;
+  border-radius: 10px;
+  z-index: 3;
+  cursor: copy;
+}
+.wk-drop:hover,
+.wk-drop[aria-current="true"] {
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+}
+.wk-drop:focus-visible {
+  outline-offset: -1px;
+}
+
+@media (max-width: 374px) {
+  .wk-part {
+    font-size: 11.5px;
+  }
+}
+
+/* the carried block */
+.ws-float {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 50;
+  pointer-events: none;
+  will-change: transform;
+}
+.ws-float > .j-block {
+  width: 100%;
+  height: 100%;
+  box-shadow: var(--lift);
+  cursor: grabbing;
+}
+
+/* the sheet */
+.ws-say {
+  color: var(--soft);
+  font-weight: 600;
+}
+.ws-tray {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.ws-tray .j-block {
+  min-width: 96px;
+  justify-content: center;
+}
+.ws-note {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.try-lost {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.try-lost .j-block {
+  cursor: default;
+}
+.try-quiet {
+  color: var(--soft);
+  font-size: 15px;
+}
+.try-money {
+  align-self: flex-start;
+  margin-left: -4px;
+}
+
+.bar {
+  display: grid;
+  gap: 6px;
+}
+.bar-track {
+  position: relative;
+  display: flex;
+  height: 40px;
+  gap: 2px;
+}
+.bar-seg {
+  height: 100%;
+  border-radius: 6px;
+  padding-left: 8px;
+  font: 650 13px / 40px var(--text);
+  color: var(--on-hue);
+  white-space: nowrap;
+  overflow: hidden;
+  min-width: 6px;
+}
+.bar-left {
+  background: color-mix(in srgb, var(--soft) 28%, var(--paper));
+  color: var(--ink);
+}
+.bar-usual {
+  position: relative;
+  height: 18px;
+}
+.bar-usual > span {
+  position: absolute;
+  top: 0;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--ink);
+}
+.bar-usual > span + span {
+  background: none;
+  border: 2px dotted var(--ink);
+  border-left: 0;
+  height: 6px;
+}
+.bar-usual > i {
+  position: absolute;
+  top: 8px;
+  font: 400 11.5px var(--mono);
+  font-style: normal;
+  color: var(--soft);
+  white-space: nowrap;
+}
+
+/* the want, on its own */
+.want-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.want-dot {
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  background: var(--hue);
+  flex: none;
+}
+.want-list {
+  display: grid;
+  gap: 2px;
+  list-style: none;
+  padding: 0;
+}
+.want-piece {
+  display: grid;
+  grid-template-columns: 14px 1fr auto;
+  align-items: center;
+  gap: 4px 12px;
+  width: 100%;
+  min-height: var(--tap);
+  padding: 8px 10px;
+  border-radius: 12px;
+}
+.want-piece[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+}
+.want-piece > i {
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  background: var(--hue);
+}
+.want-piece > b {
+  font-weight: 650;
+}
+.want-piece[aria-current="true"] > b {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+}
+.want-when {
+  font: 400 13px var(--mono);
+  color: var(--soft);
+  text-align: right;
+}
+.want-piece > small {
+  grid-column: 2 / -1;
+  font-size: 14px;
+  color: var(--soft);
+}
+.want-edit {
+  display: grid;
+  gap: 12px;
+  padding: 6px 10px 14px 36px;
+}
+.want-edit fieldset {
+  border: 0;
+  padding: 0;
+  min-width: 0;
+}
+.want-days {
+  display: flex;
+  gap: 4px;
+}
+.want-days .j-chip {
+  flex: 1;
+  min-width: 0;
+}
+.want-basis {
+  color: var(--soft);
+  font-size: 15px;
+}
+
+@keyframes wk-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Reduced motion: things change at once, with a brief highlight so the change is still seen */
+@media (prefers-reduced-motion: reduce) {
+  .wk-moved,
+  .wk-mine {
+    animation: wk-flash 0.7s;
+  }
+  .j-button:active {
+    transform: none;
+  }
+}
+@keyframes wk-flash {
+  0%,
+  40% {
+    outline-color: var(--own);
+    outline-width: 3px;
+  }
+}
+
+/* "When?": every day from today on is a button over its cell */
+.wk-pick {
+  grid-row: 1;
+  height: var(--wk-h);
+  margin-inline: 1.5px;
+  border-radius: 7px;
+  z-index: 3;
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--ink) 22%, transparent);
+  cursor: pointer;
+}
+.wk-pick:hover {
+  background: color-mix(in srgb, var(--ink) 14%, transparent);
+}
+.ws[data-picking] .wk-box {
+  opacity: 0.55;
+}
+
+.ws-undated {
+  display: grid;
+  gap: 8px;
+}

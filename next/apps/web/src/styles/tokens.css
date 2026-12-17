@@ -1,0 +1,66 @@
+/* The whole look in one place. Colour = a want. Dotted = "I don't know". Movement = cost. */
+@import "@fontsource-variable/bricolage-grotesque/opsz.css";
+@import "@fontsource-variable/hanken-grotesk/wght.css";
+@import "@fontsource-variable/jetbrains-mono/wght.css";
+
+:root {
+  --wall: #e4e8e3;
+  --paper: #f6f7f4;
+  --ink: #131a22;
+  --soft: #55616c;
+  --line: #c0c8c3;
+  --raise: #ffffff;
+  --own: #8e3a7a;
+  /* Text on a coloured block is always dark: every hue is light enough in both themes. */
+  --on-hue: #131a22;
+  /* A QR must be dark on light to scan, in both themes. */
+  --qr-paper: #ffffff;
+  --qr-ink: #131a22;
+
+  --teal: #6cc3c0;
+  --amber: #e9b44c;
+  --coral: #f08a5d;
+  --violet: #b99bdc;
+  --green: #8cc084;
+  --pink: #ee9fbb;
+
+  --display: "Bricolage Grotesque Variable", "Hanken Grotesk Variable", system-ui, sans-serif;
+  --text: "Hanken Grotesk Variable", system-ui, "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono Variable", ui-monospace, Menlo, monospace;
+
+  --r-s: 7px;
+  --r-m: 14px;
+  --r-l: 22px;
+  --tap: 44px;
+  --shadow: 0 1px 2px rgb(19 26 34 / 0.08), 0 8px 24px rgb(19 26 34 / 0.1);
+  --lift: 0 2px 4px rgb(19 26 34 / 0.12), 0 18px 40px rgb(19 26 34 / 0.22);
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --wall: #0a0f13;
+    --paper: #131b22;
+    --ink: #eaf0f2;
+    --soft: #a3b0ba;
+    --line: #3b4853;
+    --raise: #1b252e;
+    --own: #e7acd9;
+    --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 8px 24px rgb(0 0 0 / 0.35);
+    --lift: 0 2px 4px rgb(0 0 0 / 0.5), 0 18px 40px rgb(0 0 0 / 0.55);
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme="dark"] {
+  --wall: #0a0f13;
+  --paper: #131b22;
+  --ink: #eaf0f2;
+  --soft: #a3b0ba;
+  --line: #3b4853;
+  --raise: #1b252e;
+  --own: #e7acd9;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 8px 24px rgb(0 0 0 / 0.35);
+  --lift: 0 2px 4px rgb(0 0 0 / 0.5), 0 18px 40px rgb(0 0 0 / 0.55);
+  color-scheme: dark;
+}

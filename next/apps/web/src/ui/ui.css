@@ -1,0 +1,225 @@
+/* The primitives. Everything else composes these; colours come from tokens only. */
+
+.j-hue-teal {
+  --hue: var(--teal);
+}
+.j-hue-amber {
+  --hue: var(--amber);
+}
+.j-hue-coral {
+  --hue: var(--coral);
+}
+.j-hue-violet {
+  --hue: var(--violet);
+}
+.j-hue-green {
+  --hue: var(--green);
+}
+.j-hue-pink {
+  --hue: var(--pink);
+}
+
+/* Button */
+.j-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 50px;
+  min-width: var(--tap);
+  padding: 0 22px;
+  border-radius: 25px;
+  border: 2px solid var(--ink);
+  font-weight: 650;
+  text-align: center;
+  white-space: nowrap;
+  transition:
+    transform 0.12s,
+    opacity 0.12s;
+}
+.j-button:active {
+  transform: scale(0.97);
+}
+.j-button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.j-button--solid {
+  background: var(--ink);
+  color: var(--paper);
+}
+.j-button--wide {
+  flex: 1;
+  min-width: 0;
+}
+.j-button--quiet {
+  border-color: transparent;
+  min-height: var(--tap);
+  padding: 0 4px;
+  border-radius: var(--r-s);
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 5px;
+  font-weight: 600;
+}
+.j-button--wide.j-button--solid {
+  white-space: normal;
+  line-height: 1.2;
+  padding-block: 8px;
+}
+
+/* Block: the one shape everything in the weeks is made of */
+.j-block {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: var(--tap);
+  padding: 0 16px;
+  border-radius: var(--r-m);
+  background: var(--hue, var(--line));
+  color: var(--on-hue);
+  font-weight: 650;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.j-block--s {
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 11px;
+  font-size: 15px;
+}
+.j-block--l {
+  min-height: 104px;
+  align-items: flex-end;
+  padding: 14px 16px;
+  border-radius: 18px;
+  font: 650 26px / 1 var(--display);
+  letter-spacing: -0.02em;
+}
+/* Lost: it had a place and this yes takes it */
+.j-block--lost {
+  background: none;
+  border: 2px dashed var(--hue, var(--soft));
+  color: var(--ink);
+}
+/* Unknown: nothing I know of */
+.j-block--unknown {
+  background: none;
+  border: 1.5px dotted var(--soft);
+  color: var(--soft);
+}
+.j-block--held {
+  background: none;
+  border: 2px dashed var(--line);
+  color: transparent;
+}
+button.j-block {
+  cursor: grab;
+  text-align: left;
+}
+button.j-block[aria-pressed="true"] {
+  box-shadow:
+    0 0 0 3px var(--paper),
+    0 0 0 6px var(--ink);
+}
+.j-block__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.j-block__aside {
+  margin-left: auto;
+  font-weight: 500;
+  font-size: 15px;
+}
+
+/* Chip: a small toggle or a small action */
+.j-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--tap);
+  min-width: var(--tap);
+  padding: 0 14px;
+  border-radius: 22px;
+  border: 2px solid var(--line);
+  font-weight: 600;
+  font-size: 15px;
+  color: var(--ink);
+  background: none;
+  text-align: center;
+}
+.j-chip[aria-pressed="true"] {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--paper);
+}
+.j-chip--mono {
+  font: 600 13px var(--mono);
+  padding: 0;
+}
+
+/* Field */
+.j-field {
+  display: grid;
+  gap: 6px;
+}
+.j-field__label {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--soft);
+}
+.j-field__input {
+  min-height: 50px;
+  width: 100%;
+  min-width: 0;
+  padding: 0 16px;
+  border: 2px solid var(--line);
+  border-radius: var(--r-m);
+  background: var(--paper);
+  font-weight: 600;
+}
+.j-field__input:focus-visible {
+  border-color: var(--ink);
+  outline-offset: 1px;
+}
+.j-field__input[type="date"] {
+  font-family: var(--mono);
+  font-size: 15px;
+}
+.j-field__hint {
+  font-size: 14px;
+  color: var(--soft);
+}
+
+/* Sheet: where the words go, under the weeks on a phone and beside them on a desk */
+.j-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  background: var(--paper);
+  color: var(--ink);
+}
+.j-sheet__title {
+  font: 650 27px / 1.1 var(--display);
+  letter-spacing: -0.02em;
+}
+.j-sheet__actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 4px;
+}
+.j-sheet__actions .j-button {
+  padding-inline: 18px;
+}
+.j-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

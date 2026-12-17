@@ -56,7 +56,7 @@ export function verhoeffValid(digits: string): boolean {
   const n = digits.length;
   for (let i = 0; i < n; i++) {
     const d = digits.charCodeAt(n - 1 - i) - 48;
-    c = VERHOEFF_D[c]![VERHOEFF_P[i % 8]![d]!]!;
+    c = VERHOEFF_D[c]?.[VERHOEFF_P[i % 8]?.[d] ?? 0] ?? 0;
   }
   return c === 0;
 }
@@ -174,6 +174,23 @@ const RULES: Rule[] = [
     re: new RegExp(`(?<![\\d+])(?:\\+?91[ -]?|0)?[6-9]\\d{4}[ -]?\\d{5}${NDA}`, "g"),
     canon: (v) => onlyDigits(v).slice(-10),
   },
+  // Phones anywhere else: a country code (+44 7700 900123, +1 (415) 555-0123), North American
+  // (415) 555-0123, or a national number with a trunk 0 (020 7946 0958). 8 to 15 digits in all.
+  {
+    type: "phone",
+    re: new RegExp(
+      `(?<![\\d+])\\+\\d{1,3}[ .-]?(?:\\(\\d{1,4}\\)[ .-]?)?(?:\\d{1,5}[ .-]?){1,4}\\d{2,5}${NDA}` +
+        `|(?<![\\d+])\\(\\d{3}\\)[ .-]?\\d{3}[ .-]\\d{4}${NDA}` +
+        `|(?<![\\d+/])\\d{3}[.-]\\d{3}[.-]\\d{4}${NDA}` +
+        `|(?<![\\d+/,.])0\\d{2,4}[ -]\\d{3,4}[ -]?\\d{3,4}${NDA}`,
+      "g",
+    ),
+    check: (v) => {
+      const n = onlyDigits(v).length;
+      return n >= 8 && n <= 15 ? "phone" : null;
+    },
+    canon: onlyDigits,
+  },
   // Account numbers only in context: "A/c 50100482193377", "account no: …", "acct …".
   {
     type: "account_number",
@@ -181,10 +198,16 @@ const RULES: Rule[] = [
     group: 1,
     canon: onlyDigits,
   },
-  // OTPs in context.
+  // OTPs in context: "OTP: 552901", "OTP 552901".
   {
     type: "otp",
-    re: /\b(?:otp|one[- ]time (?:password|code)|verification code|security code)\b(?:\s*(?:is|:|-|=)\s*|\s+)(\d{4,8})(?!\d)/gi,
+    re: /\b(?:otp|one[- ]time (?:password|code)|verification code|security code|login code)\b(?:\s*(?:is|:|-|=)\s*|\s+)(\d{4,8})(?!\d)/gi,
+    group: 1,
+  },
+  // "The OTP for your login is 552901": a few words between, but no digits, so "OTP ... INR 1299" stays out.
+  {
+    type: "otp",
+    re: /\b(?:otp|one[- ]time (?:password|code)|verification code|security code|login code)\b[^\d\n]{1,48}?\b(?:is|was|:|=)\s*(\d{4,8})(?!\d)/gi,
     group: 1,
   },
   {
@@ -220,7 +243,7 @@ const PRIORITY: Record<DetectorType, number> = {
 export function detect(text: string): Detection[] {
   const raw: Detection[] = [];
   for (const rule of RULES) {
-    const re = new RegExp(rule.re.source, rule.re.flags.includes("d") ? rule.re.flags : rule.re.flags + "d");
+    const re = new RegExp(rule.re.source, rule.re.flags.includes("d") ? rule.re.flags : `${rule.re.flags}d`);
     for (const m of text.matchAll(re)) {
       const g = rule.group ?? 0;
       const value = m[g];

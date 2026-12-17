@@ -17,6 +17,9 @@ async function route(req: Request, env: Env): Promise<Response> {
     });
   }
   if (pathname === "/api/read") return read(req, env);
+  // A share meant for the service worker that reached us instead (it wasn't running). The body is never
+  // read: whatever was shared stays unread, and the app opens as it is.
+  if (pathname === "/share") return new Response(null, { status: 303, headers: { location: "/" } });
   if (pathname.startsWith("/api/vault")) return vault(req, env);
   if (pathname.startsWith("/api/")) return json(404, { error: "not-found" });
   return env.ASSETS.fetch(req);

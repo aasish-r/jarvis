@@ -1,0 +1,135 @@
+import { describe, expect, it } from "vitest";
+import { type Item, moneyFor, payDayOf, tryYes } from "../src/index.ts";
+import { goa, meera, range, withBalance } from "./meera.ts";
+
+const today = range.today;
+
+describe("when the money moves", () => {
+  it("pays a trip-like booking today, a part-day plan on its day, and a stated pay day on that day", () => {
+    expect(payDayOf(goa("2027-01-15", "2027-01-17"), today)).toBe(today);
+    const dinner: Item = {
+      id: "d",
+      of: null,
+      title: "Dinner",
+      hours: 3,
+      amount: -3000,
+      when: { from: "2027-01-20" },
+      yes: false,
+    };
+    expect(payDayOf(dinner, today)).toBe("2027-01-20");
+    expect(payDayOf(goa("2027-01-15", "2027-01-17", { pay: "2027-01-02" }), today)).toBe("2027-01-02");
+    expect(payDayOf({ ...dinner, when: null }, today)).toBe(today);
+    expect(payDayOf({ ...dinner, amount: 5000 }, today)).toBeNull();
+  });
+  it("so the same trip costs the same on any weekend", () => {
+    const a = tryYes(meera, goa("2027-01-15", "2027-01-17"), range).money;
+    const b = tryYes(meera, goa("2027-01-29", "2027-01-31"), range).money;
+    expect(a).toEqual(b);
+  });
+});
+
+describe("what the money says", () => {
+  it("is too soon when a bill will not clear, counting the lightest usual spending as the days pass", () => {
+    // 64,200 − 28,000 Goa − 15,000 − 6,000 − 18,400 = −3,200 on 28 Dec, and 11 days at 300 make it −6,500.
+    const v = tryYes(meera, goa("2027-01-15", "2027-01-17"), range);
+    expect(v.money).toEqual({ kind: "short", short: 7100, on: "2026-12-28", what: "The card bill" });
+    expect(v.headline).toBe("Too soon. The card bill won’t clear.");
+  });
+  it("is too soon when the bills clear but everyday spending runs out before payday", () => {
+    // 71,000 leaves 3,600 after the bills; 13 days at 300 is 3,900.
+    const v = tryYes(withBalance(71000), goa("2027-01-15", "2027-01-17"), range);
+    expect(v.money).toEqual({ kind: "short", short: 300, on: "2026-12-30", what: "" });
+    expect(v.headline).toBe("Too soon. Money runs short before payday.");
+  });
+  it("is tight when the low end of usual spending fits and the high end does not", () => {
+    expect(moneyFor(withBalance(75000), today, goa("2027-01-15", "2027-01-17"))).toEqual({
+      kind: "tight",
+      month: "December",
+      left: 7600,
+      usual: [3900, 12629],
+      until: "2026-12-30",
+    });
+  });
+  it("is fine when even the high end fits", () => {
+    expect(moneyFor(withBalance(120000), today, goa("2027-01-15", "2027-01-17"))).toEqual({
+      kind: "fine",
+      month: "December",
+      left: 52600,
+    });
+  });
+  it("says what is left when it knows no usual spending", () => {
+    const items = withBalance(120000).filter((i) => i.id !== "every");
+    expect(moneyFor(items, today, goa("2027-01-15", "2027-01-17"))).toEqual({
+      kind: "no-usual",
+      month: "December",
+      left: 52600,
+    });
+  });
+  it("looks at the month of a stated pay day, through to the next salary", () => {
+    expect(moneyFor(meera, today, goa("2027-01-15", "2027-01-17", { pay: "2027-01-10" }))).toEqual({
+      kind: "tight",
+      month: "January",
+      left: 26800,
+      usual: [13200, 42743],
+      until: "2027-01-30",
+    });
+  });
+  it("shows no money for a yes without a price", () => {
+    expect(tryYes(meera, goa("2027-01-15", "2027-01-17", { amount: undefined }), range).money).toBeNull();
+  });
+  it("admits it can't see the month without a recent balance or money coming in", () => {
+    const noBalance = meera.filter((i) => i.id !== "bal");
+    expect(moneyFor(noBalance, today, goa("2027-01-15", "2027-01-17"))).toEqual({ kind: "unseen", month: "December" });
+    const stale = meera.map((i) => (i.id === "bal" ? { ...i, when: { from: "2026-12-01" } } : i));
+    expect(moneyFor(stale, today, goa("2027-01-15", "2027-01-17"))).toEqual({ kind: "unseen", month: "December" });
+    const noSalary = meera.filter((i) => i.id !== "sal");
+    expect(moneyFor(noSalary, today, goa("2027-01-15", "2027-01-17"))).toEqual({ kind: "unseen", month: "December" });
+  });
+});
+
+describe("the balance", () => {
+  const concert: Item = {
+    id: "c",
+    of: null,
+    title: "Concert",
+    hours: 3,
+    amount: -25000,
+    when: { from: "2026-12-18" },
+    yes: false,
+  };
+  const base: Item[] = [
+    { id: "b", of: null, title: "In the bank", have: true, amount: 30000, yes: true, when: { from: "2026-12-14" } },
+    { id: "p", of: null, title: "Phone bill", hours: 0, amount: -10000, yes: true, when: { from: "2026-12-16" } },
+    { id: "s", of: null, title: "Salary", hours: 0, amount: 50000, yes: true, when: { from: "2026-12-20" } },
+  ];
+  it("counts a bill that fell between the reading and today", () => {
+    expect(moneyFor(base, today, concert)).toEqual({ kind: "short", short: 5000, on: "2026-12-18", what: "Concert" });
+  });
+  it("uses only the newest reading of an account", () => {
+    const two: Item[] = [
+      ...base.slice(1),
+      {
+        id: "old",
+        of: null,
+        title: "Bank",
+        have: true,
+        amount: 90000,
+        yes: true,
+        when: { from: "2026-12-13" },
+        basis: { kind: "mail", note: "bank alert", on: "2026-12-13", ref: "acct-1" },
+      },
+      {
+        id: "new",
+        of: null,
+        title: "Bank",
+        have: true,
+        amount: 40000,
+        yes: true,
+        when: { from: "2026-12-16" },
+        basis: { kind: "mail", note: "bank alert", on: "2026-12-16", ref: "acct-1" },
+      },
+    ];
+    // 40,000 read on 16 Dec; the phone bill that day is already in it. 40,000 − 25,000 = 15,000 left.
+    expect(moneyFor(two, today, concert)).toEqual({ kind: "no-usual", month: "December", left: 15000 });
+  });
+});
