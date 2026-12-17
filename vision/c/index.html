@@ -1,0 +1,555 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jarvis, direction C: days</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..700&family=Hanken+Grotesk:ital,wght@0,400..700;1,400..600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --page:#E4E8E3; --paper:#F6F7F4; --ink:#131A22; --ink2:#47525E; --ink3:#5C6772; --line:#C6CDC7;
+  --room:#17606A; --room-fill:#3B9596; --tight:#B0341A; --tight-fill:#CC4A26; --own:#7A2E68; --own-fill:#8E3A7A;
+  --sans:"Hanken Grotesk",system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --disp:"Bricolage Grotesque","Hanken Grotesk",system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace;
+  --cols:42px repeat(5,minmax(0,1fr)) repeat(2,minmax(0,1.9fr)) 56px;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --page:#0A0F13; --paper:#131B22; --ink:#EAF0F2; --ink2:#B4C0C8; --ink3:#93A0AA; --line:#2E3A45;
+    --room:#7FD3C6; --room-fill:#2F8F86; --tight:#FF9A7B; --tight-fill:#E2603C; --own:#E7ACD9; --own-fill:#B560A0;
+  }
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--page);color:var(--ink);font:15px/1.45 var(--sans);-webkit-font-smoothing:antialiased;overflow-x:hidden}
+.mono{font-family:var(--mono);font-size:.82em;letter-spacing:-.01em}
+button{font:inherit;color:inherit}
+
+/* page */
+.intro{max-width:860px;margin:0 auto;padding:40px 16px 8px}
+.intro h1{font:600 34px/1.05 var(--disp);letter-spacing:-.02em;margin:0 0 14px}
+.intro p{margin:0 0 10px;color:var(--ink2);max-width:62ch}
+.intro p b{color:var(--ink);font-weight:600}
+.key{display:flex;flex-wrap:wrap;gap:8px 20px;margin:18px 0 0;padding:0;list-style:none;font-size:13px;color:var(--ink2)}
+.key li{display:flex;align-items:center;gap:8px}
+.key i{display:inline-block;width:22px;height:16px;border-radius:3px;flex:none}
+.k-known{background:var(--ink)} .k-blank{border:1px dotted var(--ink3)} .k-room{background:var(--room-fill);height:9px!important;align-self:flex-end;border-radius:0!important}
+.k-tight{background:var(--tight-fill);height:5px!important;align-self:flex-end;border-radius:0!important} .k-own{background:var(--own-fill)}
+.screens{display:flex;flex-wrap:wrap;gap:48px 36px;justify-content:center;align-items:flex-start;padding:36px 0 80px}
+figure{margin:0;width:390px;max-width:100%}
+figcaption{padding:12px 16px 0;font-size:13.5px;color:var(--ink2)}
+figcaption b{display:block;color:var(--ink);font:600 15px/1.3 var(--disp);margin-bottom:3px}
+
+/* phone */
+.phone{width:390px;max-width:100%;min-height:800px;background:var(--paper);border:1px solid var(--line);border-radius:30px;padding:0 16px 14px;display:flex;flex-direction:column;overflow:hidden;position:relative}
+.sb{display:flex;justify-content:space-between;align-items:center;height:40px;font:600 13px var(--mono);padding:0 6px}
+.sb span:last-child{width:22px;height:10px;border:1.5px solid var(--ink);border-radius:3px;position:relative}
+.sb span:last-child::after{content:"";position:absolute;inset:1.5px 6px 1.5px 1.5px;background:var(--ink);border-radius:1px}
+.top{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;margin:10px 0 14px}
+.top h2{font:600 25px/1.08 var(--disp);letter-spacing:-.02em;margin:2px 0 0}
+.top .eyebrow,.eyebrow{font:400 12px var(--mono);color:var(--ink2)}
+.dist{font:400 11px var(--mono);color:var(--ink2);text-align:right;white-space:nowrap;flex:none}
+.dist i{display:flex;gap:3px;justify-content:flex-end;align-items:flex-end;margin-bottom:4px}
+.dist i b{width:3px;background:var(--ink3);border-radius:1px}
+.dist i b.on{background:var(--ink)}
+.dist i b:nth-child(1){height:6px}.dist i b:nth-child(2){height:11px}.dist i b:nth-child(3){height:16px}
+.box{margin-top:auto;display:flex;align-items:center;gap:10px;height:48px;border:1.5px solid var(--ink);border-radius:24px;padding:0 8px 0 18px;color:var(--ink2);font-size:15px}
+.box::after{content:"";margin-left:auto;width:32px;height:32px;border-radius:50%;background:var(--ink);flex:none}
+.box.typed{color:var(--ink)}
+.gap{height:18px;flex:none}
+.rests{font-size:12.5px;color:var(--ink2);margin:10px 0 0;padding-top:8px;border-top:1px solid var(--line)}
+.lede{font-size:16px;margin:0 0 12px}
+.lede b{font-weight:600}
+p{margin:0 0 10px}
+
+/* the material: a week of days, with ground under it */
+.wk{margin-bottom:6px}
+.wk .cells,.wk .ground{display:grid;grid-template-columns:var(--cols);column-gap:2px;align-items:end}
+.wk .cells>*{height:26px;display:flex;align-items:center;justify-content:center;font:400 10.5px var(--mono);color:var(--ink3);border-radius:4px;min-width:0;white-space:nowrap;overflow:hidden}
+.wk .cells>.g{justify-content:flex-start;color:var(--ink2);font-size:10.5px}
+.wk .cells>.r{justify-content:flex-end;color:var(--room);font-size:11px;border-radius:0}
+.wk .cells>.r.tight{color:var(--tight);font-weight:600}
+.wk .cells>.r.unk{color:var(--ink3)}
+.wk .cells>.sat{margin-left:5px}
+.wk .cells>.k{background:var(--ink);color:var(--paper);font-weight:600}
+.wk .cells>.today{box-shadow:inset 0 0 0 2px var(--ink);color:var(--ink);font-weight:600}
+.wk .cells>.own{background:var(--own-fill);color:#fff;font-weight:600}
+.wk .cells>.we{grid-column:span 2;margin-left:5px;font:500 10.5px var(--sans);letter-spacing:0}
+.wk .cells>.we.blank{border:1px dotted var(--ink3);color:var(--ink3)}
+.wk .cells>.we.take{background:var(--ink);color:var(--paper);font-weight:600}
+.wk .cells>.we.goal{background:var(--paper);color:var(--ink);font-weight:700;box-shadow:inset 0 0 0 2px var(--ink)}
+.wk .cells>.we.ghost{border:1.5px dashed var(--ink);color:var(--ink);font-weight:600}
+.wk .ground{height:26px;border-bottom:1px solid var(--ink3);margin-top:2px}
+.wk .ground>i{background:var(--room-fill);display:block}
+.wk .ground>i.tight{background:var(--tight-fill)}
+.wk .ground>i.sat{margin-left:5px}
+.wk .ground.unk{border-bottom:1px dotted var(--ink3)}
+.wk .words{font-size:12.5px;color:var(--ink2);padding:4px 0 6px 44px;line-height:1.4}
+.wk .words b{color:var(--ink);font-weight:600}
+.wk .words .t{color:var(--tight);font-weight:600}
+.wk.hd .cells>*{height:16px;color:var(--ink2)}
+.wk.hd{margin-bottom:2px}
+
+/* today, opened into hours */
+.day{margin:0;padding:0;list-style:none}
+.day li{display:grid;grid-template-columns:52px 1fr;gap:0 10px;padding:7px 0;align-items:baseline}
+.day .h{font:400 12px var(--mono);color:var(--ink2)}
+.day .w{font-weight:600}
+.day .s{display:block;font-size:12.5px;color:var(--ink2);font-weight:400}
+.day .past .w{font-weight:500}
+.day .big .w{font:600 21px/1.15 var(--disp);letter-spacing:-.01em}
+.day .none .w{font-weight:400;color:var(--ink2)}
+.sec{font:400 11.5px var(--mono);color:var(--ink2);margin:10px 0 0;padding-top:8px;border-top:1px solid var(--line)}
+.now{display:flex;align-items:center;gap:8px;font:600 12px var(--mono);margin:8px 0 2px}
+.now::after{content:"";flex:1;height:2px;background:var(--ink)}
+.room{border-top:2px solid var(--ink);margin-top:14px;padding-top:10px}
+.room .n{font:600 30px/1 var(--mono);letter-spacing:-.03em;color:var(--room)}
+.room p{margin:6px 0 0;font-size:14px}
+.room .tight{color:var(--tight);font-weight:600}
+
+/* her own words */
+.ownw{color:var(--own);font:italic 500 22px/1.25 var(--sans);border-left:3px solid var(--own-fill);padding:2px 0 2px 12px;margin:2px 0 8px}
+.ownw.sm{font-size:14px;line-height:1.35}
+
+/* a run of days in one line */
+.strip{position:relative;margin:4px 0 0}
+.strip .s-row{position:relative;height:16px;font:400 11px var(--mono);color:var(--ink2)}
+.strip .s-row span{position:absolute;white-space:nowrap}
+.strip .s-row .c{padding-left:5px;border-left:1.5px solid currentColor;color:var(--room);font-weight:600;height:100%}
+.strip .s-row .c.tight{color:var(--tight)}
+.strip .s-row .goa{color:var(--ink);font-weight:600;transform:translateX(-50%)}
+.strip .s-cols{display:flex;gap:1px;position:relative}
+.strip .s-cols i{flex:1;height:82px;position:relative;border-top:6px solid var(--line)}
+.strip .s-cols i.we{border-top-color:var(--ink3)}
+.strip .s-cols i.goa{border-top-color:var(--ink)}
+.strip .s-cols i b{position:absolute;left:0;right:0;bottom:12px;background:var(--room-fill)}
+.strip .s-cols i b.tight{background:var(--tight-fill)}
+.strip .s-cols i b.neg{bottom:auto;top:64px;background:var(--tight-fill)}
+.strip .s-cols::after{content:"";position:absolute;left:0;right:0;bottom:12px;height:1px;background:var(--ink)}
+
+/* the agent's question */
+.when{display:flex;align-items:center;gap:8px;margin:12px 0 4px;font-size:13px;color:var(--ink2)}
+.when button{border:1.5px solid var(--ink3);background:none;border-radius:8px;padding:7px 12px;font-weight:600;font-size:13.5px;cursor:pointer;color:var(--ink)}
+.when button[aria-pressed=true]{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.cost{margin:10px 0 0;display:grid;grid-template-columns:74px 1fr;gap:9px 10px;font-size:14px}
+.cost dt{font:400 11.5px/1.7 var(--mono);color:var(--ink2)}
+.cost dd{margin:0}
+.cost dd b{font-weight:700}
+.cost .t{color:var(--tight);font-weight:700}
+.verdict{font:600 21px/1.2 var(--disp);letter-spacing:-.01em;margin:0 0 10px}
+.verdict.bad{color:var(--tight)}
+.yn{display:flex;gap:8px;margin-top:14px}
+.yn button{height:50px;border-radius:12px;border:1.5px solid var(--ink);background:none;font-weight:600;font-size:14.5px;cursor:pointer;padding:0 14px}
+.yn .yes{flex:1;background:var(--ink);color:var(--paper)}
+.fine{font-size:12.5px;color:var(--ink2);margin:8px 0 0}
+.said{font-size:15px;border-left:3px solid var(--ink);padding-left:12px;margin-top:14px}
+.asked{font-size:13px;color:var(--ink2);margin:0 0 6px}
+.asked q{color:var(--ink);font-style:italic}
+
+/* one thing over time: sleep */
+.sl{display:grid;grid-template-columns:44px repeat(7,minmax(0,1fr));column-gap:3px;align-items:end;height:38px;position:relative;margin-bottom:5px}
+.sl>span{font:400 10.5px var(--mono);color:var(--ink2);align-self:center;white-space:nowrap}
+.sl>i{display:block;background:var(--ink);border-radius:2px 2px 0 0}
+.sl>i.blank{height:100%;background:none;border:1px dotted var(--ink3);border-radius:3px}
+.sl>i.out{background:none}
+.sl>i.ton{height:100%;background:none;box-shadow:inset 0 0 0 2px var(--ink);border-radius:3px}
+.sl::after{content:"";position:absolute;left:47px;right:0;bottom:var(--avg);height:1px;background:var(--room-fill)}
+.sl.hd{height:16px}.sl.hd::after{display:none}
+.sl.hd>span{text-align:center}
+.note{font-size:13.5px;margin:10px 0 0;padding-left:12px;border-left:3px dotted var(--ink3)}
+
+/* one thing from far away */
+.far{display:grid;grid-template-columns:30px repeat(7,15px) minmax(0,1fr);column-gap:3px;align-items:center;height:19px}
+.far>span{font:400 10.5px var(--mono);color:var(--ink2)}
+.far>i{display:block;width:15px;height:15px;border-radius:3px;position:relative}
+.far>i::after{content:"";position:absolute;left:6px;top:6px;width:3px;height:3px;border-radius:50%;background:var(--ink3)}
+.far>i.k{background:var(--ink)}.far>i.own{background:var(--own-fill)}
+.far>i.goal{box-shadow:inset 0 0 0 2px var(--ink);background:var(--room-fill)}
+.far>i.today{box-shadow:inset 0 0 0 2px var(--ink)}
+.far>i.k::after,.far>i.own::after,.far>i.goal::after,.far>i.today::after{display:none}
+.far>em{font:normal 12px/1.2 var(--sans);color:var(--ink);padding-left:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.far>em.o{color:var(--own);font-style:italic}
+
+/* doubted record */
+.doubt{border:1.5px dashed var(--tight);border-radius:10px;padding:12px;margin:6px 0 12px}
+.doubt .n{font:600 30px/1 var(--mono);letter-spacing:-.03em;text-decoration:underline wavy var(--tight) 1.5px;text-underline-offset:6px}
+.two{display:flex;gap:8px;margin-top:12px}
+.two button{flex:1;height:46px;border-radius:12px;border:1.5px solid var(--ink);background:none;font-weight:600;font-size:14px}
+
+/* lock screen: one fixed colour in both themes */
+.phone.lock{background:#143F45;color:#EEF5F3;border-color:#143F45;
+  --ink:#EEF5F3;--ink2:#C9DCD8;--ink3:#9DBDB8;--line:#3A666B;--room:#A8E0D6;--room-fill:#7CC4B9;--tight:#FFB59E;--tight-fill:#FF9676;--paper:#143F45}
+.lock .clock{font:500 86px/1 var(--disp);letter-spacing:-.04em;text-align:center;margin:56px 0 4px}
+.lock .date{text-align:center;font-size:17px;color:var(--ink2);margin-bottom:auto}
+.lock .glance{border-top:1px solid var(--line);padding-top:14px;margin-top:60px}
+.lock .glance .who{font:400 11.5px var(--mono);color:var(--ink2);margin-bottom:8px}
+.lock .glance .one{font:600 22px/1.15 var(--disp);margin:0 0 4px}
+.lock .glance p{font-size:14.5px;color:var(--ink2);margin:0 0 12px}
+.lock .glance p b{color:var(--ink);font-weight:600}
+.lock .swipe{width:130px;height:5px;border-radius:3px;background:#EEF5F3;margin:26px auto 0}
+</style>
+</head>
+<body>
+
+<header class="intro">
+  <h1>Direction C: the interface is made of days</h1>
+  <p><b>One material.</b> A day is a cell. A week is seven cells in a row, with the money left on each day drawn as the ground under it. Today is one cell opened into hours; ten weeks is eleven rows; six months is the same rows from further off. Pinch in or out, or tap a day or a thing. Nothing else to learn.</p>
+  <p><b>A choice is a thing you put into days.</b> Put Goa in and the ground under 28 December drops, a weekend closes, a long run has to move. That is the whole answer, and it shows before the yes.</p>
+  <ul class="key">
+    <li><i class="k-known"></i>something I know of</li>
+    <li><i class="k-blank"></i>nothing I know of (never "free")</li>
+    <li><i class="k-room"></i>money left that day</li>
+    <li><i class="k-tight"></i>the tightest day</li>
+    <li><i class="k-own"></i>your own words</li>
+  </ul>
+</header>
+
+<main class="screens">
+
+<!-- 1 -->
+<figure>
+  <div class="phone">
+    <div class="sb"><span>19:40</span><span></span></div>
+    <div class="top">
+      <div><div class="eyebrow">Thu 17 Dec 2026</div><h2>Thursday evening</h2></div>
+      <div class="dist"><i><b class="on"></b><b></b><b></b></i>1 day</div>
+    </div>
+    <div id="wkToday"></div>
+
+    <div class="sec">Earlier today</div>
+    <ul class="day">
+      <li class="past"><span class="h">07:00</span><span class="w">Pottery class<span class="s">Done. From your calendar.</span></span></li>
+      <li class="past"><span class="h">11:00</span><span class="w">Dentist<span class="s">Booked by phone, so I only have your word for it.</span></span></li>
+      <li class="past"><span class="h">18:30</span><span class="w">Run, 6 km<span class="s">Planned. No record either way; the watch shows nothing.</span></span></li>
+    </ul>
+    <div class="now">19:40 now</div>
+    <ul class="day">
+      <li class="big"><span class="h">any time</span><span class="w">Call Dad<span class="s">The one thing left tonight.</span></span></li>
+      <li class="none"><span class="h">after</span><span class="w">Nothing I know of.</span></li>
+    </ul>
+    <div class="sec">Tomorrow</div>
+    <ul class="day">
+      <li><span class="h">10:00</span><span class="w">Kiln supplier call</span></li>
+    </ul>
+
+    <div class="room">
+      <div class="eyebrow">Room</div>
+      <div class="n">₹24,800</div>
+      <p>left until payday on Thu 31 Dec, before everyday spending. <span class="tight">Tightest day: Mon 28 Dec</span>, when the card bill lands.</p>
+      <p>Before the race there are 9 weekends. 4 are taken. For the other 5, nothing I know of.</p>
+      <p class="rests">Rests on: HDFC ₹64,200, seen today. SBI ₹11,300 was last seen on 2 Dec, so I haven't counted it.</p>
+    </div>
+    <div class="gap"></div>
+    <div class="box">Say or ask anything</div>
+  </div>
+  <figcaption><b>1. What opens on Thursday evening</b>This week as one row, today opened into hours. Past above the line with what each record rests on, the evening below, room last. "Call Dad" has no hour, so it sits in the evening, not at a made-up time.</figcaption>
+</figure>
+
+<!-- 2 -->
+<figure>
+  <div class="phone lock">
+    <div class="sb"><span>Jio</span><span></span></div>
+    <div class="clock">19:40</div>
+    <div class="date">Thursday 17 December</div>
+    <div class="glance">
+      <div class="who">Jarvis · the days to payday</div>
+      <div class="one">Tonight: call Dad.</div>
+      <p><b>₹24,800</b> left until payday. Tightest on <b>Mon 28 Dec</b>. Tomorrow 10:00, kiln supplier call.</p>
+      <div id="lockStrip" class="strip"></div>
+    </div>
+    <div class="swipe"></div>
+  </div>
+  <figcaption><b>2. The lock screen glance</b>The same days, fifteen of them in one line, with the ground under them. One thing for tonight, one number, one date. Nothing here asks for anything.</figcaption>
+</figure>
+
+<!-- 3 -->
+<figure>
+  <div class="phone">
+    <div class="sb"><span>19:41</span><span></span></div>
+    <div class="top">
+      <div><div class="eyebrow">Your booking agent asks before it books</div><h2>Goa with Ravi<br>Fri 15 to Sun 17 Jan · ₹28,000</h2></div>
+    </div>
+    <p class="verdict" id="verdict"></p>
+    <div id="goaStrip" class="strip"></div>
+    <div class="when"><span>When it's paid</span>
+      <button type="button" data-m="tonight" aria-pressed="false">Tonight</button>
+      <button type="button" data-m="jan" aria-pressed="true">In January</button>
+    </div>
+    <dl class="cost">
+      <dt>Money</dt><dd id="cMoney"></dd>
+      <dt>Weekends</dt><dd>Before the race, weekends with nothing I know of go from <b>5 to 4</b>.</dd>
+      <dt>Lands on</dt><dd>Sat 16 Jan: your <b>14 km long run</b> and <b>5 shop hours</b>. The run can move to Tue 12 or Wed 20 Jan. The shop hours have no other day yet.</dd>
+      <dt>Your note</dt><dd>"Ask me before I spend over ₹10,000." So I'm asking. It's your call.</dd>
+    </dl>
+    <p class="rests">Rests on: HDFC ₹64,200, seen today; bills and salary from your mail. SBI not counted, last seen 2 Dec. Everyday spending is not taken out.</p>
+    <div id="ynWrap">
+      <div class="yn"><button type="button" class="no" id="no">No, not this</button><button type="button" class="yes" id="yes"></button></div>
+      <p class="fine">Your agent does the booking. Jarvis only answers what it costs.</p>
+    </div>
+    <div class="gap"></div>
+    <div class="box">Say or ask anything</div>
+  </div>
+  <figcaption><b>3. The agent's question, at the moment of yes or no</b>Goa is put into the days and the days answer. Tap "Tonight" and "In January": the ground under 28 Dec goes below the line or holds. Either yes is allowed; the note asks, it never locks.</figcaption>
+</figure>
+
+<!-- 4 -->
+<figure>
+  <div class="phone">
+    <div class="sb"><span>19:52</span><span></span></div>
+    <div class="top">
+      <div><div class="eyebrow">Thu 17 Dec 2026</div><h2>Thursday evening</h2></div>
+      <div class="dist"><i><b class="on"></b><b></b><b></b></i>1 day</div>
+    </div>
+    <div class="sec">Earlier today · 3 things</div>
+    <div class="now">19:52 now</div>
+    <ul class="day">
+      <li><span class="h">19:52</span><span class="w" style="font-weight:400">
+        <span class="ownw">I think I'm doing the shop to prove something to Amma.</span>
+        <span class="s">Kept on today, in your words. No score, and nothing to do about it.</span>
+        <span class="s" style="margin-top:6px">It also sits on the shop's days, if you ever look at the shop over time.</span>
+      </span></li>
+      <li><span class="h">any time</span><span class="w">Call Dad</span></li>
+      <li class="none"><span class="h">after</span><span class="w">Nothing I know of.</span></li>
+    </ul>
+    <div class="sec">Tomorrow</div>
+    <ul class="day">
+      <li><span class="h">10:00</span><span class="w">Kiln supplier call</span></li>
+    </ul>
+    <div class="gap"></div>
+    <div class="box">Say or ask anything</div>
+  </div>
+  <figcaption><b>4. The feeling</b>A feeling has no due date but it does have a day: the day it was said. It goes into that day at 19:52, word for word, in its own colour. Jarvis does not reply to it, sum it up or ask a follow-up. The box is empty again.</figcaption>
+</figure>
+
+<!-- 5 -->
+<figure>
+  <div class="phone">
+    <div class="sb"><span>19:55</span><span></span></div>
+    <p class="asked">You asked <q>how have I been sleeping?</q></p>
+    <div class="top" style="margin-top:0">
+      <div><div class="eyebrow">Sleep · 1 Oct to today</div><h2>About 6 h 50 a night, over the 70 nights I have</h2></div>
+      <div class="dist"><i><b></b><b class="on"></b><b></b></i>11 weeks</div>
+    </div>
+    <div id="sleep"></div>
+    <p class="note"><b>5 to 11 Dec: no record.</b> I don't know how you slept that week. It is not in the average and it is not counted as bad sleep. The watch may simply have been off.</p>
+    <p class="rests">Rests on: your watch, 70 nights with a record and 7 without. Each bar is one night, drawn from 0 to 9 hours. The thin line is 6 h 50.</p>
+    <div class="gap"></div>
+    <div class="box">Say or ask anything</div>
+  </div>
+  <figcaption><b>5. One health thing over time, with its gap</b>The same rows of seven days, with only sleep inked. The blank week keeps its place in time as dotted cells: a hole in the record, not a hole in her sleep. No target, no streak, no score.</figcaption>
+</figure>
+
+<!-- 6 -->
+<figure>
+  <div class="phone">
+    <div class="sb"><span>19:44</span><span></span></div>
+    <div class="top">
+      <div><div class="eyebrow">Today to Sun 28 Feb</div><h2>The tightest day ahead is Mon 28 Dec</h2></div>
+      <div class="dist"><i><b></b><b class="on"></b><b></b></i>10 weeks</div>
+    </div>
+    <p class="lede">9 weekends before the race: <b>4 taken</b>, 5 with nothing I know of. One of the 5 has a question on it.</p>
+    <div id="ahead"></div>
+    <p class="note" style="margin-top:4px"><b>Wed 31 Mar: ₹2,00,000 saved.</b> I can see ₹30,000 going to savings on 5 Jan. I can't see the savings balance, so I can't say how far along you are.</p>
+    <p class="note"><b>No day yet.</b> Nothing tonight. A wish you say without a date waits here, in your words, until you put it into a day. It never turns into a task.</p>
+    <p class="rests">Rests on: your calendar and mail, HDFC seen today. Money is drawn only as far as I know it, to 31 Jan. Weekdays show only what I know; most of your life isn't here.</p>
+    <div class="gap"></div>
+    <div class="box">Say or ask anything</div>
+  </div>
+  <figcaption><b>6. Looking ahead to February</b>A calendar that says what matters: only weekends get a shape, because weekends are the time she can still spend. Money is the ground under each day, with the week's lowest figure at the right. After 31 Jan the ground is dotted: not known yet.</figcaption>
+</figure>
+
+<!-- 7 -->
+<figure>
+  <div class="phone">
+    <div class="sb"><span>20:03</span><span></span></div>
+    <p class="asked">You tapped <q>the shop</q></p>
+    <div class="top" style="margin-top:0">
+      <div><div class="eyebrow">The shop · Oct to Mar</div><h2>73 days to opening. 6 things I know of.</h2></div>
+      <div class="dist"><i><b></b><b></b><b class="on"></b></i>6 months</div>
+    </div>
+    <p class="lede"><b>₹25,000</b> spoken for so far: kiln deposit ₹15,000 on 22 Dec, ₹10,000 on 5 Jan.</p>
+    <div id="shop"></div>
+    <p class="note">Before today I have nothing on the shop. That is a blank in my records, not in your work.</p>
+    <div class="ownw sm" style="margin-top:12px">I think I'm doing the shop to prove something to Amma.<span style="display:block;font:normal 400 11.5px var(--mono);margin-top:4px">Thu 17 Dec, your words</span></div>
+    <div class="gap"></div>
+    <div class="box">Say or ask anything</div>
+  </div>
+  <figcaption><b>7. One thing over six months: the shop</b>Same cells, further away, with only the shop inked. Her sentence from tonight sits on its day among the deposits and the kiln install, because that is where it happened. It is shown, never analysed.</figcaption>
+</figure>
+
+<!-- 8 -->
+<figure>
+  <div class="phone">
+    <div class="sb"><span>20:06</span><span></span></div>
+    <p class="asked">You asked <q>how much did I focus last week?</q></p>
+    <div class="top" style="margin-top:0">
+      <div><div class="eyebrow">Focus timer · Mon 7 to Sun 13 Dec</div><h2>The timer says 31 hours. I doubt it.</h2></div>
+      <div class="dist"><i><b></b><b class="on"></b><b></b></i>1 week</div>
+    </div>
+    <div class="doubt">
+      <div class="n">31 h</div>
+      <p style="margin:12px 0 0;font-size:14px">That is about 4 h 25 every day, weekend included. I can't check it against anything: your watch has no record from 5 to 11 Dec.</p>
+    </div>
+    <p>Until you say, I leave it out of anything I add up.</p>
+    <div class="two"><button type="button">It ran on</button><button type="button">It's right</button></div>
+    <p class="fine">Or leave it. I won't ask again, and I won't ask you to fill the week in.</p>
+    <p class="rests">Rests on: the focus timer's own total for that week. Nothing else.</p>
+    <div class="gap"></div>
+    <div class="box">Say or ask anything</div>
+  </div>
+  <figcaption><b>8. The doubted record</b>An answer, a record and a question in one place. The record is shown as the timer gave it, marked as doubted, with the reason in plain sums. The question takes one tap or none, and only comes up because she asked.</figcaption>
+</figure>
+
+</main>
+
+<script>
+(function(){
+const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const DOW=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+const TODAY='2026-12-17', KNOWN_TO='2027-01-31';
+const dt=s=>new Date(s+'T00:00:00Z');
+const iso=d=>d.toISOString().slice(0,10);
+const add=(s,n)=>{const d=dt(s);d.setUTCDate(d.getUTCDate()+n);return iso(d)};
+const dnum=s=>dt(s).getUTCDate(), mon=s=>MON[dt(s).getUTCMonth()], dow=s=>DOW[dt(s).getUTCDay()];
+const rs=n=>'₹'+Math.abs(n).toLocaleString('en-IN');
+const $=id=>document.getElementById(id);
+
+/* known money, from the brief */
+const PAY=[['2026-12-22',-15000],['2026-12-27',-6000],['2026-12-28',-18400],['2026-12-31',92000],['2027-01-01',-22000],['2027-01-05',-40000]];
+function bal(d,goa){
+  let b=64200;
+  for(const p of PAY) if(p[0]<=d) b+=p[1];
+  if(goa==='tonight') b-=28000;
+  if(goa==='jan' && d>='2027-01-01') b-=28000;
+  return b;
+}
+const TOP=116800;
+
+/* things in days */
+const T={
+  '2026-12-18':{k:1},'2026-12-22':{k:1},'2026-12-28':{k:1},'2026-12-31':{k:1},'2027-01-01':{k:1},'2027-01-05':{k:1},
+  '2026-12-26':{we:'take',l:"Dad's 60th"},'2027-01-09':{we:'take',l:'Kiln install'},
+  '2027-01-16':{we:'ghost',l:'Goa? asked'},
+  '2027-01-23':{we:'take',l:"Cousin's wedding"},'2027-02-06':{we:'take',l:'Pottery fair'},
+  '2027-02-20':{we:'goal',l:'Half marathon'},'2027-02-27':{we:'goal',l:'Shop opens'}
+};
+const WORDS={
+  '2026-12-14':'<b>Fri 18</b> kiln supplier call, 10:00',
+  '2026-12-21':'<b>Tue 22</b> kiln deposit ₹15,000 · <b>Sun 27</b> Dad\'s gift ₹6,000',
+  '2026-12-28':'<span class="t">Mon 28 card bill ₹18,400: ₹24,800 left</span> · <b>Thu 31</b> salary ₹92,000 in · <b>Fri 1</b> rent ₹22,000',
+  '2027-01-04':'<b>Tue 5</b> savings ₹30,000 and shop ₹10,000: ₹54,800 left to 31 Jan',
+  '2027-01-11':'<b>Sat 16</b> 14 km long run and 5 shop hours, under the Goa question',
+  '2027-01-25':'<b>Sun 31</b> is as far as I know your money'
+};
+
+function weeks(el,from,n,o){
+  o=o||{};
+  let h='<div class="wk hd"><div class="cells"><span></span>'+['M','T','W','T','F'].map(x=>'<span>'+x+'</span>').join('')+'<span class="sat">S</span><span>S</span><span class="r" style="color:var(--ink2)">least</span></div></div>';
+  for(let w=0;w<n;w++){
+    const m=add(from,w*7), days=[...Array(7)].map((_,i)=>add(m,i));
+    let c='<span class="g">'+dnum(m)+' '+mon(m)+'</span>';
+    for(let i=0;i<5;i++){const d=days[i],t=T[d];
+      c+='<span class="'+(d===TODAY?'today':t&&t.k?'k':'')+'">'+dnum(d)+'</span>';}
+    const s=T[days[5]];
+    if(s&&s.we) c+='<span class="we '+s.we+'">'+s.l+'</span>';
+    else c+='<span class="we blank">nothing I know of</span>';
+    let g='<i style="height:0"></i>',lo=null,unk=false;
+    for(let i=0;i<7;i++){const d=days[i];
+      if(d<TODAY){g+='<i style="height:0"'+(i===5?' class="sat"':'')+'></i>';continue}
+      if(d>KNOWN_TO){unk=true;g+='<i style="height:0"'+(i===5?' class="sat"':'')+'></i>';continue}
+      const b=bal(d); if(lo===null||b<lo) lo=b;
+      g+='<i class="'+(d==='2026-12-28'?'tight ':'')+(i===5?'sat':'')+'" style="height:'+Math.max(2,Math.round(b/TOP*25))+'px"></i>';}
+    g+='<i style="height:0"></i>';
+    c+= lo===null ? '<span class="r unk">not known</span>' : '<span class="r'+(lo===24800?' tight':'')+'">'+rs(lo)+'</span>';
+    h+='<div class="wk"><div class="cells">'+c+'</div><div class="ground'+(lo===null&&unk?' unk':'')+'">'+g+'</div>'+
+       (o.words&&WORDS[m]?'<div class="words">'+WORDS[m]+'</div>':'')+'</div>';
+  }
+  el.innerHTML=h;
+}
+weeks($('wkToday'),'2026-12-14',1);
+weeks($('ahead'),'2026-12-14',11,{words:true});
+
+/* a run of days in one line */
+function strip(el,n,mode,o){
+  o=o||{};
+  let cols='',min=Infinity,mi=0;
+  for(let i=0;i<n;i++){const d=add(TODAY,i),b=bal(d,mode);
+    if(b<min){min=b;mi=i}
+    const wd=dt(d).getUTCDay(), goa=o.goa&&d>='2027-01-15'&&d<='2027-01-17';
+    const hh=b<0?Math.max(4,Math.round(-b/TOP*64)):Math.max(2,Math.round(b/TOP*64));
+    cols+='<i class="'+(goa?'goa':(wd===0||wd===6)?'we':'')+'"><b data-b="'+b+'" class="'+(b<0?'neg':'')+'" style="height:'+hh+'px"></b></i>';}
+  const md=add(TODAY,mi), pct=i=>((i+.5)/n*100).toFixed(2)+'%';
+  cols=cols.replace('data-b="'+min+'" class="','data-b="'+min+'" class="tight ');
+  const call=min<0? rs(min)+' short · '+dow(md)+' '+dnum(md)+' '+mon(md) : rs(min)+' · '+dow(md)+' '+dnum(md)+' '+mon(md);
+  let h='';
+  if(o.goa) h+='<div class="s-row"><span class="goa" style="left:'+pct(30)+'">Goa</span></div>';
+  h+='<div class="s-row"><span class="c'+(min<0||true?' tight':'')+'" style="left:'+pct(mi)+'">'+call+'</span></div>';
+  h+='<div class="s-cols">'+cols+'</div>';
+  h+='<div class="s-row"><span style="left:0">today</span><span style="left:'+pct(14)+';transform:translateX(-50%)">'+(o.goa?'31 Dec':'')+'</span><span style="right:0">'+(o.goa?rs(bal(KNOWN_TO,mode))+' left on 31 Jan':'payday, Thu 31 Dec')+'</span></div>';
+  el.innerHTML=h;
+}
+strip($('lockStrip'),15,null);
+
+/* the agent's question */
+let mode='jan';
+function goa(){
+  strip($('goaStrip'),46,mode,{goa:true});
+  const v=$('verdict');
+  if(mode==='jan'){
+    v.className='verdict'; v.textContent='It fits, if it\'s paid after payday.';
+    $('cMoney').innerHTML='<b>₹26,800</b> left to 31 Jan, for about six weeks of everyday spending. Your last 12 weeks ran ₹2,100 to ₹6,800 each: six light ones come to ₹12,600, six heavy ones to ₹40,800.';
+    $('yes').textContent='Yes, book it · pay in January';
+  }else{
+    v.className='verdict bad'; v.textContent='Paid tonight, it doesn\'t fit: ₹3,200 short on Mon 28 Dec.';
+    $('cMoney').innerHTML='<span class="t">₹3,200 short</span> on Mon 28 Dec, when the card bill of ₹18,400 lands. After payday it comes to the same ₹26,800 left to 31 Jan.';
+    $('yes').textContent='Yes, book it · pay tonight';
+  }
+  document.querySelectorAll('.when button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===mode));
+}
+document.querySelectorAll('.when button').forEach(b=>b.addEventListener('click',()=>{mode=b.dataset.m;goa()}));
+goa();
+$('yes').addEventListener('click',()=>{$('ynWrap').innerHTML='<p class="said"><b>Yes.</b> Your agent has been told to book, and to pay '+(mode==='jan'?'in January':'tonight')+'. Goa is in your days now. The long run still sits on Sat 16 Jan; say when you want it moved.</p>'});
+$('no').addEventListener('click',()=>{$('ynWrap').innerHTML='<p class="said"><b>No.</b> Your agent has been told not to book. Nothing in your days changed.</p>'});
+
+/* sleep: invented nights for the sketch, averaging about 6 h 50, blank 5 to 11 Dec */
+(function(){
+  let seed=7; const rnd=()=>{seed=(seed*1103515245+12345)%2147483648;return seed/2147483648};
+  const nights={}; let sum=0,cnt=0;
+  for(let d='2026-10-01';d<TODAY;d=add(d,1)){
+    if(d>='2026-12-05'&&d<='2026-12-11') continue;
+    const wd=dt(d).getUTCDay(); let v=6.6+(rnd()+rnd()-1)*1.3+((wd===5||wd===6)?.6:0);
+    nights[d]=v; sum+=v; cnt++;
+  }
+  const shift=6.83-sum/cnt, H=38;
+  let h='<div class="sl hd"><span></span>'+['M','T','W','T','F','S','S'].map(x=>'<span>'+x+'</span>').join('')+'</div>';
+  for(let w=0;w<12;w++){const m=add('2026-09-28',w*7);
+    h+='<div class="sl" style="--avg:'+(6.83/9*H).toFixed(1)+'px"><span>'+dnum(m)+' '+mon(m)+'</span>';
+    for(let i=0;i<7;i++){const d=add(m,i);
+      if(d===TODAY) h+='<i class="ton" title="tonight"></i>';
+      else if(d<'2026-10-01'||d>TODAY) h+='<i class="out"></i>';
+      else if(!(d in nights)) h+='<i class="blank"></i>';
+      else h+='<i style="height:'+((nights[d]+shift)/9*H).toFixed(1)+'px"></i>';}
+    h+='</div>';}
+  $('sleep').innerHTML=h;
+})();
+
+/* the shop from far away */
+(function(){
+  const S={'2026-12-17':'own','2026-12-18':'k','2026-12-22':'k','2027-01-05':'k','2027-01-09':'k','2027-01-10':'k','2027-01-16':'k','2027-02-06':'k','2027-02-07':'k','2027-02-28':'goal'};
+  const W={'2026-12-14':['"…to prove something to Amma." · supplier call','o'],'2026-12-21':['22 kiln deposit ₹15,000'],'2027-01-04':['5 shop ₹10,000 · 9 to 10 kiln install'],
+    '2027-01-11':['16 shop hours, 5 h (Goa asks for it)'],'2027-02-01':['6 to 7 pottery fair'],'2027-02-22':['28 shop opens']};
+  let h='',last='';
+  for(let w=0;w<27;w++){const m=add('2026-09-28',w*7), mm=mon(add(m,6));
+    h+='<div class="far"><span>'+(mm!==last?mm:'')+'</span>'; last=mm;
+    for(let i=0;i<7;i++){const d=add(m,i);h+='<i class="'+(S[d]||(d===TODAY?'today':''))+'"></i>';}
+    h+=W[m]?'<em class="'+(W[m][1]||'')+'">'+W[m][0]+'</em>':'<em></em>';
+    h+='</div>';}
+  $('shop').innerHTML=h;
+})();
+})();
+</script>
+</body>
+</html>
