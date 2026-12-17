@@ -1,0 +1,23 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  // The new Jarvis, apart from today's app. Temporary address: https://jarvis-next.<account>.workers.dev
+  "name": "jarvis-next",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-12-08",
+  "workers_dev": true,
+  "preview_urls": false,
+  // No request logs: addresses and timings are the person's business.
+  "observability": { "enabled": false },
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": true
+  },
+  "durable_objects": {
+    "bindings": [{ "name": "VAULT", "class_name": "Vault" }, { "name": "LIMITS", "class_name": "Limits" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Vault", "Limits"] }],
+  "vars": { "GOOGLE_CLIENT_ID": "", "DAILY_READS": "40" }
+  // Secrets: ANTHROPIC_API_KEY, INVITE_CODES (comma separated)
+}

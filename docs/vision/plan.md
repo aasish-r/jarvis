@@ -2,7 +2,7 @@
 
 > Every yes takes something from something else you want. Jarvis shows you what, while you can still change it.
 
-Status: proposed on 17 December 2026, waiting for the owner's approval. Why this is the goal: [What Jarvis is for](./README.md). The people and figures in the examples are invented.
+Status: approved by the owner on 17 December 2026, then widened the same day (see the next section). Why this is the goal: [What Jarvis is for](./README.md). The people and figures in the examples are invented.
 
 This plan covers the whole goal. Each piece of work has a mark:
 
@@ -13,6 +13,25 @@ This plan covers the whole goal. Each piece of work has a mark:
 | **LATER** | Not part of the POC |
 
 **How we choose.** First: does it help prove that a real person finds this useful? If yes and the lasting version is slow to build, we take the throwaway. If both are about as quick, we take the lasting one. If it proves nothing about usefulness, it is LATER, unless people's safety or the privacy promise needs it.
+
+## Changes since approval
+
+The owner's point: **nobody connects mail and money to something they don't trust**, and the product needs both to be worth much. So mail and money join the POC, and privacy stops being a later stage.
+
+- **Mail and money are read on the device.** The browser fetches mail straight from Google and works out balances, bills, income and bookings itself. Our server never touches mail, and mail never goes to Claude. The page's security policy only lets it talk to us and to Google, so the browser enforces this.
+- **Sentences are read on the device first.** Claude is asked only when the device isn't sure. Amounts, names and places are hidden before the sentence leaves, and the person sees the exact copy that goes.
+- **"Keep it" needs no account.** The key is made on the device and shown once as a code or QR. The server holds only locked records. Passkeys join when the final web address is chosen, because they are tied to it.
+- **It lives apart from today's app:** branch `next`, folder `next/`, its own Cloudflare Worker on a temporary address.
+
+Where the sections below differ, this section wins. The stages and the tests for continuing or stopping still hold.
+
+| Was | Now |
+| --- | --- |
+| 5.1 Bank, card and booking mail, LATER | **POC**, read on the device instead of in the vault |
+| 2.1, 2.2, 2.4 Calendar file, sharing, Google Calendar | **POC**, in the first release |
+| 3.2, 3.3, 3.6 Encryption, vault, second device | **POC**, opened by a code instead of a sign-in |
+| 3.4 Passkey and sign-in | After the final web address is chosen |
+| 5.2 Google's review | Still needed before more than 100 people can connect mail. Whether device-only reading avoids the yearly outside assessment is for Google to confirm. |
 
 ## 1. The POC on one page
 

@@ -1,0 +1,38 @@
+{
+  "name": "jarvis-next",
+  "private": true,
+  "description": "The new Jarvis: every yes shows what it takes from something else you want. Built on the `next` branch, apart from today's app.",
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "npm run dev -w web",
+    "build": "npm run build -w web",
+    "test": "vitest run",
+    "typecheck": "for p in packages/days packages/masking packages/reading packages/mail packages/vault apps/web apps/web/worker; do tsc --noEmit -p $p || exit 1; done",
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "e2e": "npm run e2e -w web",
+    "check": "npm run lint && npm run typecheck && npm test && npm run build",
+    "deploy": "npm run build && npm run deploy -w web"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@biomejs/biome": "^2.6.11",
+    "@cloudflare/workers-types": "^5.20261216.1",
+    "@playwright/test": "^1.66.0",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "fast-check": "^5.0.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.175.0"
+  }
+}
