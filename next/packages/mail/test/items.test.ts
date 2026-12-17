@@ -109,6 +109,19 @@ describe("repetition", () => {
     expect(pay?.hours).toBe(0);
   });
 
+  it("keeps the day money lands on when it is the same each month", () => {
+    const { items } = run([
+      income("2026-10-28", 61000, "Larkspur Foods", { salary: true }),
+      income("2026-11-28", 61000, "Larkspur Foods", { salary: true }),
+      ...["2026-10-15", "2026-11-15"].map((d) => spent(d, 1800, "BIL*TATAPOWER ELECTRICITY")),
+    ]);
+    const pay = byId(items, "mail-in-salary");
+    expect(pay?.when).toEqual({ rule: { at: 28, from: "2026-11-29" } });
+    expect(pay?.basis?.note).toBe("Seen 2 months running, around the 28th");
+    const bill = items.find((i) => typeof i.amount === "number" && i.amount < 0);
+    expect(bill?.when).toMatchObject({ rule: { at: 15 } });
+  });
+
   it("does not call two payments ten days apart monthly", () => {
     const { items } = run([income("2026-11-20", 5000, "Ravi"), income("2026-11-30", 5000, "Ravi")]);
     expect(items).toHaveLength(0);

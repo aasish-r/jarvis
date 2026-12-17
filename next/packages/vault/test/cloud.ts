@@ -1,7 +1,11 @@
 // A stand-in for Cloudflare in tests: one node:sqlite database per vault id, like one Durable Object
 // per `idFromName`, with the same server code the Worker runs.
 import { DatabaseSync } from "node:sqlite";
+import { addMiss, admitKeep, type CountStore, memoryCounts, tooManyMisses } from "../src/limits.ts";
 import { createKeepServer, type KeepHost, type KeepServer } from "../src/server.ts";
+
+/** An invented invite, long enough for a server that isn't on localhost. */
+export const INVITE = "meera-invite-7k3m-qx9p"; // pragma: allowlist secret
 
 export interface FakeVault {
   db: () => DatabaseSync;
@@ -16,10 +20,19 @@ export interface Sent {
   body: string;
 }
 
-export function cloud(invites: string | undefined = "test") {
+export function cloud(invites: string | undefined = INVITE) {
   const vaults = new Map<string, FakeVault>();
   const clock = { now: Date.now() };
   const sent: Sent[] = [];
+  // What the Worker's `Limits` objects hold: one per invite for keeps made, one per address for wrong invites.
+  const counts = new Map<string, CountStore & { size(): number }>();
+  const countsFor = (name: string) => {
+    const had = counts.get(name);
+    if (had) return had;
+    const made = memoryCounts();
+    counts.set(name, made);
+    return made;
+  };
 
   function vaultFor(id: string): FakeVault {
     const had = vaults.get(id);
@@ -55,6 +68,14 @@ export function cloud(invites: string | undefined = "test") {
         v.alarm = null;
       },
       now: () => clock.now,
+      guard: (req) => {
+        const store = countsFor(`addr:${req.headers.get("cf-connecting-ip") ?? ""}`);
+        return {
+          blocked: () => tooManyMisses(store, clock.now),
+          missed: async () => void (await addMiss(store, clock.now)),
+        };
+      },
+      admit: (invite) => admitKeep(countsFor(`keeps:${invite}`), new Date(clock.now).toISOString().slice(0, 10)),
     };
     v.server = createKeepServer(host);
     vaults.set(id, v);
@@ -83,5 +104,5 @@ export function cloud(invites: string | undefined = "test") {
     return out.join("\n");
   }
 
-  return { vaults, vaultFor, fetch: fetchFn as typeof fetch, clock, sent, dump };
+  return { vaults, vaultFor, fetch: fetchFn as typeof fetch, clock, sent, dump, counts };
 }

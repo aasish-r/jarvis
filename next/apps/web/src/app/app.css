@@ -523,3 +523,69 @@ fieldset.start-examples {
   pointer-events: none;
   min-height: 0;
 }
+
+/* Meera's weeks are an example: said before anything else is read */
+.top-who {
+  flex: 1;
+}
+.top-example {
+  font: 600 12px var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--own);
+  margin-bottom: 4px;
+}
+.top-sub {
+  margin-top: 6px;
+  font-size: 15px;
+  color: var(--soft);
+  max-width: 34ch;
+}
+.top-start {
+  min-height: 42px;
+  padding: 0 18px;
+  font-size: 15px;
+}
+.top-note[data-quiet] > span {
+  color: var(--soft);
+  font-weight: 550;
+}
+
+.keep-look {
+  font-weight: 650;
+  font-size: 18px;
+}
+.keep-bring {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+}
+.keep-save {
+  min-height: 0;
+  font-size: 15px;
+  color: var(--ink);
+}
+.keep-other {
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: var(--r-s);
+  background: color-mix(in srgb, var(--coral) 22%, var(--paper));
+}
+
+.arrived {
+  display: grid;
+  gap: 6px;
+  list-style: none;
+  padding: 0;
+}
+.arrived li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.arrived .j-block {
+  flex: none;
+  max-width: 60%;
+}

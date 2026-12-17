@@ -19,5 +19,5 @@
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Vault", "Limits"] }],
   "vars": { "GOOGLE_CLIENT_ID": "", "DAILY_READS": "40" }
-  // Secrets: ANTHROPIC_API_KEY, INVITE_CODES (comma separated)
+  // Secrets: ANTHROPIC_API_KEY, INVITE_CODES (comma separated, each 16 characters or more: shorter ones work only on localhost)
 }

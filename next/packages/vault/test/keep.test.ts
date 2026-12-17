@@ -8,11 +8,12 @@ import {
   makeCode,
   memoryStore,
   openKeep,
+  peekKeep,
   resumeKeep,
 } from "../src/index.ts";
 import { deriveKeys, prove } from "../src/keys.ts";
 import { LIMITS } from "../src/server.ts";
-import { cloud } from "./cloud.ts";
+import { cloud, INVITE } from "./cloud.ts";
 
 // Invented people, places, amounts and refs. None of it may reach the server readable.
 const goa: Item = {
@@ -77,7 +78,7 @@ afterEach(() => Object.assign(LIMITS, saved));
 describe("a keep on two devices", () => {
   it("opens on a second device with everything the first one kept", async () => {
     const c = cloud();
-    const a = await createKeep({ ...opts(c), invite: "test" });
+    const a = await createKeep({ ...opts(c), invite: INVITE });
     expect(await a.sync([goa, shop, longRun])).toEqual([goa, shop, longRun]);
     expect(a.status()).toMatchObject({ waiting: 0, offline: false, warning: null });
 
@@ -89,7 +90,7 @@ describe("a keep on two devices", () => {
     const c = cloud();
     let t = 1_000_000;
     const now = () => t;
-    const a = await createKeep({ ...opts(c, { now }), invite: "test" });
+    const a = await createKeep({ ...opts(c, { now }), invite: INVITE });
     let onA = await a.sync([goa, shop, longRun]);
     const b = await openKeep(a.code, opts(c, { now }));
     let onB = await b.sync([]);
@@ -112,7 +113,7 @@ describe("a keep on two devices", () => {
   it("an edit made after seeing another device's edit wins, even if this device's clock is behind", async () => {
     const c = cloud();
     let ta = 5_000_000;
-    const a = await createKeep({ ...opts(c, { now: () => ta }), invite: "test" });
+    const a = await createKeep({ ...opts(c, { now: () => ta }), invite: INVITE });
     await a.sync([goa]);
     const b = await openKeep(a.code, opts(c, { now: () => 1_000 })); // B's clock is far behind
     const onB = await b.sync([]);
@@ -123,7 +124,7 @@ describe("a keep on two devices", () => {
 
   it("a call made before the last answer came back doesn't undo what that answer brought", async () => {
     const c = cloud();
-    const a = await createKeep({ ...opts(c), invite: "test" });
+    const a = await createKeep({ ...opts(c), invite: INVITE });
     await a.sync([goa, shop]);
     const b = await openKeep(a.code, opts(c));
     // Two calls with the same empty list, the second made before the first answered.
@@ -135,9 +136,9 @@ describe("a keep on two devices", () => {
 
   it("an item deleted right after it arrived stays deleted", async () => {
     const c = cloud();
-    const a = await createKeep({ ...opts(c), invite: "test" });
+    const a = await createKeep({ ...opts(c), invite: INVITE });
     await a.sync([goa]);
-    const b = await openKeep(a.code, opts(c));
+    const b = await openKeep(a.code, { ...opts(c), bring: [shop] });
     await b.sync([shop]);
     // B's list was [shop]; goa arrives, and the person deletes it at once: the same list as before.
     expect(byId(await b.sync([shop]))).toEqual([shop]);
@@ -147,7 +148,7 @@ describe("a keep on two devices", () => {
   it("picks up where it left off after a reload", async () => {
     const c = cloud();
     const store = memoryStore();
-    const a = await createKeep({ ...opts(c, { store }), invite: "test" });
+    const a = await createKeep({ ...opts(c, { store }), invite: INVITE });
     await a.sync([goa]);
     const again = await resumeKeep(opts(c, { store }));
     expect(again?.code).toBe(a.code);
@@ -156,10 +157,61 @@ describe("a keep on two devices", () => {
   });
 });
 
+describe("a keep link someone else sent", () => {
+  // Meera made a keep and sent its link. Ravi's device has weeks of its own, with a keep of its own.
+  const ravis: Item = { ...shop, id: "item-ravi-own", title: "Ravi school fees", amount: -85000 };
+
+  it("can be looked at first: nothing joins, nothing is stored, nothing local is sent", async () => {
+    const c = cloud();
+    let t = 2_000_000;
+    const meera = await createKeep({ ...opts(c, { now: () => t }), invite: INVITE });
+    await meera.sync([goa, shop]);
+    t += 5000;
+    await meera.sync([{ ...goa, yes: true }, shop]);
+    const before = c.sent.length;
+    const peek = await peekKeep(meera.code, { fetch: c.fetch, base, pause: 1 });
+    expect(peek.ok && byId(peek.items)).toEqual(byId([{ ...goa, yes: true }, shop]));
+    expect(peek.ok && peek.changedAt).toBeGreaterThanOrEqual(t);
+    // Only reads went out.
+    expect(c.sent.slice(before).every((r) => r.method === "GET" && r.body === "")).toBe(true);
+    expect(await peekKeep(makeCode(), { fetch: c.fetch, base, pause: 1 })).toEqual({ ok: false, failure: "unknown" });
+    expect(await peekKeep("not-a-code", { fetch: c.fetch, base })).toEqual({ ok: false, failure: "code" });
+  });
+
+  it("won't replace this device's own keep unless asked, and asks before sending anything", async () => {
+    const c = cloud();
+    const meera = await createKeep({ ...opts(c), invite: INVITE });
+    await meera.sync([goa]);
+    const store = memoryStore();
+    const own = await createKeep({ ...opts(c, { store }), invite: INVITE });
+    await own.sync([ravis]);
+    const before = c.sent.length;
+    expect(await failure(openKeep(meera.code, opts(c, { store })))).toBe("replace");
+    expect(c.sent.length).toBe(before);
+    expect((await resumeKeep(opts(c, { store })))?.code).toBe(own.code);
+    const swapped = await openKeep(meera.code, { ...opts(c, { store }), replace: true });
+    expect(swapped.code).toBe(meera.code);
+  });
+
+  it("joins none of this device's items unless they are brought on purpose", async () => {
+    const c = cloud();
+    const meera = await createKeep({ ...opts(c), invite: INVITE });
+    await meera.sync([goa]);
+    // The app hands over everything it has, as sync asks; without `bring` none of it goes.
+    const opened = await openKeep(meera.code, opts(c));
+    expect(await opened.sync([ravis])).toEqual([goa]);
+    expect(await meera.sync([goa])).toEqual([goa]);
+    // Brought on purpose, it joins, and the keep's maker sees it.
+    const brought = await openKeep(meera.code, { ...opts(c), bring: [ravis] });
+    expect(byId(await brought.sync([ravis]))).toEqual(byId([goa, ravis]));
+    expect(byId(await meera.sync([goa]))).toEqual(byId([goa, ravis]));
+  });
+});
+
 describe("what the server can see", () => {
   it("holds none of the planted words, dates, amounts, ids or the code, and was sent none of them", async () => {
     const c = cloud();
-    const a = await createKeep({ ...opts(c), invite: "test" });
+    const a = await createKeep({ ...opts(c), invite: INVITE });
     await a.sync([goa, shop, longRun]);
     const b = await openKeep(a.code, opts(c));
     await b.sync([]);
@@ -181,7 +233,7 @@ describe("what the server can see", () => {
 describe("refusals", () => {
   it("catches a typo before any request, and a wrong code finds nothing", async () => {
     const c = cloud();
-    const a = await createKeep({ ...opts(c), invite: "test" });
+    const a = await createKeep({ ...opts(c), invite: INVITE });
     await a.sync([goa]);
     const before = c.sent.length;
     const typo = a.code.slice(0, -1) + (a.code.endsWith("A") ? "B" : "A");
@@ -190,15 +242,37 @@ describe("refusals", () => {
     expect(await failure(openKeep(makeCode(), opts(c)))).toBe("unknown");
   });
 
+  it("refuses an invite shorter than 16 characters unless the server is on localhost", async () => {
+    expect(await failure(createKeep({ ...opts(cloud("test")), invite: "test" }))).toBe("invite");
+    const local = { ...opts(cloud("test")), base: "http://localhost:8787" };
+    expect(await failure(createKeep({ ...local, invite: "test" }))).toBe("no failure");
+  });
+
+  it("slows down wrong invites from one address, and caps keeps per invite", async () => {
+    const c = cloud();
+    for (let i = 0; i < 10; i++)
+      expect(await failure(createKeep({ ...opts(c), invite: `guess-guess-guess-${i}` }))).toBe("invite");
+    // Now even the right invite waits, from this address.
+    expect(await failure(createKeep({ ...opts(c), invite: INVITE }))).toBe("busy");
+    c.clock.now += 11 * 60_000;
+    expect(await failure(createKeep({ ...opts(c), invite: INVITE }))).toBe("no failure");
+    // Nine more today, then no more until tomorrow.
+    for (let i = 0; i < 9; i++) expect(await failure(createKeep({ ...opts(c), invite: INVITE }))).toBe("no failure");
+    expect(await failure(createKeep({ ...opts(c), invite: INVITE }))).toBe("busy");
+    // The counters hold numbers and times only, under a name that is not the invite itself on Cloudflare.
+    for (const store of c.counts.values())
+      expect(JSON.stringify([...(await store.list({ prefix: "" }))])).not.toContain(INVITE);
+  });
+
   it("needs a valid invite to make a keep", async () => {
     expect(await failure(createKeep({ ...opts(cloud()), invite: "nope" }))).toBe("invite");
     expect(await failure(createKeep({ ...opts(cloud(undefined)), invite: "" }))).toBe("invite");
-    expect(await failure(createKeep({ ...opts(cloud("alpha, test ,beta")), invite: "test" }))).toBe("no failure");
+    expect(await failure(createKeep({ ...opts(cloud(`alpha, ${INVITE} ,beta`)), invite: INVITE }))).toBe("no failure");
   });
 
   it("answers a wrong proof exactly as it answers a keep that doesn't exist", async () => {
     const c = cloud();
-    const a = await createKeep({ ...opts(c), invite: "test" });
+    const a = await createKeep({ ...opts(c), invite: INVITE });
     await a.sync([goa]);
     const mine = await deriveKeys(a.code);
     const stranger = await deriveKeys(makeCode());
@@ -218,7 +292,7 @@ describe("refusals", () => {
 
   it("refuses a request played again", async () => {
     const c = cloud();
-    const a = await createKeep({ ...opts(c), invite: "test" });
+    const a = await createKeep({ ...opts(c), invite: INVITE });
     await a.sync([goa]);
     await a.sync([{ ...goa, yes: true }]);
     const before = c.dump();
@@ -233,7 +307,7 @@ describe("refusals", () => {
 
   it("refuses a request signed for another path or another body", async () => {
     const c = cloud();
-    const a = await createKeep({ ...opts(c), invite: "test" });
+    const a = await createKeep({ ...opts(c), invite: INVITE });
     await a.sync([goa]);
     const keys = await deriveKeys(a.code);
     const path = `/api/vault/${keys.vault}/records?since=0`;
@@ -252,14 +326,14 @@ describe("refusals", () => {
   it("corrects for a device clock that is far off", async () => {
     const c = cloud();
     c.clock.now = Date.now() + 3 * 3600_000;
-    const a = await createKeep({ ...opts(c), invite: "test" });
+    const a = await createKeep({ ...opts(c), invite: INVITE });
     expect(await a.sync([goa])).toEqual([goa]);
     expect(a.status().offline).toBe(false);
   });
 
   it("slows down a flood of requests", async () => {
     const c = cloud();
-    const a = await createKeep({ ...opts(c), invite: "test" });
+    const a = await createKeep({ ...opts(c), invite: INVITE });
     const keys = await deriveKeys(a.code);
     const path = `/api/vault/${keys.vault}/records?since=0`;
     const statuses: number[] = [];
@@ -276,7 +350,7 @@ describe("refusals", () => {
 describe("a server that misbehaves", () => {
   async function twoDevices() {
     const c = cloud();
-    const a = await createKeep({ ...opts(c), invite: "test" });
+    const a = await createKeep({ ...opts(c), invite: INVITE });
     await a.sync([goa, shop]);
     const db = [...c.vaults.values()][0]?.db();
     if (!db) throw new Error("no vault");
@@ -310,7 +384,7 @@ describe("a server that misbehaves", () => {
 
   it("a body from another keep fails to open", async () => {
     const { c, a, db } = await twoDevices();
-    const other = await createKeep({ ...opts(c), invite: "test" });
+    const other = await createKeep({ ...opts(c), invite: INVITE });
     await other.sync([{ ...goa, title: "Someone else’s trip" }]);
     const otherDb = [...c.vaults.values()][1]?.db();
     const foreign = otherDb?.prepare("SELECT body FROM records").get() as { body: string };
@@ -346,20 +420,43 @@ describe("a server that misbehaves", () => {
 describe("forgetting", () => {
   it("deletes everything on the server; other devices keep what they have", async () => {
     const c = cloud();
-    const a = await createKeep({ ...opts(c), invite: "test" });
+    const a = await createKeep({ ...opts(c), invite: INVITE });
     await a.sync([goa, shop]);
     const b = await openKeep(a.code, opts(c));
     const onB = await b.sync([]);
     await a.forget();
-    expect(c.dump()).toBe("");
+    // Only a tombstone is left: the time of the delete and the nonces of the last few minutes. No record, no key.
+    const left = (d: string) => d.split("\n").filter((l) => l !== "[]");
+    for (const line of left(c.dump())) expect(line).toMatch(/^\[(\{"(nonce":"[^"]+","at|at)":\d+\},?)+\]$/);
     expect(await failure(openKeep(a.code, opts(c)))).toBe("unknown");
     expect(byId(await b.sync(onB))).toEqual(byId([goa, shop]));
     expect(b.status().warning).toBe("missing");
+    // Minutes later even that goes.
+    const v = [...c.vaults.values()].find((x) => x.alarm !== null && x.alarm < c.clock.now + 3600_000);
+    if (!v) throw new Error("no tombstone alarm");
+    c.clock.now += 11 * 60_000;
+    await v.server.alarm();
+    expect(c.dump()).toBe("");
+  });
+
+  it("a delete or a create played again after a delete brings nothing back", async () => {
+    const c = cloud();
+    const a = await createKeep({ ...opts(c), invite: INVITE });
+    await a.sync([goa]);
+    await a.forget();
+    const put = c.sent.find((r) => r.method === "PUT");
+    const del = c.sent.find((r) => r.method === "DELETE");
+    if (!put || !del) throw new Error("no requests");
+    const again = async (r: typeof put) =>
+      (await c.fetch(r.url, { method: r.method, headers: r.headers, body: r.body || undefined })).status;
+    expect(await again(put)).toBe(404);
+    expect(await again(del)).toBe(404);
+    expect(await failure(openKeep(a.code, opts(c)))).toBe("unknown");
   });
 
   it("deletes a keep nobody has opened for a year, and only then", async () => {
     const c = cloud();
-    const a = await createKeep({ ...opts(c), invite: "test" });
+    const a = await createKeep({ ...opts(c), invite: INVITE });
     await a.sync([goa]);
     const v = [...c.vaults.values()][0];
     if (!v) throw new Error("no vault");
@@ -380,7 +477,7 @@ describe("forgetting", () => {
 describe("limits", () => {
   it("refuses an oversized request before reading all of it", async () => {
     const c = cloud();
-    const a = await createKeep({ ...opts(c), invite: "test" });
+    const a = await createKeep({ ...opts(c), invite: INVITE });
     const keys = await deriveKeys(a.code);
     const chunk = new Uint8Array(256 * 1024);
     let sentChunks = 0;
@@ -403,7 +500,7 @@ describe("limits", () => {
   it("a full keep says so and keeps the changes on the device", async () => {
     LIMITS.records = 2;
     const c = cloud();
-    const a = await createKeep({ ...opts(c), invite: "test" });
+    const a = await createKeep({ ...opts(c), invite: INVITE });
     expect(await a.sync([goa, shop, longRun])).toEqual([goa, shop, longRun]);
     expect(a.status()).toMatchObject({ warning: "full", waiting: 3 });
     LIMITS.records = 2000;
@@ -413,7 +510,7 @@ describe("limits", () => {
 
   it("an item too big to keep stays on the device and the rest go", async () => {
     const c = cloud();
-    const a = await createKeep({ ...opts(c), invite: "test" });
+    const a = await createKeep({ ...opts(c), invite: INVITE });
     const huge = { ...shop, id: "item-huge", title: "x".repeat(20_000) };
     expect(await a.sync([goa, huge])).toEqual([goa, huge]);
     expect(a.status()).toMatchObject({ warning: "too-big", waiting: 1 });
@@ -442,13 +539,16 @@ describe("a flaky network", () => {
       };
       let t = 10_000_000;
       const now = () => t;
-      const made = await createKeep({ ...opts(c, { now }), invite: "test" });
-      const other = await createKeep({ ...opts(c), invite: "test" }); // someone else's keep on the same server
+      const made = await createKeep({ ...opts(c, { now }), invite: INVITE });
+      const other = await createKeep({ ...opts(c), invite: INVITE }); // someone else's keep on the same server
       await other.sync([shop]);
       const keeps = {
         a: await openKeep(made.code, opts(c, { now, fetch: flaky })),
         b: await openKeep(made.code, opts(c, { now, fetch: flaky })),
       };
+      // A keep opened from a code is read first; the person's edits come after.
+      await keeps.a.sync([]);
+      await keeps.b.sync([]);
       shaky = true;
       const last = new Map<string, Item | null>();
       const lists = { a: [] as Item[], b: [] as Item[] };
@@ -492,7 +592,7 @@ describe("a flaky network", () => {
   it("with no network at all, sync gives back the device's items and says it is waiting", async () => {
     const c = cloud();
     const store = memoryStore();
-    await createKeep({ ...opts(c, { store }), invite: "test" });
+    await createKeep({ ...opts(c, { store }), invite: INVITE });
     const offline = await resumeKeep(opts(c, { store, fetch: async () => Promise.reject(new TypeError("down")) }));
     expect(await offline?.sync([goa, shop])).toEqual([goa, shop]);
     expect(offline?.status()).toMatchObject({ offline: true, waiting: 2 });

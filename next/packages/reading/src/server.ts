@@ -14,6 +14,48 @@ export interface ReadServer {
   claude: { messages: Pick<Anthropic["messages"], "create"> } | null;
   /** Count one read for this code today. False when today's reads are used up. */
   take: (code: string) => Promise<boolean>;
+  /** The request came to localhost, where a short code such as "test" is allowed. Anywhere else it is refused. */
+  local?: boolean;
+  /** Wrong codes from one address, counted for a few minutes. Absent: not counted (tests, local runs). */
+  guard?: Guard;
+}
+
+/** Slows down guessing: wrong codes counted per hashed address, forgotten within minutes. */
+export interface Guard {
+  /** True when this address has had too many wrong codes lately. */
+  blocked(): Promise<boolean>;
+  /** Count one wrong code from this address. */
+  missed(): Promise<void>;
+}
+
+/** Invite codes shorter than this are refused unless the request is to localhost: they could be guessed. */
+export const MIN_CODE = 16;
+
+/** The body as text, or null as soon as it passes `cap` bytes, without reading the rest. A chunked body has no
+ * length to trust, so the stream itself is counted. */
+export async function readCapped(req: Request, cap: number): Promise<string | null> {
+  if (Number(req.headers.get("content-length") ?? 0) > cap) return null;
+  if (!req.body) return "";
+  const reader = req.body.getReader();
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > cap) {
+      await reader.cancel().catch(() => {});
+      return null;
+    }
+    parts.push(value);
+  }
+  const all = new Uint8Array(size);
+  let at = 0;
+  for (const p of parts) {
+    all.set(p, at);
+    at += p.length;
+  }
+  return new TextDecoder().decode(all);
 }
 
 export type ReadAnswer = { status: 200; body: ReadReply } | { status: number; body: { error: ReadError } };
@@ -26,12 +68,13 @@ async function digest(s: string): Promise<Uint8Array> {
   return new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)));
 }
 
-/** The matching invite code, compared in constant time: every code is checked, by digest, with no early exit. */
-export async function matchCode(given: string, codes: string | undefined): Promise<string | null> {
+/** The matching invite code, compared in constant time: every code is checked, by digest, with no early exit.
+ * Codes shorter than `MIN_CODE` match only on localhost. */
+export async function matchCode(given: string, codes: string | undefined, local = false): Promise<string | null> {
   const list = (codes ?? "")
     .split(",")
     .map((c) => c.trim())
-    .filter(Boolean);
+    .filter((c) => c && (local || c.length >= MIN_CODE));
   const g = await digest(given);
   let found: string | null = null;
   for (const c of list) {
@@ -73,8 +116,13 @@ export async function answerRead(raw: string, server: ReadServer): Promise<ReadA
   if (new TextEncoder().encode(raw).length > MAX_BODY) return fail(413, "long");
   const req = parse(raw);
   if (!req) return fail(400, "unreadable");
-  const code = await matchCode(req.code, server.codes);
-  if (!code) return fail(403, "code");
+  // Too many wrong codes from this address lately: wait, whatever this one is, so guessing gets nowhere.
+  if (server.guard && (await server.guard.blocked())) return fail(429, "limit");
+  const code = await matchCode(req.code, server.codes, server.local);
+  if (!code) {
+    await server.guard?.missed();
+    return fail(403, "code");
+  }
   if (!req.text.trim() || new TextEncoder().encode(req.text).length > MAX_TEXT) return fail(413, "long");
   // Refuse anything the device should have hidden: a contact, a code, a number or a money figure.
   if (leaks(req.text).length || req.wants.some((w) => leaks(w.title).length)) return fail(422, "blocked");

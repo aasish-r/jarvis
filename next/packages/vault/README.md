@@ -7,8 +7,9 @@ No account, no email, no password. The device makes a code, and the code opens e
 | `src/code.ts`   | Makes the code, reads it back when typed, puts it in a link                 |
 | `src/keys.ts`   | Turns the code into the vault id and keys; signs and checks requests        |
 | `src/seal.ts`   | Locks and opens one record                                                  |
-| `src/client.ts` | `createKeep`, `openKeep`, `resumeKeep`, `sync`, `forget`                    |
+| `src/client.ts` | `createKeep`, `peekKeep`, `openKeep`, `resumeKeep`, `sync`, `forget`        |
 | `src/server.ts` | The server's rules, run by the Durable Object in `apps/web/worker/vault.ts` |
+| `src/limits.ts` | Keeps per invite and wrong invites per address, run by `worker/limits.ts`   |
 | `src/qr.ts`     | A small QR encoder for the link                                             |
 
 ## The code
@@ -58,25 +59,37 @@ One Durable Object with its own SQLite per vault id. Three tables:
 | `meta`    | vault id, public key, last seq, the day it was last used |
 | `records` | `id`, `seq`, `gone`, `body`                              |
 | `seen`    | the nonces of the last ten minutes, to refuse replays    |
+| `gone`    | after a delete, only its time, for ten minutes           |
 
 Every request, reads included, carries `authorization: Keep <ms>.<nonce>.<signature>`. The signature covers the method, the path with its query, the time, a random nonce and the body's SHA-256. The server refuses:
 
 - a signature that doesn't check out, a vault that doesn't exist, a malformed path and a nonce it has seen. All four get the same answer, `404 {"error":"unknown"}`. A missing vault checks against a fixed stand-in key, so it takes the same work as a real one. A guessed id writes nothing at all.
 - a time more than five minutes off: `401 {"error":"clock","now":…}`, but only once the signature is good. The device corrects its offset and tries again.
-- creating a vault without a valid invite from `INVITE_CODES` (comma separated). The check compares SHA-256 hashes, so it takes the same time whatever was typed. Answer: `403 {"error":"invite"}`. Opening an existing vault needs no invite.
+- creating a vault without a valid invite from `INVITE_CODES` (comma separated). The check compares SHA-256 hashes, so it takes the same time whatever was typed. Answer: `403 {"error":"invite"}`. Opening an existing vault needs no invite. An invite shorter than 16 characters is refused unless the request is to localhost (so `INVITE_CODES:test` works in `wrangler dev` and nowhere else).
+- guessing invites: after 10 wrong invites from one address in 10 minutes, every create from it waits (`429`), right invite or not. The count lives in the `Limits` object named by a digest of the address, holds only times, and is deleted 10 minutes after the last wrong one. `/api/read` counts into the same object.
+- too many keeps from one invite: 10 a day (`429`, the device says "too many tries") and 100 ever (`403`). Counted in the `Limits` object named by a digest of the invite, as numbers only.
+- bringing a deleted vault back: a delete drops the records and the key at once and leaves a tombstone for ten minutes (the delete's time and the nonces already seen), so neither the delete nor the create can be played again. Then the tombstone goes too.
 
 | Route                                                           | Does                                                                                                                               |
 | --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
 | `PUT /api/vault/:id` `{key, invite?}`                           | Creates the vault, or confirms it exists                                                                                           |
 | `GET /api/vault/:id/records?since=n`                            | Records after seq `n`, up to 500 or 1 MB a page                                                                                    |
 | `POST /api/vault/:id/records` `{records:[{id,gone,body,base}]}` | Writes up to 100. Each says which seq it replaces (`base`); one that is out of date is refused as a conflict and the device merges |
-| `DELETE /api/vault/:id`                                         | Forgets everything: rows, tables and the alarm                                                                                     |
+| `DELETE /api/vault/:id`                                         | Forgets the records and the key; a ten-minute tombstone (time and nonces only) refuses replays, then goes                          |
 
 Limits: 2,000 records, 16 KB a record, 4 MB in all, 2 MB a request, 120 requests a minute per vault. A full vault refuses the whole write, and the changes stay on the device.
 
 **Unused vaults are deleted after 12 months.** Each use moves an alarm to a year ahead, at most once a day. When it fires with no use in between, the vault is deleted. The screen that shows the code should say this.
 
 Nothing is logged: no `console` calls, errors return a fixed word, and `wrangler.jsonc` turns observability off.
+
+## Opening a keep from a link
+
+A keep link can come from anyone, so opening one never quietly makes it this person's weeks:
+
+- `peekKeep(code, { fetch })` reads what a keep holds without joining it: `{ ok: true, items, changedAt }` or `{ ok: false, failure }`. It stores nothing on the device and sends only signed reads, so the screen can show whose weeks these are first.
+- `openKeep(code, opts)` refuses (`replace`) when this device already has a different keep, before sending anything, unless called with `replace: true`. The old code is gone from this device after that, so the screen should have the person save it first.
+- Nothing on the device joins the keep unless it is passed as `bring: Item[]`. Without it, the first `sync` sends nothing from this device, whatever list it is given, and returns the keep's items. Whoever holds the code sees what is brought, so the screen should say so.
 
 ## Sync
 
@@ -113,10 +126,12 @@ The test runs two devices through 40 random edits and deletes on a network that 
 
 `keep.status()` returns `{ synced, waiting, offline, warning }`. `WARNING_TEXT` and `FAILURE_TEXT` hold the plain words. `changed-on-server` and `older-copy` stay until `keep.clearWarning()`, so the person sees them. The others clear on the next good sync.
 
-`createKeep`, `openKeep` and `forget` throw a `KeepError` with a `kind`: `code`, `invite`, `unknown`, `offline`, `clock`, `busy` or `server`. Never show its message: use `FAILURE_TEXT[kind]`.
+`createKeep`, `openKeep` and `forget` throw a `KeepError` with a `kind`: `code`, `invite`, `unknown`, `offline`, `clock`, `busy`, `server` or `replace`. `peekKeep` returns the same kinds instead of throwing. Never show its message: use `FAILURE_TEXT[kind]`.
 
 ## Known limits
 
 - The code is kept in the store (`localStorage` in the app) so the device can sync without asking again. Anything that can run script on our page can read it, so the strict content security policy in `worker/headers.ts` matters here. Keeping non-extractable `CryptoKey`s in IndexedDB instead would hide the code from such a script after the first open. Passkeys are planned for when the final address is chosen.
 - One code opens the vault. There's no way yet to remove one device, or to change the code without making a new vault and moving everything across.
 - A tombstone (a deleted item) stays as a record forever and counts towards the 2,000.
+- Wrong invites are counted per address. People behind one address (an office, a phone network) share the count, so one person's guesses can make another wait ten minutes; someone with many addresses can guess more. Long random invites are what really stop guessing.
+- Looking inside a keep (`peekKeep`) counts as using it, so it moves the year-long deletion date like any sync.

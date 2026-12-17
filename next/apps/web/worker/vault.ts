@@ -3,6 +3,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { createKeepServer, type KeepServer } from "vault/server";
 import { type Env, json } from "./env.ts";
+import { counter, guardFor } from "./limits.ts";
 
 const VAULT_PATH = /^\/api\/vault\/([A-Za-z0-9_-]{22})(?:\/records)?$/;
 
@@ -21,6 +22,8 @@ export class Vault extends DurableObject<Env> {
         await storage.deleteAlarm();
         await storage.deleteAll();
       },
+      guard: (req) => guardFor(req, env),
+      admit: async (invite) => (await counter(env, `keeps:${invite}`)).admit(new Date().toISOString().slice(0, 10)),
     });
   }
 

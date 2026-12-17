@@ -78,7 +78,8 @@ export function yesWords(v: Verdict): string {
   const lost = v.lost.map((p) => midSentence(p.item.title));
   if (lost.length) return `Yes, without ${listWords(lost)}`;
   const span = spanOf(v.trying);
-  return span ? `Yes, ${spanWords(span.from, span.to ?? span.from)}` : "Yes";
+  if (span) return `Yes, ${spanWords(span.from, span.to ?? span.from)}`;
+  return v.trying.when == null && typeof v.trying.amount === "number" ? "Yes, buy it" : "Yes";
 }
 
 /** The person's own currency. India first; the app sets it from the locale and from what they type. */
@@ -97,7 +98,7 @@ export function setCurrency(currency: string, locale?: string): void {
 }
 export const currencyOf = (): string => money.currency;
 
-/** Money as the person writes it. Amounts stay on the device; this only formats them. */
+/** Money as the person writes it. This only formats; amounts never leave the device unlocked. */
 export const cash = (n: number): string => {
   format ??= new Intl.NumberFormat(money.locale, {
     style: "currency",

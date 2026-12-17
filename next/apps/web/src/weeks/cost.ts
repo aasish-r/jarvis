@@ -86,3 +86,20 @@ export function quietCost(
 
 /** The full verdict for one weekend, with its weeks, for the weekend being shown. */
 export const verdictFor = (items: Item[], w: Weekend, range: Range): Verdict => tryYes(items, w.trying, range);
+
+/**
+ * Something to buy with a price and no day (a scooter, a laptop): it waits in the tray with its price, and a tap
+ * weighs it for money alone. It is never carried to a weekend. A bill, a pay or a balance is not one of these.
+ */
+export const isPurchase = (i: Item): boolean =>
+  i.of == null && !i.have && i.when == null && i.hours === 0 && typeof i.amount === "number" && i.amount < 0;
+
+/**
+ * An item the person has just changed by hand. One that came from mail, a calendar or a file becomes theirs
+ * (`said`) and keeps its `ref`, so reading the same mail again finds it and never overwrites the change.
+ */
+export function edited(item: Item): Item {
+  const b = item.basis;
+  if (!b || b.kind === "said") return item;
+  return { ...item, basis: { ...b, kind: "said" } };
+}

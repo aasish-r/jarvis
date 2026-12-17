@@ -1,12 +1,14 @@
 // Bringing things in from Google or a file: two or three true lines before leaving, honest progress while the
 // device reads, a plain count after, and anything unsure asked one question at a time.
-import type { Day } from "days";
-import type { Fact, Found } from "mail";
+import type { Day, Item } from "days";
+import type { Fact, Found, Letter } from "mail";
 import { type FormEvent, useState } from "react";
+import { blockClass } from "../ui/Block.tsx";
 import { Button } from "../ui/Button.tsx";
 import { Field } from "../ui/Field.tsx";
+import { hueOf } from "../ui/hue.ts";
 import { Sheet } from "../ui/Sheet.tsx";
-import { cash, short, spanWords } from "../weeks/words.ts";
+import { cash, ruleWords, short, spanWords, whenWords } from "../weeks/words.ts";
 
 export function GooglePanel({ onGo, onBack }: { onGo: () => void; onBack: () => void }) {
   return (
@@ -240,5 +242,64 @@ function Question({
         </Button>
       </div>
     </form>
+  );
+}
+
+/** Files that came from outside (shared from another app, dropped on the page), read here and not yet added. */
+export interface Arrived {
+  how: "shared" | "dropped";
+  names: string[];
+  /** What they would add, new to the weeks. */
+  items: Item[];
+  facts: Fact[];
+  letters: Letter[];
+  events: number;
+  why?: string;
+}
+
+/** What arrived, shown before anything joins the weeks: "Add it" or "Not now". */
+export function ArrivedPanel({ arrived: a, onAdd, onNot }: { arrived: Arrived; onAdd: () => void; onNot: () => void }) {
+  const first = a.items.filter((i) => i.of == null).slice(0, 4);
+  const more = a.items.filter((i) => i.of == null).length - first.length;
+  const name = a.names.length === 1 ? a.names[0] : `${a.names.length} files`;
+  return (
+    <Sheet title={a.how === "shared" ? `Shared with Jarvis: ${name}` : `Dropped here: ${name}`}>
+      {first.length ? (
+        <ul className="arrived">
+          {first.map((it) => {
+            const money = typeof it.amount === "number" && (it.hours === 0 || it.have);
+            return (
+              <li key={it.id}>
+                <span className={blockClass({ hue: money ? undefined : hueOf(it), size: "s" })}>
+                  <span className="j-block__label">{it.title}</span>
+                </span>
+                <span className="say-when">
+                  {[
+                    typeof it.amount === "number" ? cash(Math.abs(it.amount)) : "",
+                    it.when ? ("rule" in it.when ? ruleWords(it) : whenWords(it)) : "",
+                  ]
+                    .filter(Boolean)
+                    .join(", ")}
+                </span>
+              </li>
+            );
+          })}
+          {more > 0 && <li className="try-quiet">And {more} more.</li>}
+        </ul>
+      ) : (
+        <p>{a.why ?? "Nothing in it I could use."}</p>
+      )}
+      <p className="try-quiet">Read on this device. Nothing joins your weeks unless you add it.</p>
+      <div className="j-sheet__actions">
+        {first.length > 0 && (
+          <Button look="solid" wide onClick={onAdd}>
+            Add it
+          </Button>
+        )}
+        <Button wide={!first.length} onClick={onNot}>
+          {first.length ? "Not now" : "Close"}
+        </Button>
+      </div>
+    </Sheet>
   );
 }

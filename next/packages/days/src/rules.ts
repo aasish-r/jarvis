@@ -4,7 +4,7 @@ import { iso, monday, num } from "./dates.ts";
 import { moneyFor, payDayOf } from "./money.ts";
 import { type Occ, occurrences, partDay, ruleOf, spanOf, wantDate, wantOf, wholeDay } from "./occur.ts";
 import type { Day, Item, Money, Piece, Squeeze, Verdict, Weeks } from "./types.ts";
-import { headline } from "./words.ts";
+import { headline, moneyHeadline } from "./words.ts";
 
 export { ruleOf, spanOf } from "./occur.ts";
 
@@ -279,7 +279,11 @@ function judge(items: Item[], trying: Item, range: Range, money?: Money | null, 
     moved,
     lost,
     money: cash,
-    headline: headline({ clash, money: cash, moved, lost, squeezed, givesUp, gains }),
+    // A price with no day moves nothing: the line is what the money says.
+    headline:
+      trying.when === null && cash && pay
+        ? moneyHeadline(cash, pay, range.today)
+        : headline({ clash, money: cash, moved, lost, squeezed, givesUp, gains }),
     squeezed,
     givesUp,
     gains,

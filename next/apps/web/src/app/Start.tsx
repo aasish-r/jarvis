@@ -51,29 +51,55 @@ export function WantStep({
   );
 }
 
-/** "When?" on the real weeks: tap a day, pick a date further out, or leave it for now. */
+/**
+ * "When?" on the real weeks: tap a day, pick a date further out, or leave it for now. `unread`: the device couldn't
+ * read the words and Claude can't be asked, so the name is the person's words, ready to change.
+ */
 export function WhenPanel({
   item,
   today,
+  unread,
+  onRename,
   onDay,
   onNotYet,
 }: {
   item: Item;
   today: Day;
+  unread?: boolean;
+  onRename: (title: string) => void;
   onDay: (day: Day) => void;
   onNotYet: () => void;
 }) {
   const id = useId();
+  const rename = (v: string) => {
+    const t = v.trim().slice(0, 80);
+    if (t && t !== item.title) onRename(t);
+  };
   return (
     <Sheet>
-      <div className="when-head">
-        <Block hue={hueOf(item)} size="s">
-          {item.title}
-        </Block>
-        <h2 className="j-sheet__title" id={id}>
-          When?
-        </h2>
-      </div>
+      {unread ? (
+        <>
+          <h2 className="j-sheet__title" id={id}>
+            I couldn’t place that. Put it on a day yourself?
+          </h2>
+          <Field
+            label="Name"
+            className="when-name"
+            defaultValue={item.title}
+            onBlur={(e) => rename(e.currentTarget.value)}
+            onKeyDown={(e) => e.key === "Enter" && rename(e.currentTarget.value)}
+          />
+        </>
+      ) : (
+        <div className="when-head">
+          <Block hue={hueOf(item)} size="s">
+            {item.title}
+          </Block>
+          <h2 className="j-sheet__title" id={id}>
+            When?
+          </h2>
+        </div>
+      )}
       <p className="try-quiet">Tap a day in your weeks.</p>
       <Field
         label="Or a date further out"
@@ -162,17 +188,5 @@ function BringIcon({ kind }: { kind: "say" | "google" | "file" }) {
         </>
       )}
     </svg>
-  );
-}
-
-/** After the sample's cost has been seen: start the person's own weeks. */
-export function NowYours({ onStart, calm }: { onStart: () => void; calm?: boolean }) {
-  return (
-    <div className="now-yours">
-      <Button look={calm ? "plain" : "solid"} wide onClick={onStart}>
-        Now yours.
-      </Button>
-      <p className="try-quiet">Your weeks start empty and stay in this browser.</p>
-    </div>
   );
 }

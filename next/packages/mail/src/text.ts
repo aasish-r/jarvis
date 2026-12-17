@@ -106,3 +106,33 @@ export function nameCase(s: string): string {
     .map((w) => w.replace(/^[a-z]/, (c) => c.toUpperCase()))
     .join(" ");
 }
+
+/** Words a bank puts around a payee: the kind of transfer, the channel, a direction. Never part of a name. */
+const BANK_CODE =
+  /^(?:bil|bill|billpay|bbps|upi|neft|imps|rtgs|nach|ach|ecs|pos|ecom|inb|netbanking|mb|ib|atm|vin|vps|ips|mmt|tpt|pcd|dc|cc|me|cms|dr|cr|p2a|p2m|si|onl|online|pur|purchase|payment|txn|ref|autopay|mandate|to|by|from)$/i;
+/** A card or account number (masked or not), a reference, a UPI handle or an IFSC code. */
+const BANK_ID = /^(?:[x*\d]{4,}|[a-z]{4}0[a-z0-9]{6}|[\w.-]+@[\w.-]+|\d+)$/i;
+
+/**
+ * A payee or biller as words a person would say: the bank's codes taken off. "BIL*TATAPOWER ELECTRICITY" is
+ * "Tatapower Electricity", "UPI-RAVI S-ravi@okicici-123456789012" is "Ravi S", "POS 4111XXXX1111 LARKSPUR FOODS"
+ * is "Larkspur Foods". Empty when nothing but codes is left.
+ */
+export function payeeWords(raw: string): string {
+  const parts = raw
+    .replace(/\s+/g, " ")
+    .split(/\s*[*/|:]\s*|(?<=\S)-(?=\S)|\s+-\s*|\s*-\s+/)
+    .map((p) => {
+      const ws = p.split(" ").filter(Boolean);
+      // Codes and numbers come before or after a name, never inside it: "Online Courses" keeps "Online".
+      while (ws.length && (BANK_CODE.test(ws[0] ?? "") || BANK_ID.test(ws[0] ?? ""))) ws.shift();
+      while (ws.length && (BANK_CODE.test(ws.at(-1) ?? "") || BANK_ID.test(ws.at(-1) ?? ""))) ws.pop();
+      return ws
+        .join(" ")
+        .replace(/\b(?:pvt\.?|private|ltd\.?|limited|llp|inc\.?)(?=\s|$).*$/i, "")
+        .trim();
+    })
+    .filter((p) => /[a-z]{2}/i.test(p));
+  const name = parts[0] ?? "";
+  return name ? nameCase(name) : "";
+}

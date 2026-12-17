@@ -1,41 +1,51 @@
-// The whole app: one screen of weeks with one box to say anything. First visit: Meera's weeks, and Goa to
-// put on a weekend. After a cost has been seen: "Now yours." Coming back opens the person's own weeks.
+// The whole app: one screen of weeks with one box to say anything. First visit: Meera's weeks, an example, with
+// Goa to put on a weekend and "Start mine" always in sight. Coming back opens the person's own weeks, with the one
+// thing worth knowing about the next two weeks, when there is one.
 //
 // Everything the person has lives in one record in IndexedDB (saved.ts). Every change goes through `change`,
 // which keeps the step before it for Undo. Mail, files and shared text are read here and never sent.
 import { accept, type Day, type Item, iso, layOut, merge, monday, num, spanOf, tryYes, type Verdict } from "days";
 import type { Fact, Letter } from "mail";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Reading } from "reading";
 import {
   codeToLink,
   createKeep,
   FAILURE_TEXT,
   isKeepError,
   type Keep,
+  type KeepFailure,
   type KeepOptions,
   openKeep,
+  peekKeep,
   resumeKeep,
 } from "vault";
 import { connect, disconnect, type Finished, granted, isGoogleError, token } from "../google/auth.ts";
 import { Button } from "../ui/Button.tsx";
 import { Chip } from "../ui/Chip.tsx";
 import { hueOf } from "../ui/hue.ts";
-import { rangeFor } from "../weeks/cost.ts";
+import { isPurchase, rangeFor } from "../weeks/cost.ts";
 import { meera } from "../weeks/demo.ts";
-import { WeeksScreen } from "../weeks/WeeksScreen.tsx";
-import { dayWords, listWords, midSentence, setCurrency } from "../weeks/words.ts";
-import { type Answer, GooglePanel, type Import, ImportPanel, type Unsure } from "./Bring.tsx";
+import { type Tried, WeeksScreen } from "../weeks/WeeksScreen.tsx";
+import { cash, dayWords, midSentence, ruleWords, setCurrency, whenWords } from "../weeks/words.ts";
+import {
+  type Answer,
+  type Arrived,
+  ArrivedPanel,
+  GooglePanel,
+  type Import,
+  ImportPanel,
+  type Unsure,
+} from "./Bring.tsx";
 import { keepStore, persist, take, wipe } from "./db.ts";
 import { Flight, type FlightPlan } from "./Flight.tsx";
 import { KeepPanel, type KeepView } from "./Keep.tsx";
 import { LeavesPanel, SentCopy } from "./Leaves.tsx";
-import { costs, rebase, sniff, withHues } from "./logic.ts";
+import { costs, isMoney, rebase, sniff, withHues, withoutDate, worthKnowing } from "./logic.ts";
 import { MoneyAsk } from "./MoneyAsk.tsx";
 import { guessCurrency, missingFigure, readAmount } from "./money.ts";
-import { type Claude, Say } from "./Say.tsx";
-import { BringPanel, NowYours, WantStep, WhenPanel } from "./Start.tsx";
-import { copyOf, load, readCopy, type Saved, type Sent, save } from "./saved.ts";
+import { Say } from "./Say.tsx";
+import { BringPanel, WantStep, WhenPanel } from "./Start.tsx";
+import { copyOf, load, type Outcome, readCopy, type Saved, type Sent, save } from "./saved.ts";
 import "./app.css";
 
 export interface Boot {
@@ -59,6 +69,37 @@ type Panel = "bring" | "google" | "keep" | "leaves" | null;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const UNDO_DEPTH = 50;
+
+/** Why a keep link or code didn't open, in plain words. A link to a deleted keep says so. */
+const keepFailure = (f: KeepFailure, fromLink: boolean): string =>
+  !fromLink
+    ? FAILURE_TEXT[f]
+    : f === "unknown"
+      ? "There’s no keep under this link. It may have been deleted."
+      : f === "code"
+        ? "This link is damaged: part of it is missing or changed. Ask for it again, or type the code."
+        : FAILURE_TEXT[f];
+
+/** What was understood from one typed thing, with its day: "Wedding in Kochi, Sat 23 Jan." */
+function understood(it: Item): string {
+  const price = typeof it.amount === "number" ? cash(Math.abs(it.amount)) : null;
+  if (Array.isArray(it.amount)) return `${it.title}, ${cash(it.amount[0])} to ${cash(it.amount[1])} a week.`;
+  if (it.have) return `${it.title}, ${price} today.`;
+  if (isPurchase(it)) return `${it.title}, ${price}. Tap it to see what the money says.`;
+  if (!it.when) return it.yes ? `${it.title}: when?` : `${it.title} waits below. Put it on a weekend to try it.`;
+  const when = ("rule" in it.when ? ruleWords(it) : whenWords(it)).replace(/^(The|Every|Once|No) /, (w) =>
+    w.toLowerCase(),
+  );
+  const said = `${[it.title, price, when].filter(Boolean).join(", ")}.`;
+  // Money has no block of its own: say where it shows instead.
+  return isMoney(it) ? `${said} It counts when a yes has a price.` : said;
+}
+
+/** Up to three things understood, then how many more. */
+function understoodAll(list: string[]): string {
+  if (list.length <= 3) return list.join(" ");
+  return `${list.slice(0, 3).join(" ")} And ${list.length - 3} more.`;
+}
 
 export function App({ boot }: { boot: Boot }) {
   const [saved, setSaved] = useState<Saved | null>(null);
@@ -110,6 +151,8 @@ function Life({ boot, initial }: { boot: Boot; initial: Saved }) {
     const prev = history.current.pop();
     if (!prev) return;
     setItems(prev);
+    // Whatever was being weighed came with the change that is undone.
+    setS((p) => (p.queue?.length ? { ...p, queue: [] } : p));
     setCanUndo(history.current.length > 0);
     setNote(history.current.length ? "Undone." : "Undone. That’s as far back as it goes.");
   }, [setItems]);
@@ -126,10 +169,16 @@ function Life({ boot, initial }: { boot: Boot; initial: Saved }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [undo]);
 
-  // Save the record a moment after it changes. Sample weeks are Meera's and are never saved.
+  // Save the record a moment after it changes. Sample weeks are Meera's and are never saved. Once "Delete
+  // everything" has started, nothing is saved again: a save still waiting would bring the weeks back.
+  const deleting = useRef(false);
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => {
-    const t = setTimeout(() => void save(s), 150);
-    return () => clearTimeout(t);
+    if (deleting.current) return;
+    saveTimer.current = setTimeout(() => {
+      if (!deleting.current) void save(s);
+    }, 150);
+    return () => clearTimeout(saveTimer.current);
   }, [s]);
   useEffect(() => {
     if (s.currency) setCurrency(s.currency);
@@ -154,17 +203,23 @@ function Life({ boot, initial }: { boot: Boot; initial: Saved }) {
     ask();
     return () => window.removeEventListener("online", ask);
   }, []);
-  const claude: Claude = !config.claude
-    ? { ok: false, why: "Claude isn’t switched on here yet, so this can’t be sent." }
-    : !s.invite
-      ? { ok: false, why: "Asking Claude needs an invite link, so this can’t be sent yet." }
-      : { ok: true };
+  /** Claude can really be asked: the server offers it and this device has an invite. */
+  const claude = config.claude && Boolean(s.invite);
 
   // --- starting ----------------------------------------------------------------------------------------
   const [seen, setSeen] = useState(false);
   const [panel, setPanel] = useState<Panel>(null);
-  const [asking, setAsking] = useState<string | null>(null);
-  const [queue, setQueue] = useState<Item[]>([]);
+  /** The thing waiting for "When?". Kept in the record, so a reload asks again. */
+  const asking = s.asking ?? null;
+  const setAsking = useCallback((id: string | null, unread = false) => {
+    setS((p) => ({ ...p, asking: id ? { id, unread } : null }));
+  }, []);
+  /** Typed things being weighed before they join the weeks. Kept in the record, so a reload weighs them again. */
+  const queue = s.queue ?? [];
+  const setQueue = useCallback((f: (q: Item[]) => Item[]) => setS((p) => ({ ...p, queue: f(p.queue ?? []) })), []);
+  const onTried = useCallback((t: Tried | null) => {
+    if (modeRef.current === "own") setS((p) => ({ ...p, tried: t }));
+  }, []);
   const [verdict, setVerdict] = useState<Verdict | null>(null);
   const [fresh, setFresh] = useState<ReadonlySet<string>>(new Set());
   const [fill, setFill] = useState<{ text: string; n: number } | null>(null);
@@ -176,7 +231,15 @@ function Life({ boot, initial }: { boot: Boot; initial: Saved }) {
     setCanUndo(false);
     setNote(null);
     setVerdict(null);
-    setS((p) => ({ ...p, mode: "own", items: keepItems, step: keepItems.length ? null : "want" }));
+    setS((p) => ({
+      ...p,
+      mode: "own",
+      items: keepItems,
+      step: keepItems.length ? null : "want",
+      queue: [],
+      tried: null,
+      asking: null,
+    }));
     itemsRef.current = keepItems;
     modeRef.current = "own";
   }, []);
@@ -243,24 +306,29 @@ function Life({ boot, initial }: { boot: Boot; initial: Saved }) {
 
   const prepare = useCallback((list: Item[]) => withHues(list, itemsRef.current), []);
 
-  /** A reading the person said yes to: decided things go in, maybes and anything with a cost are tried first. */
-  const takeReading = (reading: Reading, prepared: Item[], sent: Sent | null, from: Map<string, DOMRect>) => {
+  /**
+   * A reading the person said yes to. Decided things go in; maybes and anything with a cost are tried first; a price
+   * with no day waits in the tray. Whatever happens, the line at the top says what was understood, so nothing
+   * typed ever goes in unseen.
+   */
+  const takeReading = (prepared: Item[], from: Map<string, DOMRect>, currency?: string) => {
     let next = [...items];
     const tryFirst: Item[] = [];
-    const names: string[] = [];
+    const said: string[] = [];
     let money = 0;
     let ask: string | null = null;
-    const currency = reading.proposed.find((p) => p.currency)?.currency;
-    for (const it of prepared) {
-      const isMoney = it.have || Array.isArray(it.amount) || (it.hours === 0 && it.amount != null);
-      if (isMoney) {
+    for (const raw of prepared) {
+      // Buying something is a choice to weigh: it waits in the tray with its price until it is tapped.
+      const it = isPurchase(raw) ? { ...raw, yes: false } : raw;
+      if (isMoney(it)) {
         next.push(it);
+        said.push(understood(it));
         money++;
         continue;
       }
       if (!it.when) {
         next.push(it);
-        names.push(it.title);
+        said.push(understood(it));
         if (it.yes) ask ??= it.id;
         continue;
       }
@@ -269,28 +337,23 @@ function Life({ boot, initial }: { boot: Boot; initial: Saved }) {
           // A maybe with days: it waits in the tray, and is tried on its own days at once.
           next.push(it);
           tryFirst.push(it);
+          said.push(`Trying ${midSentence(understood(it))}`);
           continue;
         }
         const v = tryYes(next, it, range);
         if (costs(v)) {
           tryFirst.push(it);
+          said.push(`Trying ${midSentence(understood(it))}`);
           continue;
         }
         next = accept(next, v);
-        names.push(it.title);
+        said.push(understood(it));
         continue;
       }
       next.push(it);
-      names.push(it.title);
+      said.push(understood(it));
     }
-    const said = names.length
-      ? `Added ${listWords(names.map(midSentence))}.`
-      : money
-        ? "Kept. Amounts stay on this device."
-        : tryFirst.length
-          ? `Trying ${midSentence(tryFirst[0]?.title ?? "")}.`
-          : "Nothing new.";
-    if (next.length !== items.length) change(next, said);
+    change(next, said.length ? understoodAll(said) : "Nothing new.");
     welcome(
       next,
       new Set(prepared.map((i) => i.id)),
@@ -302,14 +365,13 @@ function Life({ boot, initial }: { boot: Boot; initial: Saved }) {
     setS((p) => ({
       ...p,
       step: p.step === "want" ? "else" : p.step,
-      sent: sent ? [...p.sent, sent] : p.sent,
       currency: p.currency ?? (currency && money ? currency : undefined),
     }));
     if (currency && money && !s.currency) setCurrency(currency);
   };
 
-  /** Claude can't help: the words go in as a want of their own, and "When?" is asked. */
-  const byHand = (text: string) => {
+  /** The device couldn't read it and Claude can't be asked: the words go in as they are, and "When?" is asked. */
+  const byHand = (text: string, unread: boolean) => {
     const title = (text.charAt(0).toUpperCase() + text.slice(1)).slice(0, 80);
     const it = withHues(
       [
@@ -324,10 +386,18 @@ function Life({ boot, initial }: { boot: Boot; initial: Saved }) {
       ],
       items,
     )[0] as Item;
-    change([...items, it], `Added ${midSentence(title)}.`);
-    setAsking(it.id);
+    change([...items, it], unread ? "I couldn’t read that one." : `${title}: when?`);
+    setAsking(it.id, unread);
     setS((p) => ({ ...p, step: p.step === "want" ? "else" : p.step }));
   };
+
+  /** What left for Claude, recorded the moment it leaves, and what came of it once the answer is in. */
+  const sentOut = useCallback((x: Sent) => setS((p) => ({ ...p, sent: [...p.sent, x] })), []);
+  const sentBack = useCallback(
+    (at: number, outcome: Outcome, ids: string[]) =>
+      setS((p) => ({ ...p, sent: p.sent.map((x) => (x.at === at ? { ...x, outcome, ids } : x)) })),
+    [],
+  );
 
   const proposal = queue[0] ?? null;
   const onProposal = (yes: boolean) => {
@@ -338,17 +408,20 @@ function Life({ boot, initial }: { boot: Boot; initial: Saved }) {
     if (!items.some((i) => i.id === it.id)) change([...items, { ...it, yes: false }], `${it.title} waits below.`);
   };
 
-  const askingItem = asking ? items.find((i) => i.id === asking) : undefined;
+  const askingItem = asking ? items.find((i) => i.id === asking.id) : undefined;
   const onDay = (day: Day) => {
     const it = askingItem;
     setAsking(null);
     if (!it) return;
-    const dated: Item = { ...it, when: { from: day } };
+    // Words that couldn't be read keep their day in the title; the day is now on the weeks, so it goes.
+    const dated: Item = { ...it, title: asking?.unread ? withoutDate(it.title) : it.title, when: { from: day } };
     const v = tryYes(items, dated, range);
-    if (costs(v)) setQueue((q) => [dated, ...q]);
-    else {
+    if (costs(v)) {
+      setQueue((q) => [dated, ...q]);
+      setNote(`Trying ${midSentence(dated.title)}, ${dayWords(day)}.`);
+    } else {
       const next = items.map((i) => (i.id === it.id ? dated : i));
-      change(next, `${it.title} on ${dayWords(day)}.`);
+      change(next, `${dated.title}, ${dayWords(day)}.`);
       welcome(next, new Set([it.id]));
     }
   };
@@ -363,8 +436,9 @@ function Life({ boot, initial }: { boot: Boot; initial: Saved }) {
         key={figure}
         figure={figure}
         today={today}
+        kept={kept}
         onFigure={(item, currency) => {
-          change([...items, item], "Kept. Amounts stay on this device.");
+          change([...items, item], understood(item));
           if (currency && !s.currency) {
             setCurrency(currency);
             setS((p) => ({ ...p, currency }));
@@ -547,11 +621,8 @@ function Life({ boot, initial }: { boot: Boot; initial: Saved }) {
     }
   };
 
-  const importFiles = async (files: File[]) => {
-    if (!files.length) return;
-    if (!own) startOwn();
-    setPanel(null);
-    setImp({ phase: "read", from: "file", read: 0, total: files.length, found: 0 });
+  /** Files read on the device into facts and letters. Nothing is added here. */
+  const readFiles = async (files: File[]) => {
     const { readEml, readIcs, readMbox, readStatement } = await import("mail");
     const facts: Fact[] = [];
     const letters: Letter[] = [];
@@ -578,7 +649,42 @@ function Life({ boot, initial }: { boot: Boot; initial: Saved }) {
         if (r.why) why = r.why;
       }
     }
-    await land(facts, letters, "file", events, why);
+    return { facts, letters, events, why };
+  };
+
+  /** Files the person picked with our own button: read and added. */
+  const importFiles = async (files: File[]) => {
+    if (!files.length) return;
+    if (!own) startOwn();
+    setPanel(null);
+    setImp({ phase: "read", from: "file", read: 0, total: files.length, found: 0 });
+    const r = await readFiles(files);
+    await land(r.facts, r.letters, "file", r.events, r.why);
+  };
+
+  /**
+   * Files that arrived from outside: shared from another app, or dropped on the page. Any page can try to send
+   * something here, so they are read on the device and shown, and wait for "Add it".
+   */
+  const [arrived, setArrived] = useState<Arrived | null>(null);
+  const offerFiles = async (files: File[], how: Arrived["how"]) => {
+    if (!files.length) return;
+    const r = await readFiles(files);
+    const { readLetter, toItems } = await import("mail");
+    const facts = [...r.facts, ...r.letters.flatMap((l) => readLetter(l))];
+    const base = own ? itemsRef.current : [];
+    const found = toItems(facts, { today, items: base, looked: r.letters.length });
+    const known = new Set(base.map((i) => i.id));
+    const fresh = merge(base, found.items).filter((i) => !known.has(i.id));
+    setArrived({ how, names: files.map((f) => f.name), items: fresh, ...r });
+  };
+  const addArrived = async () => {
+    const a = arrived;
+    setArrived(null);
+    if (!a) return;
+    if (!own) startOwn();
+    setImp({ phase: "read", from: "file", read: 0, total: a.names.length, found: 0 });
+    await land(a.facts, a.letters, "file", a.events, a.why);
   };
 
   const filePick = useRef<HTMLInputElement>(null);
@@ -598,7 +704,7 @@ function Life({ boot, initial }: { boot: Boot; initial: Saved }) {
       if (!e.dataTransfer?.files.length) return;
       e.preventDefault();
       setDropping(false);
-      void importFiles([...e.dataTransfer.files]);
+      void offerFiles([...e.dataTransfer.files], "dropped");
     };
     window.addEventListener("dragover", over);
     window.addEventListener("dragleave", leave);
@@ -642,37 +748,70 @@ function Life({ boot, initial }: { boot: Boot; initial: Saved }) {
       }
     } finally {
       syncing.current = false;
-      showKeep();
+      // Fresh "in step" words, but never over a question or an answer on screen (a link being looked at).
+      const k2 = keep.current;
+      if (k2)
+        setKeepView((v) =>
+          v.kind === "look" || v.kind === "failed"
+            ? v
+            : { kind: "on", code: k2.code, link: codeToLink(k2.code, location.origin), status: k2.status() },
+        );
     }
     if (again.current) {
       again.current = false;
       void syncNow();
     }
-  }, [showKeep]);
+  }, []);
 
-  const openCode = useCallback(
-    async (code: string, join: boolean) => {
+  /**
+   * A keep link or a typed code: look inside first, without joining or storing anything, and ask whether these
+   * are the person's weeks. Nothing on this device goes with them unless the person chooses it there.
+   */
+  const look = useCallback(
+    async (code: string, fromLink: boolean) => {
       setPanel("keep");
-      setKeepView({ kind: "busy", words: "Opening your weeks…" });
-      try {
-        const k = await openKeep(code, keepOpts);
-        keep.current = k;
-        const mine = join && s.mode === "own" ? itemsRef.current : [];
-        const got = await k.sync(mine);
-        history.current = [];
-        setCanUndo(false);
-        itemsRef.current = got;
-        modeRef.current = "own";
-        setS((p) => ({ ...p, mode: "own", items: got, step: null, kept: true }));
-        setNote("Your kept weeks are here.");
+      if (keep.current?.code === code) {
         showKeep();
-        setPanel(null);
-      } catch (e) {
-        setKeepView({ kind: "off", error: isKeepError(e) ? FAILURE_TEXT[e.kind] : FAILURE_TEXT.server });
+        return;
       }
+      setKeepView({ kind: "busy", words: "Looking inside…" });
+      const peek = await peekKeep(code, { fetch: (...a) => fetch(...a) });
+      if (!peek.ok) {
+        setKeepView({ kind: "failed", words: keepFailure(peek.failure, fromLink) });
+        return;
+      }
+      setKeepView({
+        kind: "look",
+        code,
+        things: peek.items.filter((i) => i.of == null || !peek.items.some((w) => w.id === i.of)).length,
+        changedAt: peek.changedAt,
+        mine: modeRef.current === "own" ? itemsRef.current.length : 0,
+        own: keep.current && keep.current.status().warning !== "missing" ? keep.current.code : null,
+      });
     },
-    [keepOpts, s.mode, showKeep],
+    [showKeep],
   );
+
+  /** The person said these are theirs. `bring`: this device's own things join them, for the code's holders to see. */
+  const openCode = async (code: string, bring: boolean) => {
+    setKeepView({ kind: "busy", words: "Opening your weeks…" });
+    try {
+      const mine = bring && modeRef.current === "own" ? itemsRef.current : [];
+      const k = await openKeep(code, { ...keepOpts, replace: true, bring: mine });
+      keep.current = k;
+      const got = await k.sync(mine);
+      history.current = [];
+      setCanUndo(false);
+      itemsRef.current = got;
+      modeRef.current = "own";
+      setS((p) => ({ ...p, mode: "own", items: got, step: null, kept: true, queue: [], tried: null, asking: null }));
+      setNote("Your kept weeks are here.");
+      showKeep();
+      setPanel(null);
+    } catch (e) {
+      setKeepView({ kind: "failed", words: isKeepError(e) ? FAILURE_TEXT[e.kind] : FAILURE_TEXT.server });
+    }
+  };
 
   const makeKeep = async () => {
     if (!s.invite) return;
@@ -693,34 +832,33 @@ function Life({ boot, initial }: { boot: Boot; initial: Saved }) {
     booted.current = true;
     void (async () => {
       const k = await resumeKeep(keepOpts).catch(() => null);
-      if (k && boot.keepCode !== k.code) {
+      if (k) {
         keep.current = k;
         showKeep();
         void syncNow();
       }
-      if (boot.keepCode) {
-        if (k && k.code === boot.keepCode) {
-          keep.current = k;
-          showKeep();
-          void syncNow();
-        } else if (initial.mode === "own" && initial.items.length) {
-          setKeepView({ kind: "join", code: boot.keepCode });
-          setPanel("keep");
-        } else void openCode(boot.keepCode, false);
-      }
+      // A link never opens weeks by itself: it shows what is in them and asks.
+      if (boot.keepCode) void look(boot.keepCode, true);
       if (boot.google) {
         if (initial.mode !== "own") startOwn(initial.items);
         if (boot.google.ok) void runGoogle();
         else setImp({ phase: "failed", words: boot.google.words, again: true });
       }
       if (boot.shared) {
-        const got = await take<{ text?: string; files?: { name: string; text: string }[] }>("shared").catch(
+        const got = await take<{ text?: string; waiting?: { name: string; text: string }[] }>("shared").catch(
           () => undefined,
         );
         if (got) {
-          if (initial.mode !== "own") startOwn(initial.items);
-          if (got.text) setFill({ text: got.text.replace(/\s+/g, " ").trim().slice(0, 600), n: Date.now() });
-          if (got.files?.length) void importFiles(got.files.map((f) => new File([f.text], f.name)));
+          if (got.text) {
+            if (initial.mode !== "own") startOwn(initial.items);
+            setFill({ text: got.text.replace(/\s+/g, " ").trim().slice(0, 600), n: Date.now() });
+          }
+          // Files wait to be seen: they are shown, and added only when the person says so.
+          if (got.waiting?.length)
+            void offerFiles(
+              got.waiting.map((f) => new File([f.text], f.name)),
+              "shared",
+            );
         }
       }
     })();
@@ -774,8 +912,14 @@ function Life({ boot, initial }: { boot: Boot; initial: Saved }) {
         return "I couldn’t reach our server, so the kept copy is still there. Nothing was deleted. Try again when you’re online.";
       }
     }
+    // From here on nothing is saved or synced again, and the save that was waiting is dropped.
+    deleting.current = true;
+    clearTimeout(saveTimer.current);
+    keep.current = null;
     disconnect();
-    await wipe();
+    const gone = await wipe();
+    if (!gone)
+      return "Jarvis is open in another tab, so this browser’s copy couldn’t be deleted yet. Close it and try again.";
     location.replace("/");
     return null;
   };
@@ -783,14 +927,48 @@ function Life({ boot, initial }: { boot: Boot; initial: Saved }) {
   // --- the screen ----------------------------------------------------------------------------------------
   const sayId = "say-label";
   const tray = items.filter((i) => !i.yes && i.of == null && !i.have);
+  const kept = Boolean(s.kept && keep.current && keep.current.status().warning !== "missing");
+  /** The one thing worth knowing about the next two weeks, said quietly when nothing else is being said. */
+  const worth = useMemo(() => (own ? worthKnowing(items, range) : null), [own, items, range]);
+
+  // Panels that can open on any screen, even Meera's: a keep link, files from outside.
   let shownPanel: ReactNode = null;
+  if (arrived)
+    shownPanel = <ArrivedPanel arrived={arrived} onAdd={() => void addArrived()} onNot={() => setArrived(null)} />;
+  else if (panel === "keep" && (own || keepView.kind !== "off"))
+    shownPanel = (
+      <KeepPanel
+        view={keepView}
+        canMake={Boolean(s.invite)}
+        onMake={makeKeep}
+        onLook={(code) => void look(code, false)}
+        onOpen={(code, bring) => void openCode(code, bring)}
+        onSaveCopy={saveCopy}
+        onClose={() => {
+          setPanel(null);
+          if (keep.current) showKeep();
+          else setKeepView({ kind: "off" });
+        }}
+        onClearWarning={() => {
+          keep.current?.clearWarning();
+          showKeep();
+        }}
+      />
+    );
   let showSay = own;
-  if (own) {
+  if (own && !shownPanel) {
     if (askingItem)
       shownPanel = (
         <WhenPanel
           item={askingItem}
           today={today}
+          unread={asking?.unread}
+          onRename={(title) =>
+            change(
+              items.map((i) => (i.id === askingItem.id ? { ...i, title } : i)),
+              `Renamed to ${title}.`,
+            )
+          }
           onDay={onDay}
           onNotYet={() => {
             setAsking(null);
@@ -821,24 +999,6 @@ function Life({ boot, initial }: { boot: Boot; initial: Saved }) {
           onBack={() => setPanel(null)}
         />
       );
-    else if (panel === "keep")
-      shownPanel = (
-        <KeepPanel
-          view={keepView}
-          canMake={Boolean(s.invite)}
-          onMake={makeKeep}
-          onOpen={(code) => void openCode(code, true)}
-          onJoin={(yes) => {
-            if (yes && keepView.kind === "join") void openCode(keepView.code, true);
-            else setPanel(null);
-          }}
-          onClose={() => setPanel(null)}
-          onClearWarning={() => {
-            keep.current?.clearWarning();
-            showKeep();
-          }}
-        />
-      );
     else if (panel === "bring" || s.step === "else")
       shownPanel = (
         <BringPanel
@@ -859,8 +1019,8 @@ function Life({ boot, initial }: { boot: Boot; initial: Saved }) {
       );
     else if (s.step === "want")
       shownPanel = <WantStep today={today} headingId={sayId} onExample={(text) => setFill({ text, n: Date.now() })} />;
-    if (askingItem || imp || panel === "google" || panel === "keep" || panel === "leaves") showSay = false;
   }
+  if (askingItem || imp || arrived || panel === "google" || panel === "keep" || panel === "leaves") showSay = false;
   if (verdict) showSay = false;
 
   const cover =
@@ -868,7 +1028,8 @@ function Life({ boot, initial }: { boot: Boot; initial: Saved }) {
       <LeavesPanel
         sent={s.sent}
         brought={s.brought}
-        kept={Boolean(s.kept && keep.current && keep.current.status().warning !== "missing")}
+        kept={kept}
+        amounts={items.some((i) => i.amount != null)}
         items={items.length}
         onSave={saveCopy}
         onOpen={(f) => void openCopy(f)}
@@ -880,12 +1041,11 @@ function Life({ boot, initial }: { boot: Boot; initial: Saved }) {
   const prompt = own
     ? tray.length
       ? undefined
-      : "Weighing something? Say it with “maybe”, and I’ll show what it would take."
+      : "Weighing something? Say it with “maybe”, and see what it takes."
     : tray.some((t) => t.id === "goa")
       ? "Meera wants to go to Goa. Put it on a weekend."
-      : "That’s the idea: try a yes, and see what it takes before you answer.";
+      : "That’s the idea: see what a yes takes, before you answer.";
 
-  const kept = Boolean(s.kept && keep.current && keep.current.status().warning !== "missing");
   const foot = own ? (
     <>
       {/* Always mounted, so half-typed words survive a try or a panel. */}
@@ -897,8 +1057,12 @@ function Life({ boot, initial }: { boot: Boot; initial: Saved }) {
           claude={claude}
           invite={s.invite}
           prepare={prepare}
-          onRead={takeReading}
-          onByHand={byHand}
+          onRead={(reading, prepared, from) =>
+            takeReading(prepared, from, reading.proposed.find((p) => p.currency)?.currency)
+          }
+          onByHand={(text) => byHand(text, !claude)}
+          onSent={sentOut}
+          onAnswer={sentBack}
           fill={fill}
           placeholder={s.step === "want" ? "Like: half marathon on 21 Feb" : "Say anything coming up"}
           labelledBy={s.step === "want" && !askingItem ? sayId : undefined}
@@ -923,29 +1087,25 @@ function Life({ boot, initial }: { boot: Boot; initial: Saved }) {
         </nav>
       )}
     </>
-  ) : seen ? (
-    <NowYours
-      calm={verdict != null}
-      onStart={() => {
-        startOwn();
-        setTimeout(() => sayInput.current?.focus(), 50);
-      }}
-    />
   ) : null;
 
+  const line = note ?? worth;
   return (
     <>
       <WeeksScreen
         items={items}
         onItems={change}
         today={today}
+        label={own ? "Your weeks" : "Meera’s weeks, an example"}
+        editTries={own}
         top={
           <div className="top">
             <div className="top-who">
+              {!own && <p className="top-example">An example</p>}
               <h1 className="ws-who">{own ? "Your weeks" : "Meera’s weeks"}</h1>
-              {!own && <p className="j-quiet">Meera is made up. Each colour is something she wants.</p>}
+              {!own && <p className="top-sub">Meera is made up. Try one yes on her weeks, then start yours.</p>}
             </div>
-            {own && (
+            {own ? (
               <Button
                 look="quiet"
                 className="top-leaves"
@@ -954,20 +1114,29 @@ function Life({ boot, initial }: { boot: Boot; initial: Saved }) {
               >
                 What leaves this device
               </Button>
+            ) : (
+              <Button
+                look={seen ? "solid" : "plain"}
+                className="top-start"
+                onClick={() => {
+                  startOwn();
+                  setTimeout(() => sayInput.current?.focus(), 50);
+                }}
+              >
+                Start mine
+              </Button>
             )}
-            {own && (
-              <div className="top-note" aria-live="polite">
-                {note && <span key={note}>{note}</span>}
-                {note && canUndo && <Chip onClick={undo}>Undo</Chip>}
-              </div>
-            )}
+            <div className="top-note" aria-live="polite" data-quiet={note ? undefined : true}>
+              {line && <span key={line}>{line}</span>}
+              {note && canUndo && <Chip onClick={undo}>Undo</Chip>}
+            </div>
           </div>
         }
         prompt={prompt}
         panel={shownPanel}
         cover={cover}
         foot={foot}
-        proposal={proposal}
+        proposal={own ? proposal : null}
         onProposal={onProposal}
         onVerdict={onVerdict}
         tryExtra={tryExtra}
@@ -975,6 +1144,8 @@ function Life({ boot, initial }: { boot: Boot; initial: Saved }) {
         onDay={askingItem ? onDay : null}
         fresh={fresh}
         landing={landing}
+        initialTried={own ? (s.tried ?? null) : null}
+        onTried={onTried}
       />
       {flights.map((f) => (
         <Flight key={f.key} plan={f} onDone={landed} />

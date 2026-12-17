@@ -80,7 +80,7 @@ test.describe("AC2: three kinds of thing go into the weeks", () => {
     await sheet(page).getByRole("button", { name: "Not sure yet" }).click();
     await expect(note(page)).toContainText("waits for a day");
     await finishStarting(page);
-    await expect(sheet(page)).toContainText("No day yet, so I can’t show what these take");
+    await expect(sheet(page)).toContainText("Not on a day yet");
     await expect(sheet(page).getByRole("button", { name: "Dentist" })).toBeVisible();
   });
 
@@ -217,5 +217,50 @@ test.describe("AC5: money only when the yes has a price", () => {
     await tapOn(page, id, "2027-02-06");
     await expect(headline(page)).toBeVisible();
     await expect(yes(page)).toBeVisible();
+  });
+});
+
+test.describe("nothing typed vanishes, and what was understood is said", () => {
+  test("the top line says what was understood, with the day", async ({ page }) => {
+    await say(page, "frnd wedding in kochi 23 jan");
+    await expect(note(page)).toContainText("Friend wedding in kochi, Sat 23 Jan.");
+  });
+
+  test("a price with no day waits in the tray with its price, and a tap says what the money says", async ({ page }) => {
+    await say(page, "Scooter 95k");
+    await expect(note(page)).toContainText("Scooter, ₹95,000.");
+    await finishStarting(page);
+    const block = page.locator("[data-tray]").filter({ hasText: "Scooter" });
+    await expect(block).toContainText("₹95,000");
+    await block.click();
+    await expect(headline(page)).toContainText("I can’t see December’s money yet.");
+    await expect(page.locator(".money-ask").getByRole("heading", { name: "What’s in the bank today?" })).toBeVisible();
+    await yes(page).click();
+    // Bought: no longer weighed, and still in sight with its price.
+    await expect(page.locator("[data-tray]")).toHaveCount(0);
+    await expect(sheet(page).getByRole("button", { name: "Scooter, ₹95,000" })).toBeVisible();
+  });
+
+  test("a weekend tried and not yet answered is still there after a reload", async ({ page }) => {
+    await say(page, "Maybe a trip to the hills");
+    await finishStarting(page);
+    const id = (await page.locator("[data-tray]").first().getAttribute("data-tray")) as string;
+    await tapOn(page, id, "2027-02-06");
+    await expect(yes(page)).toBeVisible();
+    await savedWhen(page, (r) => JSON.stringify(r).includes('"sat":"2027-02-06"'));
+    await page.reload();
+    await expect(yes(page)).toBeVisible();
+    await expect(yes(page)).toHaveText(/^Yes, 5 to 7 Feb/);
+  });
+
+  test("tapping a block offers to change or remove it, and removing can be undone", async ({ page }) => {
+    await say(page, "Half marathon on 21 Feb");
+    await finishStarting(page);
+    await page.getByLabel("Half marathon, Sunday 21 February").click();
+    await expect(sheet(page).getByLabel("Name")).toHaveValue("Half marathon");
+    await sheet(page).getByRole("button", { name: "Remove half marathon" }).click();
+    await expect(page.getByLabel("Half marathon, Sunday 21 February")).toHaveCount(0);
+    await note(page).getByRole("button", { name: "Undo" }).click();
+    await expect(page.getByLabel("Half marathon, Sunday 21 February")).toBeVisible();
   });
 });

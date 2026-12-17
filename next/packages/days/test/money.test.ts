@@ -133,3 +133,46 @@ describe("the balance", () => {
     expect(moneyFor(two, today, concert)).toEqual({ kind: "no-usual", month: "December", left: 15000 });
   });
 });
+
+describe("a price with no day", () => {
+  // "Saving for a scooter, 95k": wanted, priced, not placed. Trying it is a question about money alone.
+  const scooter = (amount: number): Item => ({
+    id: "scooter",
+    of: null,
+    title: "Scooter",
+    when: null,
+    amount,
+    yes: false,
+  });
+
+  it("can be tried, is paid today, and moves nothing", () => {
+    expect(payDayOf(scooter(-95000), today)).toBe(today);
+    const v = tryYes(withBalance(250000), scooter(-95000), range);
+    expect(v.moved).toEqual([]);
+    expect(v.lost).toEqual([]);
+    expect(v.money).toEqual(moneyFor(withBalance(250000), today, scooter(-95000)));
+  });
+
+  it("says what the money says in plain words, never what the days say", () => {
+    const line = (items: Item[], amount: number) => tryYes(items, scooter(amount), range).headline;
+    expect(line(withBalance(250000), -95000)).toBe("Paid today, it fits, even with your usual spending.");
+    expect(line(withBalance(75000), -28000)).toBe("Paid today, it fits only if spending stays light.");
+    expect(line(meera, -95000)).toMatch(/^Too soon\. .+ won’t clear\.$/);
+    expect(
+      line(
+        meera.filter((i) => !i.have),
+        -95000,
+      ),
+    ).toBe("Paid today: I can’t see December’s money yet.");
+    const lines = [250000, 75000, 1000].map((b) => line(withBalance(b), -95000));
+    for (const l of lines) {
+      expect(l.length).toBeLessThanOrEqual(60);
+      expect(l).not.toMatch(/\d|free|nothing i know of has to move/i);
+    }
+  });
+
+  it("a stated pay day is the day it is paid", () => {
+    const v = tryYes(withBalance(250000), { ...scooter(-95000), pay: "2027-01-05" }, range);
+    expect(v.headline).toMatch(/^Paid 5 Jan/);
+  });
+});

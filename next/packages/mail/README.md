@@ -45,15 +45,15 @@ How a mail is read:
 
 ## What is kept
 
-Facts, never bodies. A fact holds an amount, days, a short label (a payee as the bank wrote it, an account as "HDFC Bank account ••4821", a booking's title and code), the sender's brand name and the mail's id. No email address, no whole subject, no message text. The letters themselves are only in memory while they are read; the caller should drop them afterwards. A payee label can be part of a UPI handle (before the `@`) when the bank names no one.
+Facts, never bodies. A fact holds an amount, days, a short label (a payee in words, with the bank's codes taken off: `BIL*TATAPOWER ELECTRICITY` is "Tatapower Electricity", and `BIL*`, `UPI-`, `NEFT`, `IMPS`, `ACH`, `POS`, card numbers, handles and references go; an account as "HDFC Bank account ••4821"; a booking's title and code), the sender's brand name and the mail's id. No email address, no whole subject, no message text. The letters themselves are only in memory while they are read; the caller should drop them afterwards. A payee label can be part of a UPI handle (before the `@`) when the bank names no one.
 
 `toItems` turns facts into items, each with a `basis` saying in plain words what it rests on:
 
 | Item                         | From                                                                                                                       | Shape                                                                                                                                                     |
 | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | One per account: its balance | The newest reading in the last 7 days                                                                                      | `have: true`, dated the reading day, carried forward by bills, money in and moves told after it (everyday payments are left to the rules' own daily walk) |
-| Monthly income               | Same source, similar amount (within a fifth), 24 to 37 days apart, 2 or more times                                         | A rule with `at`: its latest usual day, its lowest amount                                                                                                 |
-| Monthly bill                 | The same, for payments                                                                                                     | A rule with `at`: its earliest usual day, its highest amount                                                                                              |
+| Monthly income               | Same source, similar amount (within a fifth), 24 to 37 days apart, 2 or more times                                         | A rule with `at`: the date it lands when that is the same each month (the 28th stays the 28th), else its latest usual day; its lowest amount              |
+| Monthly bill                 | The same, for payments                                                                                                     | A rule with `at`: the same date each month, else its earliest usual day; its highest amount                                                               |
 | A due                        | A bill, EMI, premium or renewal still to come, not yet paid                                                                | `{ from: due }`, `hours: 0`                                                                                                                               |
 | A booking                    | Bookings not cancelled and not over                                                                                        | Whole days (a show or a table takes its hours); price paid on the booking day; a stay inside a trip joins the trip                                        |
 | A calendar event             | Events and rhythms                                                                                                         | Its days and hours                                                                                                                                        |
@@ -75,6 +75,7 @@ One payment told twice (an alert and a statement line, or two banks) counts once
 - **Gmail's Promotions tab** is not searched; a booking that lands there is missed.
 - **Bookings for someone else** (a booking a friend made in their name and mailed you) look like the person's own unless forwarded.
 - **Dates in the US order** inside mail are read day-first.
+- **A biller's own short name** stays as the bank wrote it once the codes are off: "Tatapower Electricity", not "Tata Power".
 - More than 1,500 matching mails in 100 days: the oldest are left.
 
 ## Tests

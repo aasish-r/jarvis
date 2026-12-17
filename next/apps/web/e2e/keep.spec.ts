@@ -59,6 +59,16 @@ async function deleteEverything(page: Page) {
   await page.getByRole("alertdialog").getByRole("button", { name: "Delete everything" }).click();
 }
 
+/**
+ * A link never opens weeks by itself: it shows what is in them and asks. Say they are yours, optionally bringing
+ * this device's own things along.
+ */
+async function theyAreMine(page: Page, bring = false) {
+  await expect(page.getByRole("heading", { name: "Are these yours?" })).toBeVisible({ timeout: 15_000 });
+  if (bring) await page.getByRole("button", { name: /^Bring my / }).click();
+  await page.getByRole("button", { name: "Yes, open them" }).click();
+}
+
 /** Make the page notice it is time to sync, as it does when it comes back to the front. */
 const wake = (page: Page) => page.evaluate(() => window.dispatchEvent(new Event("online")));
 
@@ -122,6 +132,11 @@ test.describe("AC9: keeping needs no account", () => {
     const { ctx, other } = await otherDevice(page, browser);
     try {
       await other.goto(START + new URL(link).hash);
+      // Before anything opens: what is inside, and who can see it.
+      await expect(other.getByRole("heading", { name: "Are these yours?" })).toBeVisible({ timeout: 15_000 });
+      await expect(other.locator(".ws-sheet")).toContainText("Weeks with 1 thing, last changed today.");
+      await expect(other.locator(".ws-sheet")).toContainText("Whoever has this link sees everything in them");
+      await theyAreMine(other);
       await expect(other.getByRole("heading", { name: "Your weeks" })).toBeVisible({ timeout: 15_000 });
       await expect(other.locator(".top-note")).toContainText("Your kept weeks are here.");
       await expect.poll(async () => (await pieces(other)).some((l) => l.startsWith(MARK))).toBe(true);
@@ -140,6 +155,7 @@ test.describe("AC9: keeping needs no account", () => {
     const { ctx, other } = await otherDevice(page, browser);
     try {
       await other.goto(START + new URL(link).hash);
+      await theyAreMine(other);
       await expect.poll(async () => (await pieces(other)).some((l) => l.startsWith(MARK))).toBe(true);
       // On the second device: add something, then close the keep sheet.
       await say(other, "Dentist on 12 Jan");
@@ -188,10 +204,12 @@ test.describe("AC9: keeping needs no account", () => {
       await other.getByRole("button", { name: "I have a code" }).click();
       await other.getByLabel("Your code").fill(code.match(/.{1,4}/g)?.join(" ") ?? code);
       await other.getByRole("button", { name: "Open", exact: true }).click();
+      // A typed code is looked at first too; this device's own things join only when the person says so.
+      await theyAreMine(other, true);
       await expect
         .poll(async () => (await pieces(other)).some((l) => l.startsWith(MARK)), { timeout: 20_000 })
         .toBe(true);
-      // What was already on that device joined them.
+      // What was already on that device joined them, because it was asked for.
       await expect.poll(async () => (await pieces(other)).some((l) => l.startsWith("Half marathon"))).toBe(true);
     } finally {
       await ctx.close();
@@ -232,7 +250,7 @@ test.describe("AC9: keeping needs no account", () => {
     expect(net.api().filter((s) => s.url.pathname.startsWith("/api/vault"))).toHaveLength(0);
   });
 
-  test("opening a link on a device with its own weeks asks first, and “Not now” leaves both alone", async ({
+  test("opening a link on a device with its own weeks asks first, and “No” leaves both alone", async ({
     page,
     browser,
   }) => {
@@ -247,9 +265,14 @@ test.describe("AC9: keeping needs no account", () => {
       await savedWhen(other, (r) => r.items.length > 0 && r.step === null);
       await other.goto("about:blank");
       await other.goto(START + new URL(link).hash);
-      await expect(other.getByRole("heading", { name: "Open the kept weeks here?" })).toBeVisible({ timeout: 15_000 });
-      await expect(other.locator(".ws-sheet")).toContainText("What’s already on this device joins them");
-      await other.getByRole("button", { name: "Not now" }).click();
+      await expect(other.getByRole("heading", { name: "Are these yours?" })).toBeVisible({ timeout: 15_000 });
+      // Nothing of this device's goes along unless chosen, and the sheet says what would happen to it.
+      await expect(other.getByRole("button", { name: "Bring my 1 thing too" })).toHaveAttribute(
+        "aria-pressed",
+        "false",
+      );
+      await expect(other.locator(".ws-sheet")).toContainText("Your 1 thing here will be replaced.");
+      await other.getByRole("button", { name: "No", exact: true }).click();
       expect((await pieces(other)).some((l) => l.startsWith(MARK))).toBe(false);
       expect((await pieces(other)).some((l) => l.startsWith("Dentist"))).toBe(true);
     } finally {
@@ -257,7 +280,10 @@ test.describe("AC9: keeping needs no account", () => {
     }
   });
 
-  test("opening the kept weeks on a device with its own joins them, losing neither", async ({ page, browser }) => {
+  test("opening the kept weeks on a device with its own, and choosing to bring them, loses neither", async ({
+    page,
+    browser,
+  }) => {
     await open(page, { invite: true });
     const { link } = await keepFrom(page);
     const { ctx, other } = await otherDevice(page, browser);
@@ -269,7 +295,7 @@ test.describe("AC9: keeping needs no account", () => {
       await savedWhen(other, (r) => r.items.length > 0 && r.step === null);
       await other.goto("about:blank");
       await other.goto(START + new URL(link).hash);
-      await other.getByRole("button", { name: "Open them" }).click({ timeout: 15_000 });
+      await theyAreMine(other, true);
       await expect
         .poll(async () => (await pieces(other)).some((l) => l.startsWith(MARK)), { timeout: 20_000 })
         .toBe(true);
@@ -277,6 +303,38 @@ test.describe("AC9: keeping needs no account", () => {
     } finally {
       await ctx.close();
     }
+  });
+
+  test("a device with a keep of its own is shown that keep’s code before another link can replace it", async ({
+    page,
+    browser,
+  }) => {
+    await open(page, { invite: true });
+    const { link } = await keepFrom(page);
+    const { ctx, other } = await otherDevice(page, browser);
+    try {
+      await open(other, { invite: true });
+      const { code: mine } = await keepFrom(other);
+      await other.goto("about:blank");
+      await other.goto(START + new URL(link).hash);
+      await expect(other.getByRole("heading", { name: "Are these yours?" })).toBeVisible({ timeout: 15_000 });
+      await expect(other.locator(".keep-other")).toContainText("This device keeps its own weeks under another code");
+      const shown = (await other.locator(".keep-other .keep-code [aria-hidden]").innerText()).replace(/\s/g, "");
+      expect(shown).toBe(mine);
+      await other.getByRole("button", { name: "No", exact: true }).click();
+      // Saying no leaves this device's own keep exactly as it was.
+      await other.getByRole("button", { name: "Kept" }).click();
+      await other.getByRole("button", { name: "Show the code" }).click();
+      expect((await other.locator(".keep-code [aria-hidden]").innerText()).replace(/[\s-]/g, "")).toBe(mine);
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  test("a damaged link says so, on a device that has never opened Jarvis", async ({ page }) => {
+    await page.goto(`${START}#keep=ABCDEFGHJKMNPQRSTVWXYZ0123456789ABCD`);
+    await expect(page.getByRole("heading", { name: "That didn’t open" })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole("alert")).toContainText("This link is damaged");
   });
 
   test("a keep survives a reload on the device that made it, and says so without asking for the code again", async ({
@@ -377,6 +435,7 @@ test.describe("AC10: Delete everything", () => {
     const { ctx, other } = await otherDevice(page, browser);
     try {
       await other.goto(START + new URL(link).hash);
+      await theyAreMine(other);
       await expect.poll(async () => (await pieces(other)).some((l) => l.startsWith(MARK))).toBe(true);
       await deleteEverything(page);
       await expect(page.getByRole("heading", { name: "Meera’s weeks" })).toBeVisible({ timeout: 15_000 });
@@ -458,11 +517,11 @@ test.describe("AC10: Delete everything", () => {
     await page.getByRole("button", { name: "Delete everything" }).first().click();
     await page.getByRole("alertdialog").getByRole("button", { name: "Delete everything" }).click();
     await expect(page.getByRole("heading", { name: "Meera’s weeks" })).toBeVisible({ timeout: 15_000 });
-    // Open it again: first the way in is "Now yours.", then the weeks sheet.
+    // Open it again: first the way in is "Start mine", then the weeks sheet.
     await page.goto(START);
     await page.locator("[data-tray=goa]").click();
     await page.locator(`[data-drop="2027-01-16"]`).click();
-    await page.getByRole("button", { name: "Now yours." }).click();
+    await page.getByRole("button", { name: "Start mine" }).click();
     await say(page, "Half marathon on 21 Feb");
     await finishStarting(page);
     await page.getByRole("button", { name: "What leaves this device" }).click();

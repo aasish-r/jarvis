@@ -76,4 +76,4 @@ export interface KeepOptions {
 }
 
 /** Why opening or making a keep failed. `kind` decides the words; the message is never shown. */
-export type KeepFailure = "code" | "invite" | "unknown" | "offline" | "clock" | "busy" | "server";
+export type KeepFailure = "code" | "invite" | "unknown" | "offline" | "clock" | "busy" | "server" | "replace";

@@ -1,7 +1,7 @@
 // The one line at the top of the sheet. Titles can be singular ("Long run") or plural ("Shop hours"), so
 // no verb ever has to agree with one: "Long run on Wednesday", "no place for Shop hours".
-import { num, WEEKDAYS, weekday } from "./dates.ts";
-import type { Money, Piece, Squeeze } from "./types.ts";
+import { MONTHS, num, WEEKDAYS, weekday } from "./dates.ts";
+import type { Day, Money, Piece, Squeeze } from "./types.ts";
 
 /** Headlines stay short enough to read at a glance on a phone. */
 export const HEADLINE_MAX = 60;
@@ -96,4 +96,33 @@ export function headline(v: Said): string {
   }
   const n = new Set([...v.moved, ...v.lost, ...v.givesUp, ...v.gains, ...v.squeezed].map((p) => p.item.id)).size;
   return n === 1 ? "It fits, but one thing changes." : `It fits, but ${n} things change.`;
+}
+
+/**
+ * The one line for a price with no day ("a scooter, 95k"): nothing moves, so the line is what the money says. It is
+ * paid on `pay` (today, unless the item says otherwise). Plain words, no figures: the money bar shows those.
+ */
+export function moneyHeadline(m: Money, pay: Day, today: Day): string {
+  const when =
+    pay === today
+      ? "Paid today"
+      : `Paid ${Number(pay.slice(8, 10))} ${MONTHS[Number(pay.slice(5, 7)) - 1]?.slice(0, 3)}`;
+  const say = (s: string, shorter: string) => (fits(s) ? s : shorter);
+  switch (m.kind) {
+    case "short":
+      return say(
+        m.what ? `Too soon. ${m.what} won’t clear.` : "Too soon. Money runs short before payday.",
+        "Too soon. Not everything clears before payday.",
+      );
+    case "wont-hold":
+      return `${when}, money runs short before payday.`;
+    case "tight":
+      return `${when}, it fits only if spending stays light.`;
+    case "fine":
+      return `${when}, it fits, even with your usual spending.`;
+    case "no-usual":
+      return `${when}, it clears; your usual spending isn’t known.`;
+    case "unseen":
+      return say(`${when}: I can’t see ${m.month}’s money yet.`, "I can’t see that month’s money yet.");
+  }
 }

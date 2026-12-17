@@ -6,8 +6,11 @@ const NAME = "jarvis";
 const STORE = "kv";
 
 let opened: Promise<IDBDatabase> | null = null;
+/** Set once "Delete everything" starts: nothing may write again, or a late save would bring the weeks back. */
+let ending = false;
 
 function open(): Promise<IDBDatabase> {
+  if (ending) return Promise.reject(new Error("deleting"));
   opened ??= new Promise((resolve, reject) => {
     const req = indexedDB.open(NAME, 1);
     req.onupgradeneeded = () => {
@@ -81,14 +84,28 @@ export async function persist(): Promise<boolean> {
   }
 }
 
-/** Everything this site stored in this browser: the database, caches, and the two web storages. */
-export async function wipe(): Promise<void> {
+/**
+ * Everything this site stored in this browser: the database, caches, and the two web storages. From the first
+ * line on, every write fails, and this waits until the browser says the database is gone. Another tab holding it
+ * open is asked to let go (see `onversionchange`); false if it was still there after a few seconds.
+ */
+export async function wipe(): Promise<boolean> {
+  ending = true;
   const db = await opened?.catch(() => null);
+  // close() waits for a write already under way, then lets the delete go ahead.
   db?.close();
   opened = null;
-  await new Promise<void>((resolve) => {
+  const gone = await new Promise<boolean>((resolve) => {
     const req = indexedDB.deleteDatabase(NAME);
-    req.onsuccess = req.onerror = req.onblocked = () => resolve();
+    const late = setTimeout(() => resolve(false), 5000);
+    req.onsuccess = () => {
+      clearTimeout(late);
+      resolve(true);
+    };
+    req.onerror = () => {
+      clearTimeout(late);
+      resolve(false);
+    };
   });
   if ("caches" in self) for (const k of await caches.keys()) await caches.delete(k);
   try {
@@ -97,4 +114,5 @@ export async function wipe(): Promise<void> {
   } catch {
     // Storage can be switched off; there is nothing in it then.
   }
+  return gone;
 }

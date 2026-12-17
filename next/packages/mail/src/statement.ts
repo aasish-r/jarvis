@@ -2,7 +2,7 @@
 // way Indian banks and generic exports write them. When the columns can't be told apart, nothing is guessed.
 import type { Day } from "days";
 import { plain } from "./money.ts";
-import { nameCase } from "./text.ts";
+import { payeeWords } from "./text.ts";
 import type { Fact, StatementRead } from "./types.ts";
 
 /** Split CSV text into rows, honouring quotes. */
@@ -125,21 +125,8 @@ const INVEST =
 const BILL = /\b(?:emi|loan|insurance|premium|electricity|broadband|bbps|postpaid|rent)\b/i;
 const SALARY = /\b(?:sal(?:ary)?|payroll)\b/i;
 
-/** The payee in a narration: "UPI/123456/RAVI S/ravi@okicici" to "Ravi S". */
-function payee(text: string): string {
-  const parts = text
-    .split(/[/|]|-(?=[A-Z])/)
-    .map((p) => p.trim())
-    .filter(Boolean);
-  const named = parts.filter(
-    (p) =>
-      /[a-z]{3}/i.test(p) &&
-      !/@/.test(p) &&
-      !/^(?:upi|neft|imps|rtgs|ach|nach|pos|ecom|atm|bil|inb|mb|ib|cr|dr|payment|p2a|p2m)$/i.test(p) &&
-      !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(p),
-  );
-  return nameCase((named[0] ?? text).replace(/\s+/g, " ").slice(0, 40).trim());
-}
+/** The payee in a narration: "UPI/123456/RAVI S/ravi@okicici" to "Ravi S", "BIL*TATAPOWER" to "Tatapower". */
+const payee = (text: string): string => payeeWords(text.slice(0, 120));
 
 export interface StatementOptions {
   /** A stable name for this file, so reading it twice never doubles a payment. */

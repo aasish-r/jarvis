@@ -35,6 +35,7 @@ export const FAILURE_TEXT: Record<KeepFailure, string> = {
   clock: "This device’s clock is far off. Set it right and try again.",
   busy: "Too many tries just now. Wait a minute and try again.",
   server: "Something went wrong on our side. Nothing here is lost.",
+  replace: "This device already keeps other weeks. Open them with their own code, or replace them here.",
 };
 
 /** Plain words for each warning, for the screen. */
@@ -82,6 +83,8 @@ interface State {
   synced: number | null;
   offline: boolean;
   warning: KeepWarning | null;
+  /** Opened from a code and not synced yet: the first sync sends only what the person chose to bring. */
+  fresh?: true;
 }
 
 export function memoryStore(): KeepStore {
@@ -172,7 +175,7 @@ async function loadState(store: KeepStore): Promise<State | null> {
   }
 }
 
-function makeKeep(ctx: Ctx, first: State): Keep {
+function makeKeep(ctx: Ctx, first: State, bring: Item[] = []): Keep {
   let st = first;
   let queue: Promise<unknown> = Promise.resolve();
   const save = () => ctx.opts.store.set(STORE_KEY, JSON.stringify(st));
@@ -357,8 +360,11 @@ function makeKeep(ctx: Ctx, first: State): Keep {
     return clash;
   }
 
-  async function run(input: Item[], seen: number): Promise<Item[]> {
+  async function run(given: Item[], seen: number): Promise<Item[]> {
     seenByCall = seen;
+    // A keep opened from a code joins only what the person chose to bring, never whatever the device had.
+    const input = st.fresh ? bring : given;
+    delete st.fresh;
     if (st.warning && !STICKY.includes(st.warning)) st.warning = null;
     const out = new Map<string, Item>();
     await noteLocal(input, out, seen);
@@ -425,19 +431,75 @@ export async function createKeep(opts: KeepOptions & { code?: KeepCode; invite: 
   return makeKeep(ctx, st);
 }
 
-/** Open a keep made on another device. The first sync brings everything down. */
-export async function openKeep(code: string, opts: KeepOptions): Promise<Keep> {
+export interface OpenOptions extends KeepOptions {
+  /** Replace a different keep this device already has. Without it, opening another keep is refused ("replace"). */
+  replace?: boolean;
+  /**
+   * Items from this device to join to the keep, which everyone holding its code will then see. Only these go:
+   * without `bring`, the first sync sends nothing from this device, whatever list it is given.
+   */
+  bring?: Item[];
+}
+
+/** Open a keep made on another device. The first sync brings everything down, and sends only `bring`. */
+export async function openKeep(code: string, opts: OpenOptions): Promise<Keep> {
   const checked = checkCode(code);
   if (!checked.ok) throw fail("code");
+  const had = await loadState(opts.store);
+  // Another keep's code would be lost from this device: refuse before anything is sent.
+  if (had && had.code !== checked.code && !opts.replace) throw fail("replace");
   const ctx: Ctx = { keys: await deriveKeys(checked.code), opts, skew: 0 };
   // Asking to make it without an invite: an existing keep says yes, a missing one says no.
   const res = await request(ctx, "PUT", `/api/vault/${ctx.keys.vault}`, { key: ctx.keys.publicKey });
   if (res.status === 403 || res.status === 404) throw fail("unknown");
   if (!res.ok) throw fail("server");
-  const had = await loadState(opts.store);
-  const st = had?.code === checked.code ? had : emptyState(checked.code);
+  const st: State = had?.code === checked.code ? had : { ...emptyState(checked.code), fresh: true };
   await opts.store.set(STORE_KEY, JSON.stringify(st));
-  return makeKeep(ctx, st);
+  return makeKeep(ctx, st, opts.bring ?? []);
+}
+
+/** What a keep holds, read without joining it: nothing is stored on this device and nothing from it is sent. */
+export type Peek = { ok: true; items: Item[]; changedAt: number | null } | { ok: false; failure: KeepFailure };
+
+/**
+ * Look inside a keep before deciding anything, so the person can see whose weeks these are. Reads every record with
+ * the code and opens them here. `changedAt` is the newest edit time, ms since epoch, or null when it holds nothing.
+ */
+export async function peekKeep(
+  code: string,
+  opts: Pick<KeepOptions, "fetch" | "base" | "now" | "pause">,
+): Promise<Peek> {
+  const checked = checkCode(code);
+  if (!checked.ok) return { ok: false, failure: "code" };
+  try {
+    // A store that is never written: peeking keeps nothing.
+    const ctx: Ctx = { keys: await deriveKeys(checked.code), opts: { ...opts, store: memoryStore() }, skew: 0 };
+    const byItem = new Map<string, { t: number; item: Item | null }>();
+    let since = 0;
+    for (let page = 0; page < 100; page++) {
+      const res = await request(ctx, "GET", `/api/vault/${ctx.keys.vault}/records?since=${since}`);
+      if (res.status === 404) return { ok: false, failure: "unknown" };
+      if (!res.ok) return { ok: false, failure: "server" };
+      const got = (await res.json()) as { records: LockedRecord[]; seq: number; more: boolean };
+      for (const rec of got.records) {
+        since = Math.max(since, rec.seq);
+        try {
+          const { plain } = await unlock(ctx.keys, rec.id, rec.body);
+          if ((await recordId(ctx.keys, plain.i)) !== rec.id) continue;
+          const had = byItem.get(plain.i);
+          if (!had || plain.t >= had.t) byItem.set(plain.i, { t: plain.t, item: plain.item });
+        } catch {
+          // A record that doesn't open is not shown: it isn't what the code's holder wrote.
+        }
+      }
+      if (!got.more) break;
+    }
+    const kept = [...byItem.values()];
+    const items = kept.flatMap((k) => (k.item ? [k.item] : []));
+    return { ok: true, items, changedAt: kept.length ? Math.max(...kept.map((k) => k.t)) : null };
+  } catch (e) {
+    return { ok: false, failure: isKeepError(e) ? e.kind : "offline" };
+  }
 }
 
 /** The keep this device already has, without touching the network. Null when there is none. */

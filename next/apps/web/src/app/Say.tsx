@@ -1,6 +1,7 @@
-// The one box to say anything. It reads on the device as you type, and shows what it read. Only when the
-// device isn't sure does it show the exact copy that would go to Claude, with private words covered; the
-// person can cover or uncover any word, and nothing leaves until they press "Ask Claude".
+// The one box to say anything. It reads on the device as you type, and shows what it read. When the device
+// can't read it and Claude can really be asked, it shows the exact copy that would go, with private words
+// covered; the person can cover or uncover any word, and nothing leaves until they press "Ask Claude". When
+// Claude can't be asked, nothing is shown that can't be sent: the words go in by hand.
 import { type Day, type Item, layOut, type Range } from "days";
 import { type FormEvent, type Ref, useEffect, useMemo, useRef, useState } from "react";
 import { hide, type ReadError, type Reading, read, readHere } from "reading";
@@ -8,26 +9,26 @@ import { blockClass } from "../ui/Block.tsx";
 import { Button } from "../ui/Button.tsx";
 import { hueOf } from "../ui/hue.ts";
 import { cash, ruleWords, whenWords } from "../weeks/words.ts";
-import type { Sent } from "./saved.ts";
-
-export type Claude = { ok: true } | { ok: false; why: string };
+import type { Outcome, Sent } from "./saved.ts";
 
 export interface SayProps {
   today: Day;
   /** The person's items, so "long runs till the race" can find its race. */
   items: Item[];
   range: Range;
-  claude: Claude;
+  /** Claude can really be asked from here: the server offers it and this device has an invite. */
+  claude: boolean;
   invite?: string;
   /** Gives new wants their colours, the same way for the preview and for keeping. */
   prepare: (items: Item[]) => Item[];
-  /**
-   * A reading the person said yes to. `sent` is the copy that left, when Claude read it. `from` is where each
-   * item's block sits in the box, so it can fly into the weeks.
-   */
-  onRead: (reading: Reading, prepared: Item[], sent: Sent | null, from: Map<string, DOMRect>) => void;
+  /** A reading the person said yes to. `from` is where each item's block sits in the box, to fly into the weeks. */
+  onRead: (reading: Reading, prepared: Item[], from: Map<string, DOMRect>) => void;
   /** Claude can't help or the person would rather: put these words in the weeks as they are. */
   onByHand: (text: string) => void;
+  /** The copy is leaving for Claude, right now. Called before any answer, so a failed send is still listed. */
+  onSent: (sent: Sent) => void;
+  /** What came of it, for the copy that left at `at`. */
+  onAnswer: (at: number, outcome: Outcome, ids: string[]) => void;
   /** Put this text in the box (an example tapped, a message shared in). `n` makes the same text refill. */
   fill?: { text: string; n: number } | null;
   placeholder?: string;
@@ -59,17 +60,31 @@ const ALWAYS = new Set(["amount", "number", "contact", "secret"]);
 
 const bare = (w: string) => w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
 
-/** One line under a block in the preview: when, and the amount for money. */
+/** One line under a block in the preview: when, and the amount for money. Promises only what then happens. */
 function detail(it: Item): string {
   if (Array.isArray(it.amount)) return `${cash(it.amount[0])} to ${cash(it.amount[1])} a week`;
   const money = typeof it.amount === "number" ? cash(Math.abs(it.amount)) : "";
   if (it.have) return `${money} today`;
-  const when = it.when ? ("rule" in it.when ? ruleWords(it) : whenWords(it)) : "When? I’ll ask";
+  // A price with no day, and a maybe with no day, wait in the tray; only a decided thing with no day is asked.
+  const bought = it.of == null && it.when == null && it.hours === 0 && typeof it.amount === "number" && it.amount < 0;
+  const when = it.when
+    ? "rule" in it.when
+      ? ruleWords(it)
+      : whenWords(it)
+    : bought
+      ? "no day: it waits below"
+      : it.yes
+        ? "When? I’ll ask"
+        : "a maybe: it waits below";
   return [money, when].filter(Boolean).join(", ");
 }
 
+/** What came of a send, from the answer. A refusal by our own server means Claude never saw it. */
+const outcomeOf = (e: ReadError): Outcome => (e === "unreadable" ? "unused" : e === "unavailable" ? "lost" : "stopped");
+
 export function Say(props: SayProps) {
-  const { today, items, range, claude, invite, prepare, onRead, onByHand, fill, placeholder, labelledBy } = props;
+  const { today, items, range, claude, invite, prepare, onRead, onByHand, onSent, onAnswer, fill, placeholder } = props;
+  const { labelledBy } = props;
   const [text, setText] = useState("");
   const [copy, setCopy] = useState(false);
   const [hidden, setHidden] = useState<string[]>([]);
@@ -128,11 +143,16 @@ export function Say(props: SayProps) {
       const from = new Map<string, DOMRect>();
       for (const el of document.querySelectorAll<HTMLElement>(".say-read [data-fly]"))
         from.set(el.dataset.fly as string, el.getBoundingClientRect());
-      onRead(reading, prepared, null, from);
+      onRead(reading, prepared, from);
       reset();
       return;
     }
-    setCopy(true);
+    // Only a copy that can really be sent is shown. Otherwise the words go in as they are, to place by hand.
+    if (claude && navigator.onLine) setCopy(true);
+    else {
+      onByHand(text.trim());
+      reset();
+    }
   };
 
   const send = async () => {
@@ -140,24 +160,45 @@ export function Say(props: SayProps) {
     setBusy(true);
     setError(null);
     const t = text.trim();
-    const res = await read(t, { today, items }, { send: true, code: invite, hidden, shown });
+    const at = Date.now();
+    let left = false;
+    // Recorded at the moment it leaves, whatever comes back: "What leaves this device" lists every send.
+    const leave: typeof fetch = (input, init) => {
+      left = true;
+      onSent({
+        at,
+        on: today,
+        outcome: "waiting",
+        segments: masked.segments.map(({ text: s, hidden: h, why }) => ({
+          text: s,
+          hidden: h,
+          ...(why ? { why } : {}),
+        })),
+        wants: masked.body.wants.map((w) => w.title),
+        ids: [],
+      });
+      return fetch(input, init);
+    };
+    const res = await read(t, { today, items }, { send: true, code: invite, hidden, shown, fetch: leave });
     setBusy(false);
     if (res.kind !== "read") {
-      setError(res.kind === "error" ? ERROR_WORDS[res.error] : ERROR_WORDS.unavailable);
+      const e = res.kind === "error" ? res.error : "unavailable";
+      if (left) onAnswer(at, outcomeOf(e), []);
+      setError(ERROR_WORDS[e]);
       return;
     }
     const got = prepare(res.reading.proposed.map((p) => p.item));
-    const sent: Sent = {
-      on: today,
-      segments: res.segments.map(({ text: s, hidden: h, why }) => ({ text: s, hidden: h, ...(why ? { why } : {}) })),
-      wants: masked.body.wants.map((w) => w.title),
-      ids: got.map((i) => i.id),
-    };
+    if (left)
+      onAnswer(
+        at,
+        got.length ? "used" : "nothing",
+        got.map((i) => i.id),
+      );
     if (!got.length) {
       setError("Claude found nothing to put in your weeks there.");
       return;
     }
-    onRead(res.reading, got, sent, new Map());
+    onRead(res.reading, got, new Map());
     reset();
   };
 
@@ -216,7 +257,7 @@ export function Say(props: SayProps) {
       {copy && masked && (
         <section className="say-copy" aria-labelledby="say-copy-head" ref={copyRef}>
           <h3 id="say-copy-head" className="say-copy__head">
-            I can’t read that here. This is what Claude would see:
+            Claude can help. This is all it would see:
           </h3>
           <p className="say-copy__text">
             {masked.segments.map((s, i) => {
@@ -258,14 +299,11 @@ export function Say(props: SayProps) {
               );
             })}
           </p>
-          <p className="try-quiet">Tap a word to cover or uncover it. Amounts and numbers stay covered.</p>
-          {masked.body.wants.length > 0 && (
-            <p className="try-quiet">
-              With it go the names of{" "}
-              {masked.body.wants.length === 1 ? "one thing" : `${masked.body.wants.length} things`} you want, covered
-              the same way, so it can link to them.
-            </p>
-          )}
+          <p className="try-quiet">
+            Tap a word to cover it.
+            {masked.body.wants.length > 0 &&
+              ` With it go the names of ${masked.body.wants.length === 1 ? "one thing" : `${masked.body.wants.length} things`} you said you want, covered the same way.`}
+          </p>
           <Button look="quiet" className="say-exact" aria-expanded={exact} onClick={() => setExact((x) => !x)}>
             {exact ? "Hide the exact copy" : "Show the exact copy"}
           </Button>
@@ -279,16 +317,11 @@ export function Say(props: SayProps) {
               {error}
             </p>
           )}
-          {!claude.ok && <p className="say-error">{claude.why}</p>}
           <div className="j-sheet__actions">
-            {claude.ok && (
-              <Button look="solid" wide onClick={send} disabled={busy} aria-busy={busy}>
-                {busy ? "Asking Claude…" : "Ask Claude"}
-              </Button>
-            )}
+            <Button look="solid" wide onClick={send} disabled={busy} aria-busy={busy}>
+              {busy ? "Asking Claude…" : "Ask Claude"}
+            </Button>
             <Button
-              look={claude.ok ? "plain" : "solid"}
-              wide={!claude.ok}
               onClick={() => {
                 onByHand(text.trim());
                 reset();

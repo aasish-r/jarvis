@@ -22,11 +22,14 @@ const said = (today: Day) => ({ kind: "said" as const, note: "your answer", on: 
 export function MoneyAsk({
   figure,
   today,
+  kept,
   onFigure,
   onSkip,
 }: {
   figure: Figure;
   today: Day;
+  /** The weeks are kept: the figure goes into the keep, locked, so "stays on this device" would be untrue. */
+  kept?: boolean;
   /** The new item, and a currency if the person wrote one. */
   onFigure: (item: Item, currency?: string) => void;
   onSkip: () => void;
@@ -94,7 +97,9 @@ export function MoneyAsk({
           {wrong}
         </p>
       )}
-      <p className="try-quiet">It stays on this device.</p>
+      <p className="try-quiet">
+        {kept ? "Locked before it leaves. Only your code opens it." : "It stays on this device."}
+      </p>
       <div className="j-row">
         <Button type="submit">Use it</Button>
         <Button look="quiet" onClick={onSkip}>

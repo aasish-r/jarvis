@@ -10,7 +10,20 @@ import { type BrowserContext, expect, type Page, type Request, type Route, type 
 /** The day every journey pretends it is. The sample, the weeks and the mails are all dated from it. */
 export const TODAY = "2026-12-17";
 export const START = `/?today=${TODAY}`;
-export const INVITE = "test";
+/**
+ * Invite codes the local server accepts. The server lets one invite make only a few keeps a day (`vault/limits`),
+ * and the journeys make more than that, so each opening with an invite takes the next code in turn. Run the server
+ * with the same list: `--var INVITE_CODES:test,j1,j2,…` and `E2E_INVITES=test,j1,j2,…`.
+ */
+export const INVITES = (process.env.E2E_INVITES ?? "test").split(",").filter(Boolean);
+let turn = 0;
+let last = INVITES[0] as string;
+const nextInvite = (): string => {
+  last = INVITES[turn++ % INVITES.length] as string;
+  return last;
+};
+/** The invite the last opening with one used: what the page should send. */
+export const lastInvite = (): string => last;
 
 /** Where `wrangler dev` keeps its Durable Objects, so a journey can look at what the server really holds. */
 export const STATE = process.env.E2E_STATE ?? "/tmp/claude-1000/s/018877319804/scratchpad/state-8802";
@@ -36,7 +49,7 @@ export async function open(page: Page, o: Open = {}): Promise<void> {
     await page.route("**/api/config", (r) => r.fulfill({ json: body }));
   }
   const theme = o.theme ? `&theme=${o.theme}` : "";
-  const hash = o.hash ?? (o.invite ? `#code=${INVITE}` : "");
+  const hash = o.hash ?? (o.invite ? `#code=${nextInvite()}` : "");
   await page.goto(`${START}${theme}${hash}`);
 }
 
@@ -133,11 +146,11 @@ export const pieces = (page: Page): Promise<string[]> =>
 
 // ---- starting your own weeks ----------------------------------------------------------------------------------
 
-/** From the sample to the person's own empty weeks, by trying one yes first (that is what opens "Now yours."). */
+/** From the sample to the person's own empty weeks, by trying one yes first, then "Start mine" (always in sight). */
 export async function startOwn(page: Page): Promise<void> {
   await sampleReady(page);
   await tapOn(page, "goa", "2027-01-16");
-  await page.getByRole("button", { name: "Now yours." }).click();
+  await page.getByRole("button", { name: "Start mine" }).click();
   await expect(page.getByRole("heading", { name: "What do you want?" })).toBeVisible();
 }
 
@@ -432,10 +445,9 @@ export async function mockGoogle(ctx: BrowserContext | Page, g: GoogleMock = {})
 
 /** Violations axe finds on what is on screen now, as short lines. */
 export async function violations(page: Page): Promise<string[]> {
-  // The page has no <main> at all; that is one journey of its own (a11y.spec.ts), so it does not hide the rest here.
+  // The weeks are the page's <main>, the top its header and the sheet an aside, so every landmark rule runs.
   const r = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "best-practice"])
-    .disableRules(["landmark-one-main", "region"])
     .analyze();
   return r.violations.map(
     (v) =>

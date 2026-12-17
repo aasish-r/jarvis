@@ -7,7 +7,8 @@ import { Chip } from "../ui/Chip.tsx";
 import { Field } from "../ui/Field.tsx";
 import { hueClass } from "../ui/hue.ts";
 import { Sheet } from "../ui/Sheet.tsx";
-import { basisWords, midSentence, WEEKDAYS, whenWords } from "./words.ts";
+import { edited, isPurchase } from "./cost.ts";
+import { basisWords, cash, midSentence, WEEKDAYS, whenWords } from "./words.ts";
 
 export interface WantProps {
   items: Item[];
@@ -24,16 +25,18 @@ export interface WantProps {
 export function Want({ items, id, hue, onItems, onClose, extra }: WantProps) {
   const tapped = items.find((i) => i.id === id);
   const want = tapped?.of ? items.find((i) => i.id === tapped.of) : tapped;
-  const [open, setOpen] = useState<string | null>(null);
-  if (!want) return null;
-  const pieces = items.filter((i) => i.of === want.id);
+  const pieces = want ? items.filter((i) => i.of === want.id) : [];
   // A want with no day and nothing under it is still listed, so its day can be set right here.
-  const list = [...(want.when || pieces.length === 0 ? [want] : []), ...pieces];
+  const list = want ? [...(want.when || pieces.length === 0 ? [want] : []), ...pieces] : [];
+  // What was tapped opens ready to change or remove: that is why it was tapped.
+  const [open, setOpen] = useState<string | null>(() => (list.some((i) => i.id === id) ? id : null));
+  if (!want) return null;
   const color = hueClass(hue(want.id));
 
+  // A change by hand makes the item the person's own, so reading the same mail again never undoes it.
   const change = (next: Item, said: string) =>
     onItems(
-      items.map((i) => (i.id === next.id ? next : i)),
+      items.map((i) => (i.id === next.id ? edited(next) : i)),
       said,
     );
   const remove = (item: Item) => {
@@ -61,7 +64,7 @@ export function Want({ items, id, hue, onItems, onClose, extra }: WantProps) {
     >
       <p className="want-basis">{basisWords(want.basis)}</p>
       {extra?.(want)}
-      {!want.when && pieces.length === 0 && (
+      {!want.when && pieces.length === 0 && !isPurchase(want) && (
         <p className="try-quiet">No day yet, so I can’t show what it takes. Give it a day below.</p>
       )}
       <ul className="want-list">
@@ -76,8 +79,10 @@ export function Want({ items, id, hue, onItems, onClose, extra }: WantProps) {
             >
               <i aria-hidden="true" />
               <b>{item.title}</b>
-              <span className="want-when">{whenWords(item)}</span>
-              {item.basis && <small>{basisWords(item.basis)}</small>}
+              <span className="want-when">
+                {isPurchase(item) ? cash(Math.abs(item.amount as number)) : whenWords(item)}
+              </span>
+              {item.basis && item.id !== want.id && <small>{basisWords(item.basis)}</small>}
             </button>
             {open === item.id && (
               <>
@@ -133,7 +138,7 @@ function Edit({
         onBlur={(e) => rename(e.currentTarget.value)}
         onKeyDown={(e) => e.key === "Enter" && rename(e.currentTarget.value)}
       />
-      {(span || !rule) && (
+      {(span || !rule) && item.hours !== 0 && (
         <Field
           label={span?.to && span.to !== span.from ? "Starts" : "Day"}
           type="date"
@@ -160,7 +165,7 @@ function Edit({
         </fieldset>
       )}
       <div>
-        <Button onClick={onRemove}>Remove</Button>
+        <Button onClick={onRemove}>Remove {midSentence(item.title)}</Button>
       </div>
     </div>
   );

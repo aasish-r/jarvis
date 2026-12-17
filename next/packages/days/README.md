@@ -37,6 +37,8 @@ What a yes moves, what loses its place, and what the money says. Pure code: no c
 - The window runs from the newest balance (at most 7 days old, the newest reading per account) to the day before the next money coming in after the payment. Bills dated after the reading count, even if they fall before today.
 - Everyday spending counts as the days pass. **Short**: the bills, the try and the low end of usual spending take the money below zero; `what` names the first thing that would not clear, or is empty when everyday spending runs it out. **Tight**: the low end fits, the high end does not. **Fine**: even the high end fits. **No-usual**: nothing is known about everyday spending. **Unseen**: no recent balance or no money coming in, so Jarvis says it can't see that month. `wont-hold` is no longer produced; short covers it.
 
+**A price with no day** (a scooter, a laptop) can be tried for money alone: `tryYes` with `when: null`. It is paid today unless it has its own `pay`, moves nothing, and its headline is what the money says in plain words: "Paid today, it fits, even with your usual spending.", "Paid today, it fits only if spending stays light.", "Paid today, it clears; your usual spending isn’t known.", "Paid today: I can’t see December’s money yet.", or the usual "Too soon." line.
+
 **Headlines.** One line, at most 60 characters (`HEADLINE_MAX`). No verb agrees with a title, so singular and plural titles both read right: "It fits. Long run on Wednesday; no place for Shop hours." Never a score, odds or "free": an empty day is "Nothing I know of".
 
 **Merge.** Items match on `basis.ref`. An item with no basis or a basis of kind `said` is the person's own and is never overwritten, so a screen that lets someone edit an imported item should set its basis kind to `said` and keep the ref. An older reading never replaces a newer one, so a balance is always the newest reading; give balances one ref per account. A rhythm keeps the days the person already moved or skipped.
@@ -46,6 +48,7 @@ What a yes moves, what loses its place, and what the money says. Pure code: no c
 - A part-day item spanning several days is treated as one piece on its first day when it has to move.
 - A try that re-tries an already-kept, already-paid booking counts its price again.
 - A rhythm with a price (a monthly class fee) shows no money when tried.
+- A dated booking is paid today, so a January weekend's money is December's (`money.month` and `verdict.pays` say so). The headline speaks of the days only; the screen's money line has to say the money leaves today, or "I can’t see December’s money yet" reads oddly under a January trip.
 - The 10-hour day is a rough guess for everyone; it is not learned per person.
 
 `npx vitest run packages/days` runs the worked examples and the random-week property tests.

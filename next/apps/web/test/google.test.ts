@@ -14,7 +14,7 @@ import {
   query,
   token,
 } from "../src/google/index.ts";
-import { CONNECT } from "../worker/headers.ts";
+import { connects } from "../worker/headers.ts";
 
 function fakeEnv(hash = "") {
   const store = new Map<string, string>();
@@ -148,7 +148,7 @@ function fakeGoogle() {
   };
   const f = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input));
-    hosts.add(url.origin);
+    hosts.add(url.href);
     expect(new Headers(init?.headers).get("authorization")).toBe("Bearer ya29.invented");
     inFlight++;
     most = Math.max(most, inFlight);
@@ -238,7 +238,7 @@ describe("reading mail", () => {
     expect(waits).toEqual([2000]);
     expect(g.most()).toBeLessThanOrEqual(2);
     expect(progress.at(-1)).toBe(3);
-    for (const h of g.hosts) expect(CONNECT).toContain(h);
+    for (const h of g.hosts) expect(connects(h), h).toBe(true);
     expect(letters[0]).toMatchObject({ on: "2026-12-15", signedBy: "hdfcbank.net" });
     expect(letters[0]?.text).toContain("✓");
     expect(letters[2]?.html).toContain("₹649");
@@ -261,7 +261,7 @@ describe("reading the calendar", () => {
   it("reads twelve weeks as rhythms and days, leaving out declined and location-only entries", async () => {
     const g = fakeGoogle();
     const facts = await fetchEvents("ya29.invented", { fetch: g.f, from: "2026-12-17", timeZone: "Asia/Kolkata" });
-    for (const h of g.hosts) expect(CONNECT).toContain(h);
+    for (const h of g.hosts) expect(connects(h), h).toBe(true);
     const titles = facts.map((f) => (f.kind === "event" ? `${f.title} ${f.from}` : ""));
     expect(titles).toEqual([
       "Cousin’s wedding 2027-01-23",
@@ -275,5 +275,22 @@ describe("reading the calendar", () => {
       hours: 1,
       repeats: { days: "-T-----", until: "2027-01-19", skip: ["2027-01-12"] },
     });
+  });
+});
+
+describe("what the page may talk to", () => {
+  it("reaches only the read addresses, not Drive, uploads or anyone else", () => {
+    expect(connects("https://gmail.googleapis.com/gmail/v1/users/me/messages?q=x")).toBe(true);
+    expect(connects("https://gmail.googleapis.com/gmail/v1/users/me/messages/abc?format=full")).toBe(true);
+    expect(connects("https://www.googleapis.com/calendar/v3/calendars/primary/events?x=1")).toBe(true);
+    for (const no of [
+      "https://www.googleapis.com/upload/drive/v3/files?uploadType=media",
+      "https://www.googleapis.com/drive/v3/files",
+      "https://gmail.googleapis.com/upload/gmail/v1/users/me/messages",
+      "https://gmail.googleapis.com/gmail/v1/users/me/drafts",
+      "https://www.googleapis.com/calendar/v3/calendars/other/events",
+      "https://evil.test/",
+    ])
+      expect(connects(no), no).toBe(false);
   });
 });

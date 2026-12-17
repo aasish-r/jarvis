@@ -1,5 +1,24 @@
-// The browser enforces the privacy promise: this page can talk to us and to Google's read APIs, and nobody else.
-export const CONNECT = ["'self'", "https://gmail.googleapis.com", "https://www.googleapis.com"];
+// The browser holds the page to this: it can talk to us and to the exact Google addresses it reads mail and
+// calendars from, and nowhere else. A source ending in "/" covers what is under it; without, only that address.
+// A content policy can't tell a read from a write at the same address, so a script that got onto the page could
+// still write there with a key of its own: that is why the page runs no script but ours (`script-src 'self'`).
+export const CONNECT = [
+  "'self'",
+  "https://www.googleapis.com/calendar/v3/calendars/primary/events",
+  "https://gmail.googleapis.com/gmail/v1/users/me/messages",
+  "https://gmail.googleapis.com/gmail/v1/users/me/messages/",
+];
+/** Whether `connect-src` lets the page fetch this address, by the browser's rule for a source with a path. */
+export function connects(address: string): boolean {
+  const u = new URL(address);
+  return CONNECT.some((src) => {
+    if (!src.startsWith("https://")) return false;
+    const s = new URL(src);
+    if (s.origin !== u.origin) return false;
+    return s.pathname.endsWith("/") ? u.pathname.startsWith(s.pathname) : u.pathname === s.pathname;
+  });
+}
+
 export const CSP = [
   "default-src 'none'",
   "script-src 'self'",

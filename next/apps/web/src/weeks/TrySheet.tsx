@@ -1,5 +1,5 @@
 // What one yes takes: the headline, the pieces that lose their place, and money only when money decides.
-import type { Hue, Item, Money, Verdict } from "days";
+import type { Day, Hue, Item, Money, Verdict } from "days";
 import { motion } from "motion/react";
 import { type ReactNode, type Ref, useId, useState } from "react";
 import { blockClass } from "../ui/Block.tsx";
@@ -15,18 +15,30 @@ export interface TrySheetProps {
   hue: (want: string) => Hue;
   /** Still being carried: show what it takes, but no buttons yet. */
   live?: boolean;
+  /** Today, so a price paid now can say so under a later trip. */
+  today?: Day;
   onYes?: () => void;
   onNo?: () => void;
+  /** Change or remove the thing being tried, instead of answering. */
+  onChange?: () => void;
   /** Focus lands here after a keyboard drop. */
   yesRef?: Ref<HTMLButtonElement>;
   /** Under the money line: asking for a missing figure. */
   children?: ReactNode;
 }
 
-export function TrySheet({ verdict: v, hue, live, onYes, onNo, yesRef, children }: TrySheetProps) {
+export function TrySheet({ verdict: v, hue, live, today, onYes, onNo, onChange, yesRef, children }: TrySheetProps) {
   const [open, setOpen] = useState(false);
   const barId = useId();
-  const line = moneyLine(v.money);
+  // A price with no day: the headline already is what the money says.
+  const bare = v.trying.when == null;
+  const said = moneyLine(v.money);
+  // A trip paid for today in another month's weeks: say when the money goes, so the month makes sense.
+  const paidNow =
+    v.pays &&
+    v.pays === today &&
+    v.pays.slice(0, 7) !== (v.weeks.pieces.find((p) => p.item.id === v.trying.id)?.from ?? v.pays).slice(0, 7);
+  const line = bare ? (said ? "How it adds up" : null) : said && paidNow ? `Paid today. ${said}` : said;
   const hasDetail = v.money != null && moneyDetail(v.money) != null;
 
   return (
@@ -75,7 +87,7 @@ export function TrySheet({ verdict: v, hue, live, onYes, onNo, yesRef, children 
           >
             {line}
           </Button>
-        ) : (
+        ) : bare ? null : (
           <p className="try-quiet">{line}</p>
         ))}
       {open && v.money && (
@@ -84,6 +96,11 @@ export function TrySheet({ verdict: v, hue, live, onYes, onNo, yesRef, children 
         </div>
       )}
       {children}
+      {onChange && !live && (
+        <Button look="quiet" className="try-change" onClick={onChange}>
+          Change or remove
+        </Button>
+      )}
     </Sheet>
   );
 }

@@ -7,7 +7,10 @@ export {
   type KeepError,
   localStore,
   memoryStore,
+  type OpenOptions,
   openKeep,
+  type Peek,
+  peekKeep,
   resumeKeep,
   WARNING_TEXT,
 } from "./client.ts";

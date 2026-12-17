@@ -66,24 +66,57 @@ async function asset(req) {
   }
 }
 
-async function share(req) {
-  if (req.method === "POST") {
+/**
+ * A share from another app. Refused when anything says it came from a web page on another site, because any page
+ * can post a form here. What can be told, and how reliably:
+ *
+ * - `Sec-Fetch-Site` is the browser's own word on who started the request: "none" for the person (an OS share sheet,
+ *   the address bar), "same-origin" for our pages, "cross-site" or "same-site" for another page. A page can't forge
+ *   or remove it. Browsers add it on the way to the network, so a service worker may not see it; when it does, it
+ *   decides.
+ * - `Origin` is set by the browser on a form post; a page can't choose its value. Another site's origin means no.
+ *   "null" (a sandboxed page, or the browser itself) proves nothing either way.
+ * - The referrer names the page that posted, unless that page hid it, so it can only say no, never yes.
+ * - Only a navigation reaches here from outside: another site's `fetch` is never handed to this worker.
+ *
+ * None of these can prove a share came from the person, so nothing shared is ever taken in here: it waits, and the
+ * app shows it and asks before adding anything.
+ */
+function fromAnotherSite(req) {
+  if (req.mode !== "navigate") return true;
+  const site = req.headers.get("sec-fetch-site");
+  if (site && site !== "none" && site !== "same-origin") return true;
+  const origin = req.headers.get("origin");
+  if (origin && origin !== "null" && origin !== self.location.origin) return true;
+  if (req.referrer && req.referrer !== "about:client") {
     try {
-      const form = await req.formData();
-      const text = ["title", "text", "url"]
-        .map((k) => form.get(k))
-        .filter((v) => typeof v === "string" && v.trim())
-        .join(" ")
-        .slice(0, 4000);
-      const files = [];
-      for (const f of form.getAll("file")) {
-        if (typeof f === "string" || f.size > 5_000_000) continue;
-        files.push({ name: f.name || "shared", text: await f.text() });
-      }
-      if (text || files.length) await put("shared", { text, files });
+      if (new URL(req.referrer).origin !== self.location.origin) return true;
     } catch {
-      // Nothing readable was shared: open the app as it is.
+      return true;
     }
+  }
+  return false;
+}
+
+async function share(req) {
+  if (req.method !== "POST" || fromAnotherSite(req)) return Response.redirect("/", 303);
+  try {
+    const form = await req.formData();
+    const text = ["title", "text", "url"]
+      .map((k) => form.get(k))
+      .filter((v) => typeof v === "string" && v.trim())
+      .join(" ")
+      .slice(0, 4000);
+    const waiting = [];
+    for (const f of form.getAll("file")) {
+      if (typeof f === "string" || f.size > 5_000_000) continue;
+      waiting.push({ name: f.name || "shared", text: await f.text() });
+    }
+    // Files wait for the person: the app shows them and adds them only when asked. The text goes to the box,
+    // where nothing happens until the person sends it.
+    if (text || waiting.length) await put("shared", { text, waiting, at: Date.now() });
+  } catch {
+    // Nothing readable was shared: open the app as it is.
   }
   return Response.redirect("/?shared", 303);
 }

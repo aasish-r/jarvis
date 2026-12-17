@@ -135,8 +135,14 @@ function monthly(list: { name: string; amount: number; on: Day; fact: Fact }[]):
   return out;
 }
 
-/** The day of the month, read so that 30 Nov and 1 Jan are two days apart, not 29. */
+/** The day of the month, read so that 30 Nov and 1 Jan are two days apart, not 29. Money that lands on the same
+ *  date each month keeps that date: the 28th of October and of November is the 28th. */
 function monthDay(days: Day[], late: boolean): number | null {
+  const doms = days.map((d) => Number(d.slice(8, 10)));
+  const dlo = Math.min(...doms);
+  const dhi = Math.max(...doms);
+  // Every one in the month's first 28 days and close together: the dates themselves say the day.
+  if (dhi <= 28 && dhi - dlo <= 6) return late ? dhi : dlo;
   const offs = days.map((d) => {
     const n = num(d);
     const dom = Number(d.slice(8, 10));

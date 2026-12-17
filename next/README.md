@@ -26,32 +26,54 @@ npm run deploy
 
 One screen of weeks, one box to say anything (`apps/web/src/app/App.tsx`).
 
-- **First visit** opens Meera's made-up weeks: "Meera wants to go to Goa. Put it on a weekend." Once she has
-  seen what it takes, "Now yours." starts the person's own: what they want, when, then what else is coming
-  (say it, connect Google, drop a file). Coming back opens their weeks at once.
-- **The box** reads on the device (`reading`'s `readHere`) and the blocks fly from the words into the weeks.
-  When the device can't read it, the person sees the exact covered copy, can cover or uncover any word, and
-  only "Ask Claude" sends it. That needs the invite link (`#code=…`, kept on the device). Without Claude they
-  place it by hand. Each item keeps the copy that left for it.
+- **First visit** opens Meera's made-up weeks, said first in so many words ("An example", "Meera is made up"):
+  "Meera wants to go to Goa. Put it on a weekend." Yes can be undone with a tap, and "Start mine" is always at
+  the top. Starting asks what they want, when, then what else is coming (say it, connect Google, drop a file).
+  Coming back opens their weeks at once, with one quiet line when something in the next two weeks is worth
+  knowing (two wants on one day, a plan that lost its place, a bill that won't clear before payday), and none
+  when nothing is.
+- **The box** reads on the device (`reading`'s `readHere`) and the blocks fly from the words into the weeks. The
+  line at the top says what was understood, with its day ("Friend wedding in kochi, Sat 23 Jan."), so nothing
+  typed goes in unseen. A price with no day (a scooter) waits in the tray with its price; a tap shows what the
+  money says. When the device can't read it and Claude can really be asked (the invite link, `#code=…`, and the
+  server offering it), the person sees the exact covered copy, can cover any word, and only "Ask Claude" sends
+  it. Otherwise no copy is shown: "I couldn't place that. Put it on a day yourself?", with the words ready to
+  edit and the weeks open to tap.
+- **The weeks**: tap a block to change or remove it. A week's date, or a block too small for its name, opens that
+  week in place, a line a day with names and hours. A yes tried and not yet answered, and anything waiting for
+  "When?", survive a reload.
 - **Money** appears only when a yes has a price, and asks for the one missing figure (bank, pay, a usual week).
   Prices are in the person's currency, guessed from the browser's region; India first.
 - **Mail and calendar** are read in the browser with a read-only Google token held in memory
   (`apps/web/src/google`). It reports what it looked at and what told it something, and asks about what it
-  wasn't sure of, one at a time. Calendars, statements and saved mail can be dropped in instead. Without a
-  Google client id the app offers files only.
+  wasn't sure of, one at a time. Calendars, statements and saved mail can be picked instead. Without a Google
+  client id the app offers files only. Files that come from outside (dropped on the page, or shared from another
+  app) are read here and shown first; they join only with "Add it".
 - **Storage** is one record in IndexedDB (`app/db.ts`, `app/saved.ts`). Every change can be undone (Undo,
-  Ctrl+Z). "Keep these weeks" locks them into the vault and shows a code, a QR and a link; opening the link
-  on another device opens the same weeks and keeps both in step.
-- **"What leaves this device"** is built from what the app really did: each sentence sent to Claude, the
-  keep, what was read from Google or files. "Save a copy", "Open a copy", and "Delete everything" (the
-  browser's copy and the kept one).
+  Ctrl+Z). "Keep these weeks" locks them into the vault and shows a code, a QR and a link. A link or a typed code
+  never opens weeks by itself: it shows what is inside ("Weeks with 14 things, last changed today"), says that
+  whoever has the link sees everything, and asks "Are these yours?". This device's own things go along only if
+  the person chooses "Bring my … too", and a keep the device already has is replaced only with its code on
+  screen. A link that can't open says why, on any device.
+- **"What leaves this device"** is built from what the app really did: each sentence sent to Claude, recorded as
+  it leaves with what came of it (used, nothing found, not used, stopped by our server, no answer), the keep and
+  where amounts are, and each time Google or a file was read. "Save a copy", "Open a copy", and "Delete
+  everything" (the browser's copy and the kept one; from its first moment nothing is saved again, and it waits
+  until the browser has deleted the database).
 - **Installable**: `public/manifest.webmanifest`, icons drawn from day blocks, and `public/sw.js`, which opens
   the app offline and takes Android shares. A share is a POST to `/share` that only the service worker reads;
-  it keeps the text in IndexedDB and opens the app with it in the box. The Worker never reads its body.
+  it refuses one that shows it came from a page on another site, keeps the text and any files in IndexedDB as
+  waiting (`waiting`), and opens the app with the text in the box and the files shown, not added. The Worker
+  never reads its body.
 
 Local try-out: `npm run build`, then
 `npx wrangler dev --cwd apps/web --port 8787 --var INVITE_CODES:test`. Add `?today=2026-12-17` to fix the
 date and `?theme=dark` to force a theme.
+
+The journeys (`npm run e2e`) expect that server on port 8802 (or `E2E_URL`). An invite may make only ten keeps a
+day and the journeys make more, so give the server several invites and the journeys the same list:
+`--var INVITE_CODES:test,j1,…,j15` with `E2E_INVITES=test,j1,…,j15`. Start from an empty `--persist-to` folder
+(`E2E_STATE` points the journeys at it).
 
 ## Promises the code must keep
 
@@ -60,5 +82,6 @@ date and `?theme=dark` to force a theme.
 3. The person can see the exact copy of anything sent to Claude.
 4. The server cannot read a kept record or reset a lost key.
 5. Nothing anyone writes is logged.
-6. The page can talk only to us and to Google's read APIs (`worker/headers.ts`).
+6. The page can talk only to us and to the Google addresses it reads mail and calendars from (`worker/headers.ts`).
+   The browser can't tell a read from a write at those addresses, so this holds because no script but ours runs.
 7. A blank day means "nothing I know of", never "free".

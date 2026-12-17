@@ -154,3 +154,42 @@ test.describe("AC4: nothing in the way, and a blank day is never free", () => {
     await expect(sheet(page)).not.toContainText(/\d+\s?%|score|streak|odds|chance|you should|you must/i);
   });
 });
+
+test.describe("the example, and reading a week", () => {
+  test("the first words say it is an example, and “Start mine” is always in sight", async ({ page }) => {
+    const first = (await page.locator(".ws-top").innerText()).split(/\s+/).slice(0, 5).join(" ");
+    expect(first.toLowerCase()).toContain("example");
+    await expect(page.getByRole("button", { name: "Start mine" })).toBeVisible();
+    await tapOn(page, "goa", "2027-01-16");
+    await expect(page.getByRole("button", { name: "Start mine" })).toBeVisible();
+    await yes(page).click();
+    await expect(page.getByRole("button", { name: "Start mine" })).toBeVisible();
+  });
+
+  test("a tap on a week’s date opens it in place, every name readable, and a tap closes it", async ({ page }) => {
+    const week = page.getByRole("button", { name: "Week of 4 Jan" });
+    await week.click();
+    await expect(week).toHaveAttribute("aria-expanded", "true");
+    const days = page.locator(".wk-days");
+    await expect(days).toContainText("Mon 4");
+    await expect(days).toContainText("Kiln install");
+    await expect(days).toContainText("Sun 10");
+    await days.click({ position: { x: 4, y: 4 } });
+    await expect(page.locator(".wk-days")).toHaveCount(0);
+  });
+
+  test("a block too small for its name opens its week, where the name can be read", async ({ page }) => {
+    await page.locator("button.wk-box:not(.wk-named)").first().click();
+    await expect(page.locator(".wk-days")).toBeVisible();
+    await expect(page.locator(".wk-days .wk-name").first()).not.toBeEmpty();
+  });
+
+  test("by keyboard, the weeks can be reached and a week opened and closed again", async ({ page }) => {
+    const week = page.getByRole("button", { name: "Week of 4 Jan" });
+    await week.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.locator(".wk-days")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".wk-days")).toHaveCount(0);
+  });
+});

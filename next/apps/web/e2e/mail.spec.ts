@@ -324,7 +324,9 @@ test.describe("AC6 and AC8: Google, read in the browser", () => {
     await connect(page);
     await seeMyWeeks(page);
     await page.getByRole("button", { name: "What leaves this device" }).click();
-    await expect(sheet(page)).toContainText("Mail and calendar came from Google into this browser only.");
+    // Built from what was really read: where it came from, where it was read, and how much.
+    await expect(sheet(page)).toContainText("Mail and calendar from Google, read in this browser");
+    await expect(sheet(page)).toContainText("None of it was sent on.");
     await expect(sheet(page)).toContainText("Only facts were kept, never messages.");
   });
 
@@ -508,11 +510,75 @@ test.describe("AC6: files read on the device", () => {
   test("a file that is not a calendar, a statement or mail says so and changes nothing", async ({ page }) => {
     await open(page);
     await ownWeeks(page);
-    const before = (await savedWhen(page))?.items.length;
+    // Once the half marathon is really saved, so the count is not taken before the save.
+    const before = (await savedWhen(page, (r) => r.items.length > 0))?.items.length;
     await drop(page, [{ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("buy milk\nring Ravi\n") }]);
     await expect(sheet(page)).toContainText(/Nothing I could use|couldn’t|can’t/i, { timeout: 15_000 });
     await page.getByRole("button", { name: /See my weeks|Close/ }).click();
     expect((await savedWhen(page))?.items.length).toBe(before);
+  });
+
+  /** What the service worker leaves after a share: the text for the box, and the files waiting to be seen. */
+  async function shareIn(page: Page, files: { name: string; text: string }[]) {
+    await page.evaluate(
+      (waiting) =>
+        new Promise<void>((resolve, reject) => {
+          const req = indexedDB.open("jarvis", 1);
+          req.onupgradeneeded = () => req.result.createObjectStore("kv");
+          req.onsuccess = () => {
+            const tx = req.result.transaction("kv", "readwrite");
+            tx.objectStore("kv").put({ text: "", waiting, at: Date.now() }, "shared");
+            tx.oncomplete = () => {
+              req.result.close();
+              resolve();
+            };
+            tx.onerror = () => reject(tx.error);
+          };
+        }),
+      files,
+    );
+    await page.goto(`/?today=2026-12-17&shared`);
+  }
+
+  test("files shared in from outside are shown first, and “Not now” adds nothing", async ({ page }) => {
+    await open(page);
+    await ownWeeks(page);
+    const before = (await savedWhen(page, (r) => r.items.length > 0))?.items.length;
+    await shareIn(page, [{ name: "family.ics", text: ICS }]);
+    await expect(page.getByRole("heading", { name: "Shared with Jarvis: family.ics" })).toBeVisible();
+    await expect(sheet(page)).toContainText("Cousin’s wedding");
+    await expect(sheet(page)).toContainText("Nothing joins your weeks unless you add it.");
+    expect((await pieces(page)).some((l) => /^Cousin’s wedding/.test(l))).toBe(false);
+    await sheet(page).getByRole("button", { name: "Not now" }).click();
+    await page.waitForTimeout(400);
+    expect((await savedWhen(page))?.items.length).toBe(before);
+    expect((await pieces(page)).some((l) => /^Cousin’s wedding/.test(l))).toBe(false);
+  });
+
+  test("files shared in are added only with “Add it”", async ({ page }) => {
+    await open(page);
+    await ownWeeks(page);
+    await shareIn(page, [{ name: "family.ics", text: ICS }]);
+    await sheet(page).getByRole("button", { name: "Add it" }).click();
+    await page.getByRole("button", { name: "See my weeks" }).click({ timeout: 15_000 });
+    await expect(page.getByLabel(/^Cousin’s wedding, 23 to 24 Jan/)).toBeVisible();
+  });
+
+  test("a file dropped on the page waits to be added, even on the first visit", async ({ page }) => {
+    await open(page);
+    await expect(page.locator("[data-tray=goa]")).toBeVisible();
+    await page.evaluate((text) => {
+      const dt = new DataTransfer();
+      dt.items.add(new File([text], "family.ics", { type: "text/calendar" }));
+      window.dispatchEvent(new DragEvent("drop", { dataTransfer: dt, cancelable: true }));
+    }, ICS);
+    await expect(page.getByRole("heading", { name: "Dropped here: family.ics" })).toBeVisible();
+    // Still Meera's example until the person says yes.
+    await expect(page.getByRole("heading", { name: "Meera’s weeks" })).toBeVisible();
+    await sheet(page).getByRole("button", { name: "Add it" }).click();
+    await expect(page.getByRole("heading", { name: "Your weeks" })).toBeVisible({ timeout: 15_000 });
+    await page.getByRole("button", { name: "See my weeks" }).click({ timeout: 15_000 });
+    await expect(page.getByLabel(/^Dentist, Thursday 14 January/)).toBeVisible();
   });
 
   test("dropping a file on the page first-visit also reads it, and starts the person’s own weeks", async ({ page }) => {

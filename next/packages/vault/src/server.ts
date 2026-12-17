@@ -41,7 +41,16 @@ export interface KeepHost {
   /** Forget everything: tables, rows and the alarm. */
   deleteAll(): Promise<unknown>;
   now?: () => number;
+  /** Wrong invites from the address this request came from, counted for minutes. Absent: not counted. */
+  guard?: (req: Request) => { blocked(): Promise<boolean>; missed(): Promise<void> };
+  /** Count one keep made with this invite code. "today" or "ever" when its daily or total cap is used up. */
+  admit?: (invite: string) => Promise<"ok" | "today" | "ever">;
 }
+
+/** Invite codes shorter than this are refused unless the request is to localhost: they could be guessed. */
+export const MIN_INVITE = 16;
+const LOCAL = new Set(["localhost", "127.0.0.1", "[::1]"]);
+export const isLocal = (url: string): boolean => LOCAL.has(new URL(url).hostname);
 
 export interface KeepServer {
   fetch(req: Request): Promise<Response>;
@@ -60,17 +69,18 @@ function decodedSize(b64: string): number {
   return Math.floor((b64.length * 3) / 4);
 }
 
-async function inviteOk(given: unknown, list: string | undefined): Promise<boolean> {
+/** The invite code that matches, or null. Codes shorter than `MIN_INVITE` match only on localhost. */
+async function inviteOk(given: unknown, list: string | undefined, local: boolean): Promise<string | null> {
   const codes = (list ?? "")
     .split(",")
     .map((c) => c.trim())
-    .filter(Boolean);
-  if (typeof given !== "string" || codes.length === 0) return false;
+    .filter((c) => c && (local || c.length >= MIN_INVITE));
+  if (typeof given !== "string" || codes.length === 0) return null;
   // Compare hashes so neither the length nor the first wrong character shows in the timing.
   const g = await sha256(utf8(given));
-  let hit = 0;
-  for (const c of codes) hit |= Number(sameBytes(g, await sha256(utf8(c))));
-  return hit === 1;
+  let hit: string | null = null;
+  for (const c of codes) if (sameBytes(g, await sha256(utf8(c)))) hit = c;
+  return hit;
 }
 
 /** The body, or null as soon as it passes `cap` bytes, without reading the rest. */
@@ -130,9 +140,16 @@ export function createKeepServer(host: KeepHost): KeepServer {
   const meta = (k: string): string | null => rows<{ v: string }>("SELECT v FROM meta WHERE k = ?", k)[0]?.v ?? null;
   const setMeta = (k: string, v: Value) => sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES (?, ?)", k, v);
   // Reading sqlite_master writes nothing, so a guessed vault id never leaves a trace behind.
-  const exists = () =>
-    rows<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'meta'").length > 0 &&
-    meta("key") !== null;
+  const table = (name: string) =>
+    rows<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?", name).length > 0;
+  const exists = () => table("meta") && meta("key") !== null;
+  /** A nonce this vault has seen, even if it was deleted since: a deleted keep keeps its nonces for minutes. */
+  const replayed = (nonce: string) =>
+    table("seen") &&
+    rows("SELECT nonce FROM seen WHERE nonce = ? AND at >= ?", nonce, now() - 2 * WINDOW_MS).length > 0;
+  /** When this vault was deleted, if it was in the last few minutes. */
+  const deletedAt = (): number | null =>
+    table("gone") ? Number(rows<{ at: number }>("SELECT at FROM gone")[0]?.at ?? 0) : null;
 
   function make(vault: string, key: string, at: number) {
     sql.exec("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)");
@@ -141,6 +158,7 @@ export function createKeepServer(host: KeepHost): KeepServer {
     );
     sql.exec("CREATE INDEX IF NOT EXISTS records_seq ON records (seq)");
     sql.exec("CREATE TABLE IF NOT EXISTS seen (nonce TEXT PRIMARY KEY, at INTEGER NOT NULL)");
+    sql.exec("DROP TABLE IF EXISTS gone");
     setMeta("vault", vault);
     setMeta("key", key);
     setMeta("seq", 0);
@@ -209,9 +227,22 @@ export function createKeepServer(host: KeepHost): KeepServer {
     if (Math.abs(at - proof.ts) > WINDOW_MS) return json(401, { error: "clock", now: at });
 
     if (!had) {
-      if (!(await inviteOk((parsed as { invite?: unknown })?.invite, host.invites()))) {
+      // A keep deleted minutes ago keeps its nonces and the time it went, so a create played again, or one
+      // signed before the delete, brings nothing back.
+      const gone = deletedAt();
+      if (replayed(proof.nonce) || (gone !== null && proof.ts <= gone)) return unknown();
+      const given = (parsed as { invite?: unknown })?.invite;
+      const guard = typeof given === "string" ? host.guard?.(req) : undefined;
+      // Too many wrong invites from this address lately: wait, whatever this one is, so guessing gets nowhere.
+      if (guard && (await guard.blocked())) return json(429, { error: "busy" });
+      const invite = await inviteOk(given, host.invites(), isLocal(req.url));
+      if (!invite) {
+        await guard?.missed();
         return json(403, { error: "invite" });
       }
+      const admitted = host.admit ? await host.admit(invite) : "ok";
+      if (admitted === "today") return json(429, { error: "busy" });
+      if (admitted === "ever") return json(403, { error: "invite" });
       host.transaction(() => {
         make(vault, (parsed as { key: string }).key, at);
         sql.exec("INSERT INTO seen (nonce, at) VALUES (?, ?)", proof.nonce, at);
@@ -221,9 +252,20 @@ export function createKeepServer(host: KeepHost): KeepServer {
     }
 
     if (route === "DELETE vault") {
-      // A replayed delete finds nothing to delete, so it needs no nonce check of its own.
-      if (rows("SELECT nonce FROM seen WHERE nonce = ?", proof.nonce).length > 0) return unknown();
-      await host.deleteAll();
+      // Records, key and meta go at once. What stays, for a few minutes, is a tombstone: the time of the
+      // delete and the nonces already seen, so neither this delete nor an earlier create can be played again.
+      const done = host.transaction(() => {
+        sql.exec("DELETE FROM seen WHERE at < ?", at - 2 * WINDOW_MS);
+        if (rows("SELECT nonce FROM seen WHERE nonce = ?", proof.nonce).length > 0) return false;
+        sql.exec("INSERT INTO seen (nonce, at) VALUES (?, ?)", proof.nonce, at);
+        sql.exec("DROP TABLE IF EXISTS records");
+        sql.exec("DROP TABLE IF EXISTS meta");
+        sql.exec("CREATE TABLE IF NOT EXISTS gone (at INTEGER NOT NULL)");
+        sql.exec("INSERT INTO gone (at) VALUES (?)", at);
+        return true;
+      });
+      if (!done) return unknown();
+      await host.setAlarm(at + 2 * WINDOW_MS);
       return json(200, { ok: true });
     }
 
@@ -326,6 +368,7 @@ export function createKeepServer(host: KeepHost): KeepServer {
     },
     async alarm() {
       const at = now();
+      // A tombstone goes once the window a replay could use has passed; an unused keep after a year.
       const touched = exists() ? Number(meta("touched") ?? 0) : 0;
       if (at - touched >= LIMITS.idle) {
         await host.deleteAll();

@@ -6,7 +6,7 @@ import { type Figure, rupees } from "./money.ts";
 import { cityOf } from "./places.ts";
 import { readMarkup } from "./schema.ts";
 import { type Sender, senderOf, whoSent } from "./senders.ts";
-import { body, domainOf, forwarded, isOtp, nameCase, normalize, sentences } from "./text.ts";
+import { body, domainOf, forwarded, isOtp, nameCase, normalize, payeeWords, sentences } from "./text.ts";
 import type { Fact, Letter } from "./types.ts";
 import { addDays, dates, within } from "./when.ts";
 
@@ -174,7 +174,7 @@ function cleanName(raw: string): string {
     .replace(/[\s,;:.\-/|]+$/, "")
     .trim();
   if (!/[a-z]/i.test(s) || s.length > 50) return "";
-  return nameCase(s);
+  return payeeWords(s);
 }
 
 const SELF =

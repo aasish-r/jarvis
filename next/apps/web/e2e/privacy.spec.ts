@@ -1,7 +1,7 @@
 // AC7: a sentence that goes to Claude leaves with amounts, names and numbers hidden, and the person sees the
 // exact copy before anything is sent. /api/read is answered by the test, so nothing reaches Claude.
 import { expect, type Page, type Route, test } from "@playwright/test";
-import { open, savedWhen, say, sayBox, startOwn, watch } from "./support.ts";
+import { lastInvite, open, savedWhen, say, sayBox, startOwn, watch } from "./support.ts";
 
 /** A sentence the device cannot read, full of private details. All of them are invented. */
 const SENTENCE = "Thinking of guitar lessons with Ravi Menon in Indiranagar, ₹4500 a month, call 98450 12345";
@@ -61,7 +61,7 @@ test.describe("AC7: what leaves, and the copy that shows it", () => {
 
     await say(page, SENTENCE);
     const copy = page.locator(".say-copy");
-    await expect(copy).toContainText("I can’t read that here. This is what Claude would see:");
+    await expect(copy).toContainText("Claude can help. This is all it would see:");
     // The screen already shows the covered words, and nothing has been sent.
     for (const s of SECRETS) await expect(copy).not.toContainText(s);
     expect(sent).toHaveLength(0);
@@ -77,7 +77,7 @@ test.describe("AC7: what leaves, and the copy that shows it", () => {
     expect(sent[0]?.text).toBe(exact);
     const wire = JSON.stringify(sent[0]);
     for (const s of SECRETS) expect(wire).not.toContain(s);
-    expect(sent[0]?.code).toBe("test");
+    expect(sent[0]?.code).toBe(lastInvite());
     // Nothing else went out beside the sentence: no cookies, nothing about the weeks but their covered names.
     const post = net.api().find((s) => s.url.pathname === "/api/read");
     expect(post?.headers.cookie).toBeUndefined();
@@ -155,7 +155,7 @@ test.describe("AC7: what leaves, and the copy that shows it", () => {
     await expect(page.getByLabel(/^Guitar lessons with Ravi Menon, /).first()).toBeVisible();
     await page.getByRole("button", { name: "What leaves this device" }).click();
     const leaves = page.locator(".ws-sheet");
-    await expect(leaves).toContainText("One sentence went to Claude, covered as you saw it.");
+    await expect(leaves).toContainText("One sentence left for Claude, covered as you saw it.");
     await leaves.getByRole("button", { name: "See exactly what" }).click();
     await expect(leaves.locator(".sent-text")).toContainText("Thinking of guitar lessons with name in place");
     for (const s of SECRETS) await expect(leaves.locator(".sent")).not.toContainText(s);
@@ -176,25 +176,29 @@ test.describe("AC7: what leaves, and the copy that shows it", () => {
     await expect(page.getByText("Nothing you typed has gone to Claude.")).toBeVisible();
   });
 
+  // When Claude can't be asked, a copy that can't be sent is never shown: the words go in, ready to place by hand.
   test("without an invite link Claude is not asked, and the words go in by hand", async ({ page }) => {
     const sent = await claudeOn(page);
     await open(page, { config: { claude: true } });
     await startOwn(page);
     await say(page, SENTENCE);
+    await expect(page.locator(".say-copy")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Ask Claude" })).toHaveCount(0);
-    await expect(page.locator(".say-copy")).toContainText("Asking Claude needs an invite link");
-    await page.getByRole("button", { name: "Place it myself" }).click();
+    await expect(page.getByRole("heading", { name: "I couldn’t place that. Put it on a day yourself?" })).toBeVisible();
+    await expect(page.getByLabel("Name")).toHaveValue(/^Thinking of guitar lessons/);
     expect(sent).toHaveLength(0);
-    await expect(page.getByRole("heading", { name: "When?" })).toBeVisible();
   });
 
-  test("when Claude is not switched on, the person is told and nothing is sent", async ({ page }) => {
+  test("when Claude is not switched on, nothing is shown that can’t be sent, and nothing is sent", async ({ page }) => {
     const sent = await claudeOn(page);
     await open(page, { invite: true });
     await startOwn(page);
     await say(page, SENTENCE);
-    await expect(page.locator(".say-copy")).toContainText("Claude isn’t switched on here yet");
-    await expect(page.getByRole("button", { name: "Ask Claude" })).toHaveCount(0);
+    await expect(page.locator(".say-copy")).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "I couldn’t place that. Put it on a day yourself?" })).toBeVisible();
+    // The weeks are open to tap: a day placed by hand puts it there.
+    await page.getByRole("button", { name: /^Wednesday 20 January/ }).click();
+    await expect(page.getByLabel(/^Thinking of guitar lessons/).first()).toBeVisible();
     expect(sent).toHaveLength(0);
   });
 
@@ -217,6 +221,37 @@ test.describe("AC7: what leaves, and the copy that shows it", () => {
       await expect(page.getByRole("button", { name: "Place it myself" })).toBeVisible();
     });
   }
+
+  test("a send that gets no answer is still listed as having left, with what came of it", async ({ page }) => {
+    await claudeOn(page, (route) => route.fulfill({ status: 503, json: { error: "unavailable" } }));
+    await open(page, { invite: true, config: { claude: true } });
+    await startOwn(page);
+    await say(page, SENTENCE);
+    await page.getByRole("button", { name: "Ask Claude" }).click();
+    await expect(page.getByRole("alert")).toContainText("Claude didn’t answer.");
+    await page.getByRole("button", { name: "Change the words" }).click();
+    await page.getByRole("button", { name: "What leaves this device" }).click();
+    const leaves = page.locator(".ws-sheet");
+    await expect(leaves).toContainText("One sentence left for Claude, covered as you saw it.");
+    await leaves.getByRole("button", { name: "See exactly what" }).click();
+    await expect(leaves).toContainText("No answer came back.");
+    for (const s of SECRETS) await expect(leaves.locator(".sent")).not.toContainText(s);
+    const rec = await savedWhen(page, (r) => r.sent.length > 0);
+    expect(rec?.sent).toHaveLength(1);
+  });
+
+  test("an answer Claude read but that wasn’t used is listed as such", async ({ page }) => {
+    await claudeOn(page, (route) => route.fulfill({ status: 502, json: { error: "unreadable" } }));
+    await open(page, { invite: true, config: { claude: true } });
+    await startOwn(page);
+    await say(page, SENTENCE);
+    await page.getByRole("button", { name: "Ask Claude" }).click();
+    await expect(page.getByRole("alert")).toContainText("didn’t make sense");
+    await page.getByRole("button", { name: "Change the words" }).click();
+    await page.getByRole("button", { name: "What leaves this device" }).click();
+    await page.locator(".ws-sheet").getByRole("button", { name: "See exactly what" }).click();
+    await expect(page.locator(".ws-sheet")).toContainText("Claude answered, but I didn’t use it.");
+  });
 
   test("an answer that breaks the promised shape is thrown away, not used", async ({ page }) => {
     await claudeOn(page, (route) => route.fulfill({ json: { items: [{ title: "Ravi’s number is 98450 12345" }] } }));
@@ -267,7 +302,10 @@ test.describe("AC7: what leaves, and the copy that shows it", () => {
     expect(blocked).toBe(true);
     const header = await page.request.get("/");
     const csp = header.headers()["content-security-policy"] ?? "";
-    expect(csp).toContain("connect-src 'self' https://gmail.googleapis.com https://www.googleapis.com");
+    // Only the three Google addresses the app reads from, not the whole of either host.
+    expect(csp).toContain(
+      "connect-src 'self' https://www.googleapis.com/calendar/v3/calendars/primary/events https://gmail.googleapis.com/gmail/v1/users/me/messages https://gmail.googleapis.com/gmail/v1/users/me/messages/;",
+    );
     expect(csp).toContain("default-src 'none'");
     expect(header.headers()["referrer-policy"]).toBe("no-referrer");
   });

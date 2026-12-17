@@ -1,16 +1,27 @@
 // Keeping the weeks: locked on this device with a code only the person holds, then kept on our server.
 // The code, a QR and a link open the same weeks anywhere. Nothing here can reset a lost code.
+//
+// A link or a typed code never opens weeks by itself: what is inside is shown first, and the person says whether
+// they are theirs. This device's own things go along only if the person chooses it, and a keep this device
+// already has is never replaced without its code on screen.
 
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { CODE_PROBLEM, checkCode, type KeepStatus, qr, qrPath, WARNING_TEXT } from "vault";
 import { Button } from "../ui/Button.tsx";
+import { Chip } from "../ui/Chip.tsx";
 import { Field } from "../ui/Field.tsx";
 import { Sheet } from "../ui/Sheet.tsx";
 
 export type KeepView =
   | { kind: "off"; error?: string }
-  | { kind: "join"; code: string; error?: string }
   | { kind: "busy"; words: string }
+  /** A link or code that didn't open, and why. */
+  | { kind: "failed"; words: string }
+  /**
+   * What a link or code holds, before anything joins: how many things and when they last changed. `mine`: things on
+   * this device now. `own`: the code of a different keep this device already has.
+   */
+  | { kind: "look"; code: string; things: number; changedAt: number | null; mine: number; own: string | null }
   | { kind: "on"; code: string; link: string; status: KeepStatus };
 
 function ago(ms: number | null): string {
@@ -23,12 +34,34 @@ function ago(ms: number | null): string {
   return h < 24 ? `${h} h ago` : new Date(ms).toLocaleDateString(undefined, { day: "numeric", month: "short" });
 }
 
+/** "today", "yesterday", "on 12 Dec". */
+function changedWords(ms: number | null): string {
+  if (ms == null) return "";
+  const d = new Date(ms);
+  const day = (x: Date) => x.toDateString();
+  const now = new Date();
+  if (day(d) === day(now)) return ", last changed today";
+  if (day(d) === day(new Date(now.getTime() - 86_400_000))) return ", last changed yesterday";
+  return `, last changed ${d.toLocaleDateString("en-GB", { day: "numeric", month: "short" })}`;
+}
+
+const things = (n: number) => (n === 1 ? "1 thing" : `${n} things`);
+
+/** A code in groups of four, as it is written down. */
+/** A code in fours, for reading aloud or writing down; any dashes it came with are dropped first. */
+const bare = (code: string) => code.replace(/[^0-9A-Za-z]/g, "");
+const grouped = (code: string) =>
+  bare(code)
+    .match(/.{1,4}/g)
+    ?.join(" ") ?? code;
+
 export function KeepPanel({
   view,
   canMake,
   onMake,
+  onLook,
   onOpen,
-  onJoin,
+  onSaveCopy,
   onClose,
   onClearWarning,
 }: {
@@ -36,8 +69,11 @@ export function KeepPanel({
   /** An invite came with the link: a new keep can be made. */
   canMake: boolean;
   onMake: () => void;
-  onOpen: (code: string) => void;
-  onJoin: (yes: boolean) => void;
+  /** A typed code: look inside first. */
+  onLook: (code: string) => void;
+  /** These are the person's weeks: open them here, with this device's own things or without. */
+  onOpen: (code: string, bring: boolean) => void;
+  onSaveCopy: () => void;
   onClose: () => void;
   onClearWarning: () => void;
 }) {
@@ -49,23 +85,18 @@ export function KeepPanel({
         </div>
       </Sheet>
     );
-  if (view.kind === "join")
+  if (view.kind === "failed")
     return (
-      <Sheet title="Open the kept weeks here?">
-        <p>What’s already on this device joins them, and both stay in step from now on.</p>
-        {view.error && (
-          <p className="say-error" role="alert">
-            {view.error}
-          </p>
-        )}
+      <Sheet title="That didn’t open">
+        <p role="alert">{view.words}</p>
         <div className="j-sheet__actions">
-          <Button look="solid" wide onClick={() => onJoin(true)}>
-            Open them
+          <Button look="solid" wide onClick={onClose}>
+            Close
           </Button>
-          <Button onClick={() => onJoin(false)}>Not now</Button>
         </div>
       </Sheet>
     );
+  if (view.kind === "look") return <Look view={view} onOpen={onOpen} onSaveCopy={onSaveCopy} onClose={onClose} />;
   if (view.kind === "on" && view.status.warning === "missing")
     return (
       <Sheet title="This keep is gone">
@@ -84,7 +115,71 @@ export function KeepPanel({
       </Sheet>
     );
   if (view.kind === "on") return <Kept view={view} onClose={onClose} onClearWarning={onClearWarning} />;
-  return <Off error={view.error} canMake={canMake} onMake={onMake} onOpen={onOpen} onClose={onClose} />;
+  return <Off error={view.error} canMake={canMake} onMake={onMake} onOpen={onLook} onClose={onClose} />;
+}
+
+/** What a link holds, and the one question: are these yours? */
+function Look({
+  view,
+  onOpen,
+  onSaveCopy,
+  onClose,
+}: {
+  view: Extract<KeepView, { kind: "look" }>;
+  onOpen: (code: string, bring: boolean) => void;
+  onSaveCopy: () => void;
+  onClose: () => void;
+}) {
+  const [bring, setBring] = useState(false);
+  const id = useId();
+  return (
+    <Sheet title="Are these yours?" aria-describedby={id}>
+      <p className="keep-look" id={id}>
+        {view.things
+          ? `Weeks with ${things(view.things)}${changedWords(view.changedAt)}.`
+          : "Weeks with nothing in them yet."}
+      </p>
+      <p className="try-quiet">Whoever has this link sees everything in them, and anything added.</p>
+      {view.own && (
+        <div className="keep-other">
+          <p>
+            This device keeps its own weeks under another code. Write it down first, or they can’t be opened here again:
+          </p>
+          <p className="keep-code">
+            <span aria-hidden="true">{grouped(view.own)}</span>
+            <span className="j-hidden">{`Its code: ${bare(view.own).split("").join(" ")}`}</span>
+          </p>
+        </div>
+      )}
+      {view.mine > 0 && (
+        <div className="keep-bring">
+          <Chip pressed={bring} onClick={() => setBring((b) => !b)}>
+            {`Bring my ${things(view.mine)} too`}
+          </Chip>
+          {bring ? (
+            <p className="try-quiet">Whoever has the link will see them too.</p>
+          ) : view.own ? (
+            <p className="try-quiet">
+              {view.mine === 1 ? "Your 1 thing here stays" : `Your ${things(view.mine)} here stay`} in your own keep.
+            </p>
+          ) : (
+            <p className="try-quiet">
+              Your {things(view.mine)} here will be replaced.{" "}
+              <Button look="quiet" className="keep-save" onClick={onSaveCopy}>
+                Save a copy first
+              </Button>
+            </p>
+          )}
+        </div>
+      )}
+      <div className="j-sheet__actions">
+        <Button look="solid" wide onClick={() => onOpen(view.code, bring)}>
+          Yes, open them
+        </Button>
+        <Button onClick={onClose}>No</Button>
+      </div>
+    </Sheet>
+  );
 }
 
 function Off({

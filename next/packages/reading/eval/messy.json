@@ -1,0 +1,600 @@
+{
+  "about": "Messy typing, written before the reader was changed for it and run once untouched first: abbreviations, plurals, typos in month and day names and in common words. An empty expect means the right answer is to decline. Invented people and places.",
+  "today": "2026-12-17",
+  "items": [
+    {
+      "id": "race",
+      "of": null,
+      "title": "Half marathon",
+      "when": {
+        "from": "2027-02-21"
+      },
+      "yes": true
+    },
+    {
+      "id": "shop",
+      "of": null,
+      "title": "Shop opens",
+      "when": {
+        "from": "2027-02-28"
+      },
+      "yes": true
+    }
+  ],
+  "sentences": [
+    {
+      "text": "zumba tues and thurs evenings",
+      "expect": [
+        {
+          "title": "zumba",
+          "when": {
+            "rule": {
+              "from": "2026-12-17",
+              "days": "-T-T---"
+            }
+          },
+          "hours": 1,
+          "yes": true
+        }
+      ]
+    },
+    {
+      "text": "gym 3x/week",
+      "expect": [
+        {
+          "title": "gym",
+          "when": {
+            "rule": {
+              "from": "2026-12-17",
+              "n": 3
+            }
+          },
+          "hours": 1
+        }
+      ]
+    },
+    {
+      "text": "yoga twice a week",
+      "expect": [
+        {
+          "title": "yoga",
+          "when": {
+            "rule": {
+              "from": "2026-12-17",
+              "n": 2
+            }
+          },
+          "hours": 1
+        }
+      ]
+    },
+    {
+      "text": "swim every weds",
+      "expect": [
+        {
+          "title": "swim",
+          "when": {
+            "rule": {
+              "from": "2026-12-17",
+              "days": "--W----"
+            }
+          },
+          "hours": 1
+        }
+      ]
+    },
+    {
+      "text": "tues and thurs evenings badminton",
+      "expect": [
+        {
+          "title": "badminton",
+          "when": {
+            "rule": {
+              "from": "2026-12-17",
+              "days": "-T-T---"
+            }
+          },
+          "hours": 1
+        }
+      ]
+    },
+    {
+      "text": "every other saturday hike",
+      "expect": []
+    },
+    {
+      "text": "23 jan frnd wedding in kochi",
+      "expect": [
+        {
+          "title": "wedding in kochi",
+          "when": {
+            "from": "2027-01-23"
+          },
+          "hours": null
+        }
+      ]
+    },
+    {
+      "text": "mum hospital checkup 12 jan",
+      "expect": [
+        {
+          "title": "hospital checkup",
+          "when": {
+            "from": "2027-01-12"
+          },
+          "hours": 1
+        }
+      ]
+    },
+    {
+      "text": "nite shifts some wekends",
+      "expect": [
+        {
+          "title": "shifts",
+          "when": null,
+          "ask": "when",
+          "hours": null
+        }
+      ]
+    },
+    {
+      "text": "saving for a scooter 95 thousand",
+      "expect": [
+        {
+          "title": "scooter",
+          "when": null,
+          "ask": "when",
+          "amount": -95000,
+          "hours": 0
+        }
+      ]
+    },
+    {
+      "text": "scooter 95k",
+      "expect": [
+        {
+          "title": "scooter",
+          "when": null,
+          "ask": "when",
+          "amount": -95000,
+          "hours": 0
+        }
+      ]
+    },
+    {
+      "text": "new laptop 90k",
+      "expect": [
+        {
+          "title": "laptop",
+          "when": null,
+          "ask": "when",
+          "amount": -90000,
+          "hours": 0
+        }
+      ]
+    },
+    {
+      "text": "marthon on 21 feb",
+      "expect": [
+        {
+          "title": "marathon",
+          "when": {
+            "from": "2027-02-21"
+          },
+          "hours": null
+        }
+      ]
+    },
+    {
+      "text": "dentist appt on thurs 4pm",
+      "expect": [
+        {
+          "title": "dentist",
+          "when": {
+            "from": "2026-12-24"
+          },
+          "hours": 1
+        }
+      ]
+    },
+    {
+      "text": "dinner with ravi tmrw",
+      "expect": [
+        {
+          "title": "dinner with ravi",
+          "when": {
+            "from": "2026-12-18"
+          },
+          "hours": 2
+        }
+      ]
+    },
+    {
+      "text": "goa trip 15-17 janurary",
+      "expect": [
+        {
+          "title": "goa trip",
+          "when": {
+            "from": "2027-01-15",
+            "to": "2027-01-17"
+          },
+          "hours": null
+        }
+      ]
+    },
+    {
+      "text": "bday party on 3 feburary",
+      "expect": [
+        {
+          "title": "party",
+          "when": {
+            "from": "2027-02-03"
+          },
+          "hours": 4
+        }
+      ]
+    },
+    {
+      "text": "pottery class every wensday",
+      "expect": [
+        {
+          "title": "pottery class",
+          "when": {
+            "rule": {
+              "from": "2026-12-17",
+              "days": "--W----"
+            }
+          },
+          "hours": 1
+        }
+      ]
+    },
+    {
+      "text": "run 4x a wk",
+      "expect": [
+        {
+          "title": "run",
+          "when": {
+            "rule": {
+              "from": "2026-12-17",
+              "n": 4
+            }
+          },
+          "hours": 1
+        }
+      ]
+    },
+    {
+      "text": "long runs on satuday till the race",
+      "expect": [
+        {
+          "title": "long runs",
+          "when": {
+            "rule": {
+              "from": "2026-12-17",
+              "days": "-----S-"
+            }
+          },
+          "hours": 2.5,
+          "of": "race"
+        }
+      ]
+    },
+    {
+      "text": "dad's surgery on 8 jan",
+      "expect": [
+        {
+          "title": "surgery",
+          "when": {
+            "from": "2027-01-08"
+          },
+          "hours": null
+        }
+      ]
+    },
+    {
+      "text": "frnds coming over on sat nite",
+      "expect": []
+    },
+    {
+      "text": "pay rent 22k on the 1st every month",
+      "expect": [
+        {
+          "title": "rent",
+          "when": {
+            "rule": {
+              "from": "2026-12-17",
+              "at": 1
+            }
+          },
+          "amount": -22000,
+          "hours": 0
+        }
+      ]
+    },
+    {
+      "text": "salary 85k on the 30th",
+      "expect": [
+        {
+          "title": "salary",
+          "when": {
+            "rule": {
+              "from": "2026-12-17",
+              "at": 30
+            }
+          },
+          "amount": 85000,
+          "hours": 0
+        }
+      ]
+    },
+    {
+      "text": "phone bill 799 on the 5th every month",
+      "expect": [
+        {
+          "title": "phone bill",
+          "when": {
+            "rule": {
+              "from": "2026-12-17",
+              "at": 5
+            }
+          },
+          "amount": -799,
+          "hours": 0
+        }
+      ]
+    },
+    {
+      "text": "coffee w meera fri",
+      "expect": [
+        {
+          "title": "coffee with meera",
+          "when": {
+            "from": "2026-12-18"
+          },
+          "hours": 1
+        }
+      ]
+    },
+    {
+      "text": "weekend trip to coorg nxt month",
+      "expect": [
+        {
+          "title": "trip to coorg",
+          "when": null,
+          "ask": "when",
+          "hours": null
+        }
+      ]
+    },
+    {
+      "text": "concert on dec 27th",
+      "expect": [
+        {
+          "title": "concert",
+          "when": {
+            "from": "2026-12-27"
+          },
+          "hours": 3
+        }
+      ]
+    },
+    {
+      "text": "exams from 2nd to 9th march",
+      "expect": [
+        {
+          "title": "exams",
+          "when": {
+            "from": "2027-03-02",
+            "to": "2027-03-09"
+          },
+          "hours": null
+        }
+      ]
+    },
+    {
+      "text": "visiting nani in pune 26-28 dec",
+      "expect": [
+        {
+          "title": "visiting nani in pune",
+          "when": {
+            "from": "2026-12-26",
+            "to": "2026-12-28"
+          },
+          "hours": null
+        }
+      ]
+    },
+    {
+      "text": "doc appt tues 11am",
+      "expect": [
+        {
+          "title": "doctor appointment",
+          "when": {
+            "from": "2026-12-22"
+          },
+          "hours": 1
+        }
+      ]
+    },
+    {
+      "text": "haircut sat",
+      "expect": [
+        {
+          "title": "haircut",
+          "when": {
+            "from": "2026-12-19"
+          },
+          "hours": 1
+        }
+      ]
+    },
+    {
+      "text": "lunch w/ team on wed",
+      "expect": [
+        {
+          "title": "lunch with team",
+          "when": {
+            "from": "2026-12-23"
+          },
+          "hours": 1.5
+        }
+      ]
+    },
+    {
+      "text": "maybe goa in feb",
+      "expect": [
+        {
+          "title": "goa",
+          "when": null,
+          "ask": "when",
+          "yes": false
+        }
+      ]
+    },
+    {
+      "text": "some weekends trekking",
+      "expect": [
+        {
+          "title": "trekking",
+          "when": null,
+          "ask": "when",
+          "hours": null
+        }
+      ]
+    },
+    {
+      "text": "pilates mon and weds mornings",
+      "expect": [
+        {
+          "title": "pilates",
+          "when": {
+            "rule": {
+              "from": "2026-12-17",
+              "days": "M-W----"
+            }
+          },
+          "hours": 1
+        }
+      ]
+    },
+    {
+      "text": "meera's sangeet on 9 jan nite",
+      "expect": [
+        {
+          "title": "sangeet",
+          "when": {
+            "from": "2027-01-09"
+          },
+          "hours": null
+        }
+      ]
+    },
+    {
+      "text": "car service 4 jan abt 8k",
+      "expect": [
+        {
+          "title": "car service",
+          "when": {
+            "from": "2027-01-04"
+          },
+          "amount": -8000,
+          "hours": 0
+        }
+      ]
+    },
+    {
+      "text": "flight to delhi on 2nd jan",
+      "expect": []
+    },
+    {
+      "text": "dinner fri or sat",
+      "expect": []
+    },
+    {
+      "text": "dentist on 31 feburary",
+      "expect": []
+    },
+    {
+      "text": "badminton tuesdays and thursdays 7-8pm",
+      "expect": [
+        {
+          "title": "badminton",
+          "when": {
+            "rule": {
+              "from": "2026-12-17",
+              "days": "-T-T---"
+            }
+          },
+          "hours": 1
+        }
+      ]
+    },
+    {
+      "text": "gym every mrng",
+      "expect": [
+        {
+          "title": "gym",
+          "when": {
+            "rule": {
+              "from": "2026-12-17",
+              "days": "MTWTFSS"
+            }
+          },
+          "hours": 1
+        }
+      ]
+    },
+    {
+      "text": "parents anniversary dinner 2nd jan",
+      "expect": [
+        {
+          "title": "anniversary dinner",
+          "when": {
+            "from": "2027-01-02"
+          },
+          "hours": 2
+        }
+      ]
+    },
+    {
+      "text": "movie tmrw nite",
+      "expect": [
+        {
+          "title": "movie",
+          "when": {
+            "from": "2026-12-18"
+          },
+          "hours": 3
+        }
+      ]
+    },
+    {
+      "text": "chess classes every sat",
+      "expect": [
+        {
+          "title": "chess classes",
+          "when": {
+            "rule": {
+              "from": "2026-12-17",
+              "days": "-----S-"
+            }
+          },
+          "hours": 1
+        }
+      ]
+    },
+    {
+      "text": "piano lesson weds 5pm",
+      "expect": [
+        {
+          "title": "piano lesson",
+          "when": {
+            "from": "2026-12-23"
+          },
+          "hours": 1
+        }
+      ]
+    }
+  ]
+}

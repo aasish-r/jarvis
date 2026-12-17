@@ -4,9 +4,27 @@ import type { Day, Item } from "days";
 import type { Segment } from "reading";
 import { get, set } from "./db.ts";
 
-/** One sentence that went to Claude: exactly the copy that left, placeholders and all. */
+/** What came of a sentence that left for Claude. Recorded as it leaves, then updated when the answer comes. */
+export type Outcome =
+  /** On its way: no answer yet. A page closed now leaves it at this, which is still true: it left. */
+  | "waiting"
+  /** Claude answered and it became things in the weeks. */
+  | "used"
+  /** Claude read it and found nothing to add. */
+  | "nothing"
+  /** Claude read it, but its answer broke the rules, so nothing was used. */
+  | "unused"
+  /** Our server stopped it before Claude: a wrong invite, the day's limit, too long, or something showing. */
+  | "stopped"
+  /** No answer came back. It may or may not have reached Claude. */
+  | "lost";
+
+/** One sentence that left for Claude: exactly the copy that left, placeholders and all. */
 export interface Sent {
+  /** When it left, ms. Names the entry, so the answer can find it. */
+  at?: number;
   on: Day;
+  outcome?: Outcome;
   /** The sentence as it left, stretch by stretch. No real values: only what Claude saw. */
   segments: Pick<Segment, "text" | "hidden" | "why">[];
   /** The names of the person's wants that went with it, covered the same way. */
@@ -37,6 +55,12 @@ export interface Saved {
   brought: Brought[];
   /** A keep was made or opened on this device. */
   kept?: boolean;
+  /** Typed things being weighed before they join the weeks, first one on show. A reload brings them back. */
+  queue?: Item[];
+  /** A yes put on a weekend and not yet answered: the item and the Saturday (null: a price weighed on its own). */
+  tried?: { id: string; sat: Day | null } | null;
+  /** The item waiting for "When?", and whether it is there because it couldn't be read. */
+  asking?: { id: string; unread?: boolean } | null;
 }
 
 const KEY = "saved";

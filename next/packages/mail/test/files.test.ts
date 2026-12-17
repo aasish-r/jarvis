@@ -215,6 +215,20 @@ Date,Narration,Chq./Ref.No.,Value Dt,Withdrawal Amt.,Deposit Amt.,Closing Balanc
     expect(r.facts[0]).toMatchObject({ amount: 450, where: "Ravi S" });
   });
 
+  it("names a payee in words, without the bank's codes", () => {
+    const csv = [
+      "Date,Narration,Withdrawal,Deposit,Balance",
+      "15/12/26,BIL*TATAPOWER ELECTRICITY,1800.00,,103300.00",
+      "16/12/26,POS 4111XXXX1111 LARKSPUR FOODS,640.00,,102660.00",
+      "16/12/26,UPI-RAVI S-ravi@okicici-123456789012,300.00,,102360.00",
+      "17/12/26,NEFT-HDFC0001234-MEERA IYER,,5000.00,107360.00",
+    ].join("\n");
+    const names = readStatement(csv).facts.flatMap((f) =>
+      f.kind === "spent" ? [f.where] : f.kind === "income" ? [f.from] : [],
+    );
+    expect(names).toEqual(["Tatapower Electricity", "Larkspur Foods", "Ravi S", "Meera Iyer"]);
+  });
+
   it("says why instead of guessing when columns or dates are unclear", () => {
     expect(readStatement("foo,bar\n1,2\n").why).toMatch(/columns/);
     const mixed = "Date,Description,Amount\n13/01/2027,A,-5\n01/13/2027,B,-6\n";

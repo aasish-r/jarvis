@@ -19,11 +19,12 @@ import { Block, blockClass } from "../ui/Block.tsx";
 import { Chip } from "../ui/Chip.tsx";
 import { hueOf } from "../ui/hue.ts";
 import { Sheet } from "../ui/Sheet.tsx";
-import { everyWeekend, quietCost, rangeFor, verdictFor, WEEKS } from "./cost.ts";
+import { everyWeekend, isPurchase, quietCost, rangeFor, verdictFor, WEEKS } from "./cost.ts";
 import { rows } from "./layout.ts";
 import { TrySheet } from "./TrySheet.tsx";
 import { Want } from "./Want.tsx";
 import { Weeks } from "./Weeks.tsx";
+import { cash, midSentence } from "./words.ts";
 import "./weeks.css";
 
 export interface WeeksScreenProps {
@@ -57,6 +58,20 @@ export interface WeeksScreenProps {
   fresh?: ReadonlySet<string>;
   /** Pieces a block is flying to: hidden until it lands. */
   landing?: ReadonlySet<string>;
+  /** The yes on show when the screen opens (it was put down before a reload, and not yet answered). */
+  initialTried?: Tried | null;
+  /** The yes on show changed: put down somewhere, answered or put back. */
+  onTried?: (t: Tried | null) => void;
+  /** What the weeks are called, for the page's main landmark. */
+  label?: string;
+  /** A tried yes offers "Change or remove". Off on the sample, where there is only one thing to try. */
+  editTries?: boolean;
+}
+
+/** A yes put down and not yet answered. `sat` is its weekend; null for a price with no day, weighed as it is. */
+export interface Tried {
+  id: string;
+  sat: Day | null;
 }
 
 interface Hold {
@@ -84,6 +99,8 @@ interface Grab {
   box: DOMRect | null;
   over: Day | null;
   raf: number;
+  /** The block has been over the weeks once. Until then it is being lifted out of the tray, and nothing scrolls. */
+  entered?: boolean;
 }
 
 const pop = { type: "spring", stiffness: 600, damping: 32 } as const;
@@ -104,35 +121,51 @@ export function WeeksScreen(props: WeeksScreenProps) {
 
 function Screen(props: WeeksScreenProps) {
   const { items, onItems, today, weeks = WEEKS, top, foot, prompt: promptOver, panel, proposal, onProposal } = props;
-  const { onVerdict, tryExtra, wantExtra, onDay, fresh, landing, cover } = props;
+  const { onVerdict, tryExtra, wantExtra, onDay, fresh, landing, cover, onTried } = props;
   const range = useMemo(() => rangeFor(today, weeks), [today, weeks]);
   const byId = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
   const hue = useCallback((want: string) => hueOf(byId.get(want)), [byId]);
   const tray = useMemo(() => items.filter((i) => !i.yes && i.of == null && !i.have), [items]);
-  /** Wants with no day and nothing under them: they wait, in the person's own words. */
+  /** Wants with no day and nothing under them, and things bought with no day: they wait, in the person's words. */
   const undated = useMemo(
     () =>
       items.filter(
         (i) =>
-          i.yes && i.of == null && i.when == null && !i.have && i.amount == null && !items.some((p) => p.of === i.id),
+          i.yes &&
+          i.of == null &&
+          i.when == null &&
+          !i.have &&
+          (i.amount == null || isPurchase(i)) &&
+          !items.some((p) => p.of === i.id),
       ),
     [items],
   );
 
   const [hold, setHold] = useState<Hold | null>(null);
   const [over, setOver] = useState<Day | null>(null);
-  const [tried, setTried] = useState<{ id: string; sat: Day } | null>(null);
+  const [tried, setTried] = useState<Tried | null>(() => {
+    const t = props.initialTried;
+    const it = t ? items.find((i) => i.id === t.id) : undefined;
+    if (!t || !it || it.yes) return null;
+    return t.sat == null ? (isPurchase(it) ? t : null) : t.sat >= range.today && t.sat <= range.to ? t : null;
+  });
   const [focus, setFocus] = useState<string | null>(null);
+  /** A week opened in place, by its Monday: its days with names and hours. */
+  const [week, setWeek] = useState<Day | null>(null);
   const [float, setFloat] = useState<{ id: string; w: number; h: number } | null>(null);
 
   const tryingId = hold?.id ?? tried?.id;
   const trying = tryingId ? byId.get(tryingId) : undefined;
-  const costs = useMemo(() => (trying ? everyWeekend(items, trying, range) : null), [items, trying, range]);
+  const weighing = trying && isPurchase(trying) ? trying : undefined;
+  const costs = useMemo(
+    () => (trying && !weighing ? everyWeekend(items, trying, range) : null),
+    [items, trying, weighing, range],
+  );
   const shownSat = hold ? over : (tried?.sat ?? null);
   const shownCost = shownSat ? costs?.get(shownSat) : undefined;
   const weekendVerdict = useMemo(
-    () => (shownCost ? verdictFor(items, shownCost, range) : null),
-    [items, shownCost, range],
+    () => (weighing && !hold ? tryYes(items, weighing, range) : shownCost ? verdictFor(items, shownCost, range) : null),
+    [items, shownCost, range, weighing, hold],
   );
   const proposed = useMemo(
     () => (proposal && !hold ? tryYes(items, proposal, range) : null),
@@ -157,6 +190,16 @@ function Screen(props: WeeksScreenProps) {
   );
   const targets = useMemo(() => (costs ? new Set(costs.keys()) : null), [costs]);
 
+  // The app keeps the yes on show, so a reload brings it back.
+  const firstTried = useRef(true);
+  useEffect(() => {
+    if (firstTried.current) {
+      firstTried.current = false;
+      return;
+    }
+    onTried?.(tried);
+  }, [tried, onTried]);
+
   // The latest values, for handlers that live outside React's render (pointer moves, animation frames).
   const live = useRef({ targets, tried, hold });
   live.current = { targets, tried, hold };
@@ -171,12 +214,24 @@ function Screen(props: WeeksScreenProps) {
   const justDragged = useRef(false);
   const keyDrop = useRef(false);
 
+  /** A tray block to give focus back to once the sheet has drawn it again. */
+  const refocus = useRef<string | null>(null);
   const cancelHold = useCallback(() => {
     const h = live.current.hold;
+    // Put back by key: focus returns to the block, once the tray is drawn again (it is a new element then).
+    if (h && h.how === "key" && !h.back) refocus.current = h.id;
     if (h?.back) setTried({ id: h.id, sat: h.back });
     setHold(null);
     setOver(null);
   }, []);
+  // What was picked up is gone (other weeks were opened, or it was removed): nothing is in hand any more.
+  useEffect(() => {
+    if (hold && !byId.has(hold.id)) {
+      setHold(null);
+      setOver(null);
+    }
+    if (tried && !byId.has(tried.id)) setTried(null);
+  }, [hold, tried, byId]);
 
   // --- dragging -----------------------------------------------------------------------------------------
 
@@ -207,8 +262,10 @@ function Screen(props: WeeksScreenProps) {
       const hy = topY + k.h / 2;
       const b = k.box;
       const edge = 56;
+      if (hy > b.top + edge && hy < b.bottom - edge) k.entered = true;
       let v = 0;
-      if (hy < b.top + edge && hy > b.top - 80) v = -(b.top + edge - hy) / 3;
+      if (!k.entered) v = 0;
+      else if (hy < b.top + edge && hy > b.top - 80) v = -(b.top + edge - hy) / 3;
       else if (hy > b.bottom - edge && hy < b.bottom + 120) v = (hy - (b.bottom - edge)) / 3;
       if (v) sc.scrollTop += Math.max(-20, Math.min(20, v));
       let sat: Day | null = null;
@@ -349,14 +406,23 @@ function Screen(props: WeeksScreenProps) {
   const pickUp = useCallback(
     (id: string, viaKey: boolean) => {
       if (justDragged.current) return;
+      const it = byId.get(id);
+      // A price with no day is not carried anywhere: a tap weighs it as it is.
+      if (it && isPurchase(it)) {
+        setHold(null);
+        setTried(tried?.id === id ? null : { id, sat: null });
+        setFocus(null);
+        return;
+      }
       if (hold?.id === id) return cancelHold();
       const back = tried?.id === id ? tried.sat : null;
       setHold({ id, how: viaKey ? "key" : "tap", back });
       setOver(back);
       setTried(null);
       setFocus(null);
+      setWeek(null);
     },
-    [hold, tried, cancelHold],
+    [hold, tried, cancelHold, byId],
   );
 
   const putOn = useCallback(
@@ -391,13 +457,31 @@ function Screen(props: WeeksScreenProps) {
     if (!hold || hold.how === "drag") return;
     const esc = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
-      const id = live.current.hold?.id;
       cancelHold();
-      if (id) document.querySelector<HTMLElement>(`[data-tray="${id}"]`)?.focus();
     };
     window.addEventListener("keydown", esc);
     return () => window.removeEventListener("keydown", esc);
   }, [hold, cancelHold]);
+  useEffect(() => {
+    const id = refocus.current;
+    if (hold || !id) return;
+    refocus.current = null;
+    // After the commit: the tray block on screen now is a new element, not the one that was held.
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-tray="${CSS.escape(id)}"]`)?.focus());
+  });
+
+  // A week opened in place closes with Escape, or when something is picked up or tried.
+  useEffect(() => {
+    if (!week) return;
+    const esc = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !(e.target as HTMLElement | null)?.closest("input, textarea")) setWeek(null);
+    };
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [week]);
+  useEffect(() => {
+    if (hold || tried || proposal || onDay) setWeek(null);
+  }, [hold, tried, proposal, onDay]);
 
   // Tell the app what is on show, once the block has been put down.
   const told = useRef<Verdict | null>(null);
@@ -420,9 +504,11 @@ function Screen(props: WeeksScreenProps) {
     if (proposed) onProposal?.(false);
     setTried(null);
   };
-  const onPiece = (p: Piece, viaKey: boolean) => {
+  const onPiece = (p: Piece, viaKey: boolean, small?: boolean, monday?: Day) => {
     if (p.item.id === tryingId) return pickUp(p.item.id, viaKey);
     if (p.item.id === proposal?.id) return;
+    // A block too small for its name opens its week in place, where every name can be read and tapped.
+    if (small && monday && week !== monday) return setWeek(monday);
     setFocus(p.item.id);
   };
 
@@ -434,20 +520,47 @@ function Screen(props: WeeksScreenProps) {
         ? "Arrow keys pick a weekend. Enter puts it there."
         : "Tap a weekend."
       : tray.length === 1 && tray[0]
-        ? `Put ${tray[0].title} on a weekend.`
+        ? isPurchase(tray[0])
+          ? `Tap ${midSentence(tray[0].title)} to see what the money says.`
+          : `Put ${midSentence(tray[0].title)} on a weekend.`
         : tray.length
-          ? "Put one on a weekend."
-          : "Tap a block to see what it’s for.";
+          ? "Put one on a weekend, or tap it."
+          : "Tap a block to change it.";
 
   let sheet: ReactNode;
   if (cover) sheet = cover;
   else if (focus && byId.has(focus))
     sheet = (
-      <Want items={items} id={focus} hue={hue} onItems={onItems} onClose={() => setFocus(null)} extra={wantExtra} />
+      <Want
+        key={focus}
+        items={items}
+        id={focus}
+        hue={hue}
+        onItems={onItems}
+        onClose={() => setFocus(null)}
+        extra={wantExtra}
+      />
     );
   else if (verdict)
     sheet = (
-      <TrySheet verdict={verdict} hue={hue} live={hold != null} onYes={yes} onNo={no} yesRef={yesRef}>
+      <TrySheet
+        verdict={verdict}
+        hue={hue}
+        today={today}
+        live={hold != null}
+        onYes={yes}
+        onNo={no}
+        onChange={
+          !proposed && tried && props.editTries !== false
+            ? () => {
+                const id = tried.id;
+                setTried(null);
+                setFocus(id);
+              }
+            : undefined
+        }
+        yesRef={yesRef}
+      >
         {hold ? null : tryExtra?.(verdict)}
       </TrySheet>
     );
@@ -460,6 +573,8 @@ function Screen(props: WeeksScreenProps) {
           <div className="ws-tray">
             {tray.map((t) => {
               const carried = hold?.id === t.id && hold.how === "drag";
+              const bought = isPurchase(t);
+              const price = bought ? cash(Math.abs(t.amount as number)) : undefined;
               return (
                 <Block
                   key={t.id}
@@ -467,8 +582,13 @@ function Screen(props: WeeksScreenProps) {
                   look={carried ? "held" : "solid"}
                   data-tray={t.id}
                   pressed={hold?.id === t.id && !carried}
-                  aria-label={`${t.title}. Drag it to a weekend, or tap it and then a weekend.`}
-                  onPointerDown={(e) => drag.press(e, t.id)}
+                  aside={price}
+                  aria-label={
+                    bought
+                      ? `${t.title}, ${price}. Tap to see what the money says.`
+                      : `${t.title}. Drag it to a weekend, or tap it and then a weekend.`
+                  }
+                  onPointerDown={bought ? undefined : (e) => drag.press(e, t.id)}
                   onClick={(e) => pickUp(t.id, e.detail === 0)}
                 >
                   {t.title}
@@ -479,11 +599,11 @@ function Screen(props: WeeksScreenProps) {
         )}
         {undated.length > 0 && !hold && (
           <div className="ws-undated">
-            <p className="try-quiet">No day yet, so I can’t show what these take:</p>
+            <p className="try-quiet">Not on a day yet:</p>
             <div className="j-row">
               {undated.map((u) => (
                 <Chip key={u.id} onClick={() => setFocus(u.id)}>
-                  {u.title}
+                  {isPurchase(u) ? `${u.title}, ${cash(Math.abs(u.amount as number))}` : u.title}
                 </Chip>
               ))}
             </div>
@@ -495,7 +615,7 @@ function Screen(props: WeeksScreenProps) {
   return (
     <div className="ws" data-holding={hold ? hold.how : undefined} data-picking={onDay ? true : undefined}>
       {top && <header className="ws-top">{top}</header>}
-      <motion.div className="ws-scroll" ref={scroller} layoutScroll>
+      <motion.main className="ws-scroll" ref={scroller} layoutScroll aria-label={props.label}>
         <Weeks
           rows={weekRows}
           hue={hue}
@@ -515,11 +635,16 @@ function Screen(props: WeeksScreenProps) {
           onWeekend={putOn}
           onOver={setOver}
           onCancel={cancelHold}
+          open={week}
+          onWeek={hold || verdict || onDay ? undefined : setWeek}
         />
-      </motion.div>
+      </motion.main>
       <motion.aside className="ws-sheet" layoutScroll aria-label={verdict ? "What it takes" : "Say and do"}>
         {sheet}
         {foot}
+        <span className="j-hidden" aria-live="polite">
+          {verdict?.headline ?? ""}
+        </span>
       </motion.aside>
       {float && held && (
         <motion.div
@@ -533,9 +658,6 @@ function Screen(props: WeeksScreenProps) {
           <div className={blockClass({ hue: hue(held.id) })}>{held.title}</div>
         </motion.div>
       )}
-      <span className="j-hidden" aria-live="polite">
-        {verdict?.headline ?? ""}
-      </span>
     </div>
   );
 }

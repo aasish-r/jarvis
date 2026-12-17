@@ -542,3 +542,97 @@
   display: grid;
   gap: 8px;
 }
+
+/* A week's date: a quiet button that opens the week in place */
+.wk-label--button {
+  justify-self: start;
+  height: var(--wk-h);
+  padding: 0 4px 0 2px;
+  margin-left: -2px;
+  border-radius: 6px;
+  cursor: pointer;
+  text-align: left;
+}
+.wk-label--button:hover {
+  color: var(--ink);
+}
+.wk-label--button[aria-expanded="true"] {
+  align-self: start;
+  color: var(--ink);
+  font-weight: 650;
+}
+
+/* One week opened in place: a line a day, names and hours readable */
+.wk-week {
+  grid-template-columns: var(--wk-label) minmax(0, 1fr);
+  grid-template-rows: auto;
+}
+.wk-days {
+  grid-column: 2 / 3;
+  display: grid;
+  gap: 2px;
+  list-style: none;
+  margin: 0 0 4px;
+  padding: 6px 8px;
+  border-radius: 14px;
+  background: var(--raise);
+  box-shadow: var(--shadow);
+  cursor: pointer;
+}
+.wk-day {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr);
+  align-items: center;
+  min-height: 34px;
+}
+.wk-day[data-past] {
+  opacity: 0.5;
+}
+.wk-day__name {
+  font: 400 12px var(--mono);
+  color: var(--soft);
+}
+.wk-day[data-today] .wk-day__name {
+  color: var(--ink);
+  font-weight: 700;
+}
+.wk-day__things {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+.wk-day__none {
+  display: block;
+  width: 36px;
+  border-top: 2px dotted color-mix(in srgb, var(--soft) 60%, transparent);
+}
+.wk-box.wk-line {
+  height: auto;
+  min-height: 30px;
+  margin: 0;
+  padding: 0 10px;
+  border-radius: 8px;
+  justify-content: flex-start;
+  max-width: 100%;
+  font-size: 14px;
+}
+.wk-line .wk-name {
+  padding: 0;
+}
+.wk-aside {
+  flex: none;
+  margin-left: 8px;
+  font-weight: 500;
+  font-size: 12.5px;
+  opacity: 0.8;
+}
+.wk-aside:empty {
+  display: none;
+}
+
+.try-change {
+  align-self: flex-start;
+  font-size: 15px;
+  color: var(--soft);
+}

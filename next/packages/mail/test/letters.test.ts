@@ -87,7 +87,14 @@ HDFC Bank`,
     ),
     want: [
       { kind: "balance", account: "ICICI Bank account ••3390", amount: 38412.55, on: "2026-12-05" },
-      { kind: "spent", amount: 2150, sort: "bill", account: "ICICI Bank account ••3390", on: "2026-12-05" },
+      {
+        kind: "spent",
+        amount: 2150,
+        sort: "bill",
+        where: "Bescom Electricity",
+        account: "ICICI Bank account ••3390",
+        on: "2026-12-05",
+      },
     ],
   },
   {

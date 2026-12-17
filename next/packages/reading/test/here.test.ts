@@ -2,6 +2,7 @@ import type { Item } from "days";
 import { describe, expect, it } from "vitest";
 import { type Expected, grade } from "../eval/grade.ts";
 import heldout from "../eval/heldout.json" with { type: "json" };
+import messy from "../eval/messy.json" with { type: "json" };
 import sentences from "../eval/sentences.json" with { type: "json" };
 import { type ReadContext, readHere } from "../src/index.ts";
 
@@ -134,5 +135,11 @@ describe("the eval sentences, on the device", () => {
   it("gets none of the held-out 20 wrong", () => {
     const { wrong } = run(heldout as typeof sentences);
     expect(wrong).toEqual([]);
+  });
+
+  it("gets none of the messy typing wrong, and reads most of it", () => {
+    const { tally, wrong } = run(messy as typeof sentences);
+    expect(wrong).toEqual([]);
+    expect(tally.right).toBeGreaterThanOrEqual(40);
   });
 });

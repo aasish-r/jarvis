@@ -11,7 +11,8 @@ import { finish } from "./google/auth.ts";
 const google = finish();
 const hash = location.hash.slice(1);
 const fragment = new URLSearchParams(hash);
-const keepCode = hash ? linkToCode(location.href) : null;
+// A damaged keep link is still a keep link: it is passed on as it is, so the page can say why it won't open.
+const keepCode = hash ? (linkToCode(location.href) ?? (fragment.get("keep")?.trim().slice(0, 120) || null)) : null;
 const invite = fragment.get("code")?.trim().slice(0, 120) || null;
 if (hash) history.replaceState(null, "", `${location.pathname}${location.search}`);
 

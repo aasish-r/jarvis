@@ -7,7 +7,7 @@ import type { Proposed, ReadContext, Reading } from "./types.ts";
 // ---- facts: the parts of a sentence that carry a date, a rhythm, a length or a figure ------------------------
 
 type FactBody =
-  | { kind: "date"; days: Day[]; to?: Day }
+  | { kind: "date"; days: Day[]; to?: Day; wd?: number }
   | { kind: "from"; day: Day }
   | { kind: "until"; day: Day }
   | { kind: "vague"; whole?: boolean }
@@ -21,7 +21,9 @@ type FactBody =
   | { kind: "time"; time: string }
   | { kind: "amount"; amount: Amount }
   | { kind: "perweek" }
-  | { kind: "link"; words: string; strict: boolean };
+  | { kind: "link"; words: string; strict: boolean }
+  /** "weekend trip": takes whole days, on a weekend not yet chosen. Says nothing about when. */
+  | { kind: "whole" };
 type Fact = FactBody & { start: number; end: number };
 
 // Thrown from deep inside the reader to give up on the whole sentence.
@@ -53,7 +55,7 @@ const MONTH = String.raw`(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|j
 const DAY = String.raw`(\d{1,2})(?:st|nd|rd|th)?`;
 const YEAR = String.raw`(?:,?\s+(20\d\d))?`;
 const TO = String.raw`\s*(?:-|–|to|till|until|through|thru)\s*`;
-const PART = String.raw`(?:\s+(?:morning|evening|night|afternoon))?`;
+const PART = String.raw`(?:\s+(?:morning|evening|night|afternoon)s?)?`;
 const WEEKDAY_FULL = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
 const WD = "(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)s?|mon|tues?|wed|thur?s?|fri|sat|sun";
 
@@ -168,6 +170,12 @@ function scanFacts(text: string, today: Day): Scan {
     kind: "weekly",
     days: m[1] === "weekday" ? "MTWTF--" : m[1] === "weekend" ? "-----SS" : "MTWTFSS",
   }));
+  // "some weekends", "a few evenings": now and then, on days not known. Never every one of them.
+  claim(
+    sc,
+    /\b(?:some|a\s+few|few|most|many|several|occasional|the\s+odd)\s+(weekends|saturdays|sundays|days|evenings|nights|mornings|weeks)\b/g,
+    (m) => ({ kind: "vague", whole: /^(weekends|saturdays|sundays|days)$/.test(m[1] ?? "") }),
+  );
   claim(sc, /\b(?:on\s+)?(weekdays|weekends)\b/g, (m) => ({
     kind: "weekly",
     days: m[1] === "weekdays" ? "MTWTF--" : "-----SS",
@@ -265,10 +273,14 @@ function scanFacts(text: string, today: Day): Scan {
       const pre = m[1] ?? "";
       const names = [m[2] ?? "", ...(m[3] ?? "").split(/\s*(?:,|and|&|\/|or)\s*/).filter(Boolean)];
       // Short forms that are also words ("sat", "sun", "wed") need a word before them.
-      const timeAfter = /^\s+(?:at\s+)?\d{1,2}(?:[:.]\d\d)?\s*(?:am|pm)\b/.test(s.slice((m.index ?? 0) + m[0].length));
-      if (!pre && !timeAfter && names.length === 1 && /^(sat|sun|wed|mon)$/.test(names[0] ?? "")) return null;
+      const rest = s.slice((m.index ?? 0) + m[0].length);
+      const timeAfter = /^\s+(?:at\s+)?\d{1,2}(?:[:.]\d\d)?\s*(?:am|pm)\b/.test(rest);
+      // ...or to end the sentence: "haircut sat".
+      const last = /^\s*[.!]?\s*$/.test(rest) && (m.index ?? 0) > 0;
+      if (!pre && !timeAfter && !last && names.length === 1 && /^(sat|sun|wed|mon)$/.test(names[0] ?? "")) return null;
       if (/\bor\b/.test(m[3] ?? "")) decline();
-      const plural = names.some((n) => /(day)s$/.test(n));
+      // "tuesdays", or "tue and thu evenings": a rhythm.
+      const plural = names.some((n) => /(day)s$/.test(n)) || /(?:morning|evening|night|afternoon)s$/.test(m[0]);
       const idx = names.map(weekdayIndex);
       if (idx.some((i) => i < 0)) decline();
       if (/^(every|each|weekly on)$/.test(pre) || plural) {
@@ -278,7 +290,8 @@ function scanFacts(text: string, today: Day): Scan {
       if (names.length > 1) decline();
       const w = idx[0] ?? decline();
       const mode = /^(this|next|coming)$/.test(pre) ? (pre as "this" | "next" | "coming") : "";
-      return withPrefix(pre, [nextWeekday(today, w, mode)]);
+      const body = withPrefix(pre, [nextWeekday(today, w, mode)]);
+      return body.kind === "date" && !mode ? { ...body, wd: w } : body;
     },
   );
 
@@ -293,6 +306,14 @@ function scanFacts(text: string, today: Day): Scan {
   );
   // "a weekend in Pondicherry": whole days, on a weekend not yet chosen.
   claim(sc, /\b(?:a|one|some)\s+(?:long\s+)?weekend\b/g, () => ({ kind: "vague", whole: true }));
+  // "weekend trip", "weekend getaway": a kind of trip, not this weekend.
+  claim(
+    sc,
+    /(?<!\b(?:on|from|till|until|by|this|next|coming|the|that)\s+)\bweekend(?=\s+[a-z])(?!\s+(?:of|in|on|at|and|&)\b)/g,
+    () => ({
+      kind: "whole",
+    }),
+  );
   claim(sc, /\b(?:(on|from|till|until|by)\s+)?(?:(this|next|coming|the)\s+)?weekend\b/g, (m) => {
     const w = weekend(today, m[2] === "next");
     return withPrefix(m[1], [w.from], w.to);
@@ -433,7 +454,7 @@ const KINDS: Kind[] = [
   { re: /\b(runs?|running|jog|jogging|tempo|intervals)\b/, hours: 1, flex: true, group: "run", serves: "race" },
   { re: /\b(party|get-together|housewarming|celebration)\b/, hours: 4 },
   {
-    re: /\b(gym|workouts?|work out|yoga|pilates|swim|swimming|cycling|crossfit|strength|exercise|walks?|walking|stretching|badminton|tennis|football|cricket|squash|climbing|training)\b/,
+    re: /\b(gym|workouts?|work out|yoga|pilates|zumba|aerobics|swim|swimming|cycling|crossfit|strength|exercise|walks?|walking|stretching|badminton|tennis|football|cricket|squash|climbing|training)\b/,
     hours: 1,
     flex: true,
   },
@@ -449,7 +470,7 @@ const KINDS: Kind[] = [
   { re: /\b(movie|film|play|show|match|game)\b/, hours: 3 },
   { re: /\b(exams?|finals)\b/, whole: true, group: "exam" },
   {
-    re: /\b(trip|holiday|vacation|getaway|wedding|marriage|sangeet|mehendi|haldi|reception|festival|conference|retreat|camp|trek|hike|offsite|visit|visiting|travel|moving|move house|shifting|birthday|anniversary|day off|leave|graduation|funeral|puja|pooja|opens|opening|launch|fair)\b/,
+    re: /\b(trip|holiday|vacation|getaway|wedding|marriage|sangeet|mehendi|haldi|reception|festival|conference|retreat|camp|camping|trek|trekking|hike|hiking|offsite|visit|visiting|travel|moving|move house|shifting|birthday|anniversary|day off|leave|graduation|funeral|puja|pooja|opens|opening|launch|fair|surgery|operation|shifts?|night shift)\b/,
     whole: true,
   },
 ];
@@ -478,12 +499,13 @@ const TIMEY = new Set(
   dollars bucks k jan january feb february mar march apr april jun june jul july aug august sep sept september oct
   october nov november dec december monday tuesday wednesday thursday friday saturday sunday mon tue tues wed thu
   thurs fri sat sun mondays tuesdays wednesdays thursdays fridays saturdays sundays alternate fortnight usually
-  sometimes often again later earlier first second third owe owes owed lend lent borrow borrowed`
+  sometimes often again later earlier first second third owe owes owed lend lent borrow borrowed cant can't cannot
+  won't wont`
     .split(/\s+/)
     .filter(Boolean),
 );
 const LEAD =
-  /^(?:(?:i|i'm|im|i've|ive|i'll|i'd|we|we're|we've|we'll|am|are|is|will|have|has|got|going|gonna|go|to|maybe|perhaps|possibly|probably|might|could|should|would|like|want|wanna|need|plan|planning|hoping|hope|thinking|of|about|considering|what|if|how|there's|there|a|an|the|my|our|buy|buying|get|getting|do|doing|book|booking|also|and|then|plus|so|just|wondering|tempted|wish|i wish|should|shall|be|in)(?:\s+|$))+/i;
+  /^(?:(?:saving up for|saving for|save up for|save for|i|i'm|im|i've|ive|i'll|i'd|we|we're|we've|we'll|am|are|is|will|have|has|got|going|gonna|go|to|maybe|perhaps|possibly|probably|might|could|should|would|like|want|wanna|need|plan|planning|hoping|hope|thinking|of|about|considering|what|if|how|there's|there|a|an|the|my|our|buy|buying|get|getting|do|doing|book|booking|also|and|then|plus|so|just|wondering|tempted|wish|i wish|should|shall|be|in)(?:\s+|$))+/i;
 const TRAIL =
   /(?:\s+(?:on|at|in|for|from|by|the|of|with|and|to|till|until|every|each|per|a|an|is|are|was|this|next|starting|around|maybe|please|too|also))+$/i;
 
@@ -600,9 +622,9 @@ const only = <K extends Fact["kind"]>(facts: Fact[], kind: K): Extract<Fact, { k
 
 function draft(c: Clause, today: Day, question: boolean, id: () => string): Draft[] {
   const f = c.facts;
-  const date = only(f, "date");
+  let date = only(f, "date");
   const vague = only(f, "vague");
-  const weekly = only(f, "weekly");
+  let weekly = only(f, "weekly");
   const times = only(f, "times");
   const monthly = only(f, "monthly");
   const dom = only(f, "dom");
@@ -615,6 +637,17 @@ function draft(c: Clause, today: Day, question: boolean, id: () => string): Draf
   const amountF = only(f, "amount");
   const perweek = only(f, "perweek");
   const link = only(f, "link");
+  const wholeHint = f.some((x) => x.kind === "whole");
+  // "long runs on saturday till the race": a weekday that runs till something is every one of them.
+  if (date?.wd !== undefined && link?.strict && !weekly && !date.to && date.days.length === 1) {
+    weekly = {
+      kind: "weekly",
+      days: Array.from("MTWTFSS", (c, i) => (i === date?.wd ? c : "-")).join(""),
+      start: date.start,
+      end: date.end,
+    };
+    date = undefined;
+  }
 
   const lower = c.residue.toLowerCase().replace(/[’‘]/g, "'");
   const hedge = question || HEDGE.test(lower);
@@ -723,7 +756,7 @@ function draft(c: Clause, today: Day, question: boolean, id: () => string): Draf
   if (hoursF) hours = hoursF.hours;
   else if (money) hours = 0;
   else if (kind?.hours != null) hours = kind.hours;
-  else if (kind?.whole || multiDay || place || vague?.whole) hours = null;
+  else if (kind?.whole || multiDay || place || vague?.whole || wholeHint) hours = null;
   else if (amount) hours = 0;
   if (hours === undefined) decline();
   if (timeF && hoursF?.time) decline();
@@ -876,9 +909,79 @@ function linkAll(drafts: Draft[], ctx: ReadContext): void {
   }
 }
 
+// ---- everyday typing -----------------------------------------------------------------------------------------------
+// What people really type: short forms, slips in month and day names, texting spellings. Each is put right before
+// reading, so "23 jan frnd wedding" reads like "23 jan friend wedding". Only whole words that have one meaning are
+// here; anything that could be two things ("sat", "mar", "may") is left to the rules that already weigh it.
+
+const SPELLING: Record<string, string> = {};
+const spell = (to: string, from: string) => {
+  for (const w of from.trim().split(/\s+/)) SPELLING[w] = to;
+};
+spell("january", "janurary januray janaury jaunary janary janury");
+spell("february", "feburary febuary febraury februray feburay febrary februaury");
+spell("april", "apirl aprl");
+spell("august", "agust augst");
+spell("september", "septmber setember sepember septemebr septembr");
+spell("october", "ocotber octobr octber");
+spell("november", "novmber novembr noveber novemebr");
+spell("december", "decmber decemeber dicember decembr decemebr");
+spell("monday", "monady mondy");
+spell("tuesday", "tuesay teusday tusday tuseday tuesdy");
+spell("wed", "weds wednes");
+spell("wednesday", "wensday wendsday wednsday wedensday wenesday wednesdy wedesday");
+spell("thurs", "thrus thrs");
+spell("thursday", "thursady thrusday thurday thursdy thurdsay");
+spell("friday", "frday firday fridy fridya");
+spell("saturday", "satuday saturdy satday saterday saturady sauturday");
+spell("sunday", "sundy sunady");
+spell("night", "nite");
+spell("nights", "nites");
+spell("tonight", "tonite 2nite");
+spell("weekend", "wekend weeknd wkend wknd weeekend");
+spell("weekends", "wekends weeknds wkends wknds");
+spell("week", "wk");
+spell("weeks", "wks");
+spell("month", "mnth mth");
+spell("months", "mnths mths");
+spell("tomorrow", "tmrw tmrrw tmr tmw tomorow tommorow tommorrow tomorro 2moro 2mrw 2morrow tmrow");
+spell("next", "nxt");
+spell("evening", "evng evening");
+spell("evenings", "evngs");
+spell("morning", "mrng mornin");
+spell("mornings", "mrngs");
+spell("friend", "frnd frend");
+spell("friends", "frnds frends");
+spell("birthday", "bday bdy b'day");
+spell("birthdays", "bdays");
+spell("marathon", "marthon marathn maraton marothon");
+spell("wedding", "weding weddin");
+spell("appointment", "appt appnt apptmt");
+spell("appointments", "appts");
+spell("doctor", "doc");
+spell("hospital", "hosp");
+spell("checkup", "chkup chekup");
+spell("about", "abt");
+spell("before", "b4");
+spell("till", "til");
+
+/** Put right what is surely a slip, keeping the person's capital letter. "w" and "w/" are "with". */
+export function tidyTyping(text: string): string {
+  return text
+    .replace(/(^|\s)w\/\s*/gi, "$1with ")
+    .replace(/(?<=\s)w(?=\s)/gi, "with")
+    .replace(/[\p{L}\d][\p{L}\d'’]*/gu, (w) => {
+      const to = SPELLING[w.toLowerCase().replace(/’/g, "'")];
+      if (!to) return w;
+      return w[0] === w[0]?.toUpperCase() && /\p{L}/u.test(w[0] ?? "")
+        ? (to[0]?.toUpperCase() ?? "") + to.slice(1)
+        : to;
+    });
+}
+
 /** Read a sentence on the device. Null when not sure: the caller then asks, or sends a masked copy to Claude. */
 export function readHere(text: string, ctx: ReadContext): Reading | null {
-  const trimmed = text.trim();
+  const trimmed = tidyTyping(text.trim());
   if (!trimmed || trimmed.length > 500) return null;
   // A phone number, a card or a code in the sentence: not something to turn into an item here.
   if (detect(trimmed).length) return null;

@@ -3,10 +3,10 @@
 // its new day (transform only), and a piece that loses its place can fly into the sheet under the same key.
 import type { Day, Hue, Piece } from "days";
 import { motion, type Transition } from "motion/react";
-import { type CSSProperties, type KeyboardEvent, type PointerEvent, useCallback } from "react";
+import { type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode, useCallback } from "react";
 import { blockClass } from "../ui/Block.tsx";
 import { type Box, headerTemplate, type Row } from "./layout.ts";
-import { dayLong, short, spanWords, weekendWords } from "./words.ts";
+import { dayLong, dayWords, short, spanWords, weekendWords } from "./words.ts";
 import "./weeks.css";
 
 /** Springs, not easings: quick to settle, a little give at the end. */
@@ -33,8 +33,8 @@ export interface WeeksProps {
   over?: Day | null;
   /** Name of the held block, for the weekend buttons. */
   heldTitle?: string;
-  /** A block was tapped or pressed with a key. */
-  onPiece?: (piece: Piece, viaKey: boolean) => void;
+  /** A block was tapped or pressed with a key. `small`: too small to carry its name; `monday`: its week. */
+  onPiece?: (piece: Piece, viaKey: boolean, small?: boolean, monday?: Day) => void;
   /** Pointer down on the tried block: the screen decides between a tap and a drag. */
   onPress?: (e: PointerEvent<HTMLElement>, piece: Piece) => void;
   onWeekend?: (saturday: Day) => void;
@@ -46,6 +46,10 @@ export interface WeeksProps {
   fresh?: ReadonlySet<string>;
   /** Piece keys a block is flying to from the say box: hidden until it lands. */
   landing?: ReadonlySet<string>;
+  /** The week opened in place, by its Monday: each day on its own line, every name and hour readable. */
+  open?: Day | null;
+  /** Open a week (its Monday) or close it (null). Left out while a block is held or a day is being picked. */
+  onWeek?: (monday: Day | null) => void;
 }
 
 export function Weeks(props: WeeksProps) {
@@ -100,20 +104,39 @@ function WeekRow({
   onKey,
   onDay,
   order,
+  open,
+  onWeek,
   ...rest
 }: WeeksProps & { row: Row; order: number; onKey: (e: KeyboardEvent<HTMLElement>) => void }) {
   const drop = targets?.has(row.saturday);
   const here = over === row.saturday;
   const holding = targets != null;
+  const isOpen = open === row.monday && onWeek != null;
+  const label = onWeek ? (
+    <button
+      type="button"
+      className="wk-label wk-label--button"
+      aria-expanded={isOpen}
+      aria-label={`Week of ${short(row.monday)}`}
+      onClick={() => onWeek(isOpen ? null : row.monday)}
+    >
+      {short(row.monday)}
+    </button>
+  ) : (
+    <span className="wk-label">{short(row.monday)}</span>
+  );
+  if (isOpen) return <OpenWeek row={row} label={label} order={order} {...rest} onWeek={onWeek} />;
   return (
-    <div
+    <motion.div
+      layout="position"
+      transition={{ layout: glide }}
       className="wk-row"
       data-sat={row.saturday}
       data-over={here || undefined}
       data-holding={holding || undefined}
       style={{ gridTemplateColumns: row.template }}
     >
-      <span className="wk-label">{short(row.monday)}</span>
+      {label}
       {row.weekdayCol.map((c, i) => {
         const day = row.days[i] as Day;
         const isToday = row.today === i;
@@ -136,7 +159,7 @@ function WeekRow({
         <span className="wk-today-end" style={{ gridColumn: row.weekendCol[row.today - 5] }} aria-hidden="true" />
       )}
       {row.boxes.map((b) => (
-        <Block key={b.id} box={b} order={order} picking={onDay != null} {...rest} />
+        <Block key={b.id} box={b} order={order} picking={onDay != null} monday={row.monday} {...rest} />
       ))}
       {onDay &&
         row.days.map((day, i) =>
@@ -159,12 +182,82 @@ function WeekRow({
           aria-label={`Put ${heldTitle ?? "it"} on ${weekendWords(row.saturday)}`}
           aria-current={here || undefined}
           onClick={() => onWeekend?.(row.saturday)}
-          onFocus={() => onOver?.(row.saturday)}
+          onFocus={(e) => {
+            // Keyboard focus previews. A press focuses too, and a preview then would grow the sheet over the
+            // weekend between press and release, so the press would never land.
+            const el = e.currentTarget;
+            if (!el.matches(":focus-visible")) return;
+            onOver?.(row.saturday);
+            // The sheet grows with the preview and the weeks shrink: keep the weekend being looked at in sight.
+            requestAnimationFrame(() => requestAnimationFrame(() => el.scrollIntoView({ block: "nearest" })));
+          }}
           onKeyDown={onKey}
-          onPointerEnter={(e) => e.pointerType === "mouse" && onOver?.(row.saturday)}
+          // A mouse previews on hover only beside the sheet: under it, the growing sheet would cover the weekend
+          // being pointed at, so a narrow window waits for the click.
+          onPointerEnter={(e) =>
+            e.pointerType === "mouse" && matchMedia("(min-width: 880px)").matches && onOver?.(row.saturday)
+          }
         />
       )}
-    </div>
+    </motion.div>
+  );
+}
+
+/**
+ * One week opened in place: a line a day, each block with its name and its hours. The blocks are the same
+ * layout elements as in the closed row, so they glide from their cells to their lines and back.
+ */
+function OpenWeek({
+  row,
+  label,
+  order,
+  onWeek,
+  ...rest
+}: Omit<WeeksProps, "rows"> & { row: Row; label: ReactNode; order: number }) {
+  const shown = row.boxes.filter((b) => b.piece);
+  return (
+    <motion.div
+      layout="position"
+      transition={{ layout: glide }}
+      className="wk-row wk-week"
+      data-sat={row.saturday}
+      role="group"
+      aria-label={`Week of ${short(row.monday)}`}
+    >
+      {label}
+      {/* biome-ignore lint/a11y/useKeyWithClickEvents: a tap anywhere closes it; keys use the week's own button or Escape */}
+      <ol
+        className="wk-days"
+        onClick={(e) => {
+          if (!(e.target as HTMLElement).closest("button")) onWeek?.(null);
+        }}
+      >
+        {row.days.map((day, i) => {
+          const here = shown.filter((b) => b.from === day);
+          const on = row.boxes.some((b) => b.piece && b.from <= day && b.to >= day);
+          return (
+            <li
+              key={day}
+              className="wk-day"
+              data-today={row.today === i || undefined}
+              data-past={row.today > i || undefined}
+            >
+              <span className="wk-day__name">{dayWords(day).replace(/ \w+$/, "")}</span>
+              <span className="wk-day__things">
+                {here.map((b) => (
+                  <Block key={b.id} box={{ ...b, named: true }} order={order} line {...rest} only={null} />
+                ))}
+                {!on && (
+                  <span className="wk-day__none">
+                    <span className="j-hidden">Nothing I know of</span>
+                  </span>
+                )}
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+    </motion.div>
   );
 }
 
@@ -182,7 +275,9 @@ function Block({
   landing,
   order,
   picking,
-}: Omit<WeeksProps, "rows"> & { box: Box; order: number; picking?: boolean }) {
+  line,
+  monday,
+}: Omit<WeeksProps, "rows"> & { box: Box; order: number; picking?: boolean; line?: boolean; monday?: Day }) {
   const style = {
     gridColumn: box.col,
     "--lane": box.lane,
@@ -218,8 +313,9 @@ function Block({
       isMoved && "wk-moved",
       leans && "wk-lean",
       faded && "wk-faded",
-      box.open.start && "wk-open-start",
-      box.open.end && "wk-open-end",
+      !line && box.open.start && "wk-open-start",
+      !line && box.open.end && "wk-open-end",
+      line && "wk-line",
     ]
       .filter(Boolean)
       .join(" "),
@@ -256,16 +352,25 @@ function Block({
       data-piece={box.id}
       tabIndex={faded || picking ? -1 : undefined}
       onPointerDown={mine && onPress ? (e) => onPress(e, p) : undefined}
-      onClick={(e) => onPiece?.(p, e.detail === 0)}
+      onClick={(e) => onPiece?.(p, e.detail === 0, !box.named, monday)}
     >
       {box.named && (
         <motion.span layout="position" transition={{ layout: glide }} className="wk-name">
           {p.item.title}
         </motion.span>
       )}
+      {line && <span className="wk-aside">{lineAside(p, box)}</span>}
       {shut && <span className="wk-shut" aria-hidden="true" />}
     </motion.button>
   );
+}
+
+/** Beside a name in an opened week: its hours, or the days it runs to. */
+function lineAside(p: Piece, box: Box): string {
+  const hours = p.item.hours;
+  if (hours) return `${hours} h`;
+  if (box.to !== box.from) return `to ${dayWords(box.to).split(" ")[0]}`;
+  return "";
 }
 
 /** "Saturday 9 January, Long runs on it": a day to pick, with what it already holds. */

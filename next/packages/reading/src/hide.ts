@@ -18,9 +18,15 @@ export interface Hidden {
   wantIds: Map<string, string>;
 }
 
-/** The wants Claude may link to: things wanted, not payments or balances. */
+/**
+ * The wants whose titles may go with a sentence, so Claude can link to them: only what the person typed or placed by
+ * hand (no basis, or a basis of kind "said"), and only wants, not payments or balances. Nothing read from mail, a
+ * calendar or a file ever goes: promise 1.
+ */
 export const wantsOf = (items: readonly Item[]): Item[] =>
-  items.filter((i) => i.of === null && !i.have && i.amount === undefined).slice(0, MAX_WANTS);
+  items
+    .filter((i) => (!i.basis || i.basis.kind === "said") && i.of === null && !i.have && i.amount === undefined)
+    .slice(0, MAX_WANTS);
 
 /**
  * Mask a sentence for sending. `choices.hidden` are words the person tapped to hide; `choices.shown` are names or

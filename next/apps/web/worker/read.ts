@@ -1,30 +1,26 @@
 // POST /api/read: a masked sentence in, checked items out. The checks live in `reading/server` so they can be
 // tested without Cloudflare. Nothing is logged here, not even on failure.
 import Anthropic from "@anthropic-ai/sdk";
-import { answerRead, MAX_BODY } from "reading/server";
+import { answerRead, MAX_BODY, readCapped } from "reading/server";
+import { isLocal } from "vault/server";
 import { type Env, json } from "./env.ts";
-import type { Limits } from "./limits.ts";
-
-async function hex(s: string): Promise<string> {
-  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
-  return Array.from(new Uint8Array(d), (b) => b.toString(16).padStart(2, "0")).join("");
-}
+import { counter, guardFor } from "./limits.ts";
 
 export async function read(req: Request, env: Env): Promise<Response> {
   if (req.method !== "POST") return json(405, { error: "unavailable" });
-  const length = Number(req.headers.get("content-length") ?? 0);
-  if (length > MAX_BODY) return json(413, { error: "long" });
-  const raw = await req.text();
-  const limits = env.LIMITS as DurableObjectNamespace<Limits>;
+  // Counted as it arrives: a chunked body has no length to trust, and reading stops past the cap.
+  const raw = await readCapped(req, MAX_BODY);
+  if (raw === null) return json(413, { error: "long" });
   const max = Number(env.DAILY_READS) || 40;
   const answer = await answerRead(raw, {
     codes: env.INVITE_CODES,
+    local: isLocal(req.url),
+    guard: guardFor(req, env),
     claude: env.ANTHROPIC_API_KEY
       ? new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, logLevel: "off", timeout: 30_000, maxRetries: 1 })
       : null,
     // The object is named by a digest of the code, so the code itself is not stored as a name.
-    take: async (code) =>
-      limits.get(limits.idFromName(await hex(code))).take(new Date().toISOString().slice(0, 10), max),
+    take: async (code) => (await counter(env, `read:${code}`)).take(new Date().toISOString().slice(0, 10), max),
   });
   return json(answer.status, answer.body);
 }

@@ -1,7 +1,7 @@
 // The masked copy: what a sentence looks like when it leaves the device. Amounts, numbers, contacts, codes and
 // names become placeholders such as [[AMT1]]; the real values stay in `values`, in memory on the device.
 import { type DetectorType, detect } from "./detectors.ts";
-import { type Amount, dateLike, findAmounts } from "./money.ts";
+import { type Amount, dateLike, findAmounts, spelledNumbers } from "./money.ts";
 import { base, known } from "./words.ts";
 
 export type Why = "name" | "place" | "amount" | "number" | "contact" | "secret" | "you";
@@ -67,7 +67,34 @@ const RANK: Record<Why, number> = { you: 100, secret: 90, contact: 80, number: 7
 
 // A lower-case word after one of these is probably a name or a place: "with ravi", "to goa".
 const PLACE_AFTER = new Set(["to", "in", "at", "from", "visit", "visiting", "near", "via", "around"]);
-const NAME_AFTER = new Set(["with", "meet", "meeting", "call", "calling", "and", "&", "for", "invite", "see"]);
+const NAME_AFTER = new Set([
+  "with",
+  "meet",
+  "meeting",
+  "call",
+  "calling",
+  "and",
+  "&",
+  "for",
+  "invite",
+  "see",
+  "pay",
+  "paid",
+  "paying",
+  "owe",
+  "owes",
+  "lend",
+  "lent",
+  "borrow",
+  "tell",
+  "ask",
+  "text",
+]);
+// A word after one of these is a name, whatever its case: "dr sharma", "uncle ravi", "mrs iyer".
+const TITLES = new Set(
+  `dr doctor mr mrs ms miss prof sir madam uncle aunty auntie aunt chacha chachi mama mami mausi masi bua kaka kaki
+  bhabhi bhaiya didi`.split(/\s+/),
+);
 
 interface Span {
   start: number;
@@ -115,7 +142,12 @@ function wordSpans(text: string, shown: Set<string>, taken: Span[]): Span[] {
     const capital = w[0] !== w[0]?.toLowerCase();
     const afterTrigger =
       PLACE_AFTER.has(prev) || ((prev === "and" || prev === "&") && lastHidden === i - 2) || NAME_AFTER.has(prev);
-    const hide = !known(w) && (capital || possessive || afterTrigger);
+    // Straight after a hidden word, an unknown word is the rest of the name: "priya iyer", "ravi kumar".
+    const pw = words[i - 1];
+    const gapBefore = pw ? text.slice(pw.start + pw.w.length, start) : "";
+    const afterHidden = lastHidden === i - 1 && gapBefore === " ";
+    const afterTitle = TITLES.has(prev) && gapBefore === " ";
+    const hide = (!known(w) && (capital || possessive || afterTrigger || afterHidden)) || (afterTitle && !known(w));
     if (!hide) continue;
     // A name directly after another hidden word joins it: "Ravi Kumar" is one placeholder.
     const before = out[out.length - 1];
@@ -156,9 +188,18 @@ function numberSpans(text: string, taken: { start: number; end: number }[]): Spa
   return out;
 }
 
+/** Detector hits, and phone numbers spelt out in words. */
+function contacts(text: string): Span[] {
+  const found = detect(text).map((d): Span => ({ start: d.start, end: d.end, why: WHY_OF[d.type] }));
+  const spelled = spelledNumbers(text)
+    .filter((s) => !found.some((f) => f.start < s.end && s.start < f.end))
+    .map((s): Span => ({ ...s, why: "contact" }));
+  return [...found, ...spelled];
+}
+
 function spansOf(text: string, choices: Choices, shown: Set<string>): Span[] {
   const you = phraseSpans(text, choices.hidden ?? []);
-  const found = detect(text).map((d): Span => ({ start: d.start, end: d.end, why: WHY_OF[d.type] }));
+  const found = contacts(text);
   const money = findAmounts(text, found).map((a): Span => ({ start: a.start, end: a.end, why: "amount", amount: a }));
   const sure = [...you, ...found, ...money];
   const numbers = numberSpans(text, sure);
@@ -200,7 +241,7 @@ function probe(text: string, spans: Span[]): string {
 
 /** What `leaks` would find in a probe, as spans to hide. */
 function leftover(text: string): Span[] {
-  const found = detect(text).map((d): Span => ({ start: d.start, end: d.end, why: WHY_OF[d.type] }));
+  const found = contacts(text);
   const money = findAmounts(text, found).map((a): Span => ({ start: a.start, end: a.end, why: "amount" }));
   return [...found, ...money, ...numberSpans(text, [...found, ...money])];
 }
@@ -274,6 +315,7 @@ export function leaks(text: string): Why[] {
   const plain = text.replace(PLACEHOLDER, " PH ");
   const found = detect(plain);
   const out = new Set<Why>(found.map((d) => WHY_OF[d.type]));
+  if (spelledNumbers(plain).length) out.add("contact");
   if (findAmounts(plain, found).length) out.add("amount");
   if (numberSpans(plain, found).length) out.add("number");
   return [...out];
