@@ -33,8 +33,25 @@ const BY_REGION: Record<string, string> = {
 };
 const EURO = new Set("AT BE CY DE EE ES FI FR GR HR IE IT LT LU LV MT NL PT SI SK".split(" "));
 
-/** A first guess from the browser's languages. India first: with no region at all, rupees. */
-export function guessCurrency(languages: readonly string[] = navigator.languages ?? [navigator.language]): string {
+/** Where the clock says the person is, for places whose browsers are often set to another country's English. */
+const BY_ZONE: Record<string, string> = {
+  "Asia/Kolkata": "INR",
+  "Asia/Calcutta": "INR",
+  "Asia/Colombo": "LKR",
+  "Asia/Kathmandu": "NPR",
+  "Asia/Dhaka": "BDT",
+  "Asia/Karachi": "PKR",
+  "Asia/Dubai": "AED",
+  "Asia/Singapore": "SGD",
+};
+
+/** A first guess: the clock's place, then the browser's languages. With neither, rupees. */
+export function guessCurrency(
+  languages: readonly string[] = navigator.languages ?? [navigator.language],
+  zone: string = Intl.DateTimeFormat().resolvedOptions().timeZone,
+): string {
+  const here = BY_ZONE[zone];
+  if (here) return here;
   for (const tag of languages) {
     let region: string | undefined;
     try {

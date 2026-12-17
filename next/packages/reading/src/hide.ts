@@ -25,7 +25,13 @@ export interface Hidden {
  */
 export const wantsOf = (items: readonly Item[]): Item[] =>
   items
-    .filter((i) => (!i.basis || i.basis.kind === "said") && i.of === null && !i.have && i.amount === undefined)
+    .filter(
+      (i) =>
+        (!i.basis || (i.basis.kind === "said" && !i.basis.born && !i.basis.ref)) &&
+        i.of === null &&
+        !i.have &&
+        i.amount === undefined,
+    )
     .slice(0, MAX_WANTS);
 
 /**

@@ -101,5 +101,5 @@ export const isPurchase = (i: Item): boolean =>
 export function edited(item: Item): Item {
   const b = item.basis;
   if (!b || b.kind === "said") return item;
-  return { ...item, basis: { ...b, kind: "said" } };
+  return { ...item, basis: { ...b, kind: "said", born: b.kind } };
 }

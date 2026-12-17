@@ -122,11 +122,15 @@ describe("the one figure to ask for", () => {
 
 describe("the person's currency", () => {
   it("guesses from the region of their languages, India first", () => {
-    expect(guessCurrency(["en-IN"])).toBe("INR");
-    expect(guessCurrency(["en-GB", "en"])).toBe("GBP");
-    expect(guessCurrency(["de-DE"])).toBe("EUR");
-    expect(guessCurrency(["en"])).toBe("INR");
-    expect(guessCurrency(["hi", "en-US"])).toBe("USD");
+    expect(guessCurrency(["en-IN"], "")).toBe("INR");
+    // A phone in India set to British or American English.
+    expect(guessCurrency(["en-GB"], "Asia/Kolkata")).toBe("INR");
+    expect(guessCurrency(["en-US"], "Asia/Calcutta")).toBe("INR");
+    expect(guessCurrency(["en-GB"], "Europe/London")).toBe("GBP");
+    expect(guessCurrency(["en-GB", "en"], "")).toBe("GBP");
+    expect(guessCurrency(["de-DE"], "")).toBe("EUR");
+    expect(guessCurrency(["en"], "")).toBe("INR");
+    expect(guessCurrency(["hi", "en-US"], "")).toBe("USD");
   });
 });
 

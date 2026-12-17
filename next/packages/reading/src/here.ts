@@ -266,12 +266,12 @@ function scanFacts(text: string, today: Day): Scan {
   claim(
     sc,
     new RegExp(
-      String.raw`\b(?:(every|each|weekly on|on|this|next|coming|from|starting(?: on| from)?|till|until|by)\s+)?\b(${WD})((?:\s*(?:,|and|&|\/|or)\s*(?:${WD}))*)\b${PART}`,
+      String.raw`\b(?:(every|each|weekly on|on|this|next|coming|from|starting(?: on| from)?|till|until|by)\s+)?\b(${WD})((?:(?:\s*(?:,\s*(?:and\b|&)?|\band\b|&|\/|\bor\b)\s*|\s+)(?:${WD}))*)\b${PART}`,
       "g",
     ),
     (m) => {
       const pre = m[1] ?? "";
-      const names = [m[2] ?? "", ...(m[3] ?? "").split(/\s*(?:,|and|&|\/|or)\s*/).filter(Boolean)];
+      const names = [m[2] ?? "", ...(m[3] ?? "").split(/\s*(?:,|\band\b|&|\/|\bor\b)\s*|\s+/).filter(Boolean)];
       // Short forms that are also words ("sat", "sun", "wed") need a word before them.
       const rest = s.slice((m.index ?? 0) + m[0].length);
       const timeAfter = /^\s+(?:at\s+)?\d{1,2}(?:[:.]\d\d)?\s*(?:am|pm)\b/.test(rest);
@@ -283,7 +283,9 @@ function scanFacts(text: string, today: Day): Scan {
       const plural = names.some((n) => /(day)s$/.test(n)) || /(?:morning|evening|night|afternoon)s$/.test(m[0]);
       const idx = names.map(weekdayIndex);
       if (idx.some((i) => i < 0)) decline();
-      if (/^(every|each|weekly on)$/.test(pre) || plural) {
+      // "gym mon wed fri", "gym mon, wed and fri": a list like that is a rhythm. "mon and wed" could be two days.
+      const list = /^(on)?$/.test(pre) && (names.length > 2 || (names.length === 2 && /^\s+[a-z]+$/.test(m[3] ?? "")));
+      if (/^(every|each|weekly on)$/.test(pre) || plural || list) {
         const days = Array.from("MTWTFSS", (c, i) => (idx.includes(i) ? c : "-")).join("");
         return { kind: "weekly", days };
       }
@@ -465,7 +467,7 @@ const KINDS: Kind[] = [
   { re: /\b(meeting|interview|call)\b/, hours: 1 },
   { re: /\b(dinner|drinks|date night)\b/, hours: 2 },
   { re: /\b(lunch|brunch|breakfast)\b/, hours: 1.5 },
-  { re: /\b(coffee)\b/, hours: 1 },
+  { re: /\bcoffee\b(?!\s+(?:machine|maker|grinder|table|beans|set))/, hours: 1 },
   { re: /\b(concert|gig|recital|performance)\b/, hours: 3, group: "perform" },
   { re: /\b(movie|film|play|show|match|game)\b/, hours: 3 },
   { re: /\b(exams?|finals)\b/, whole: true, group: "exam" },
@@ -683,7 +685,7 @@ function draft(c: Clause, today: Day, question: boolean, id: () => string): Draf
   const income = amount && !balance && IN.test(lower);
   const kind = kindOf(title);
   const basis = { kind: "said" as const, note: "your sentence", on: today };
-  const currency = amount?.currency && amount.currency !== "INR" ? { currency: amount.currency } : {};
+  const currency = amount?.currency ? { currency: amount.currency } : {};
   const settled = !hedge;
 
   // Money they have now.
@@ -979,9 +981,39 @@ export function tidyTyping(text: string): string {
     });
 }
 
+/**
+ * "tues 22 dec", "22 dec, tuesday": the date says it all. The weekday is set aside, and checked against the day that
+ * was read: when they disagree, one of them is a slip, and it isn't ours to say which.
+ */
+function setAsideWeekdays(text: string): { text: string; named: number[] } {
+  const named: number[] = [];
+  const DATE = String.raw`(?:\d{1,2}(?:st|nd|rd|th)?\s+(?:of\s+)?${MONTH}|${MONTH}\s+\d{1,2})\b`;
+  const note = (wd: string) => named.push(weekdayIndex(wd.toLowerCase()));
+  const out = text
+    .replace(new RegExp(String.raw`(?<!\b(?:every|each)\s+)\b(${WD})\b,?\s+(?=(?:the\s+)?${DATE})`, "gi"), (m, wd) => {
+      if (/days$/i.test(wd)) return m;
+      note(wd);
+      return "";
+    })
+    .replace(new RegExp(String.raw`(?<date>${DATE}),?\s+\(?(?<wd>${WD})\)?(?=\s*(?:[.!,]|$))`, "gi"), (m, ...g) => {
+      const { date, wd } = g.at(-1) as { date: string; wd: string };
+      if (/days$/i.test(wd)) return m;
+      note(wd);
+      return date;
+    });
+  return { text: out, named };
+}
+
+const daysSaid = (w: Item["when"]): Day[] =>
+  !w
+    ? []
+    : "rule" in w
+      ? [w.rule.from, w.rule.until].filter((d): d is Day => Boolean(d))
+      : [w.from, w.to].filter((d): d is Day => Boolean(d));
+
 /** Read a sentence on the device. Null when not sure: the caller then asks, or sends a masked copy to Claude. */
 export function readHere(text: string, ctx: ReadContext): Reading | null {
-  const trimmed = tidyTyping(text.trim());
+  const { text: trimmed, named } = setAsideWeekdays(tidyTyping(text.trim()));
   if (!trimmed || trimmed.length > 500) return null;
   // A phone number, a card or a code in the sentence: not something to turn into an item here.
   if (detect(trimmed).length) return null;
@@ -992,7 +1024,13 @@ export function readHere(text: string, ctx: ReadContext): Reading | null {
     const drafts = clauses(trimmed, sc).flatMap((c) => draft(c, ctx.today, question, id));
     if (!drafts.length || drafts.length > 8) return null;
     linkAll(drafts, ctx);
-    return { proposed: drafts.map((d) => d.proposed), read: "here" };
+    const said = drafts.flatMap((d) => daysSaid(d.proposed.item.when)).map((d) => weekday(num(d)));
+    if (named.some((w) => !said.includes(w))) return null;
+    // Lakhs and crores are counted in rupees, whatever the browser is set to.
+    const rupees = /(?:\b|\d)(?:lakhs?|lacs?|lkh|crores?)\b/i.test(trimmed);
+    const inRupees = (p: Proposed): Proposed =>
+      rupees && p.item.amount !== undefined && !p.currency ? { ...p, currency: "INR" } : p;
+    return { proposed: drafts.map((d) => inRupees(d.proposed)), read: "here" };
   } catch (e) {
     if (e === DECLINE) return null;
     throw e;

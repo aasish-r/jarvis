@@ -740,6 +740,8 @@ function Life({ boot, initial }: { boot: Boot; initial: Saved }) {
     try {
       const base = itemsRef.current;
       const got = await k.sync(base);
+      // Another keep was opened meanwhile: this answer belongs to weeks that are no longer on screen.
+      if (keep.current !== k) return;
       const now = itemsRef.current;
       const next = rebase(base, now, got);
       if (JSON.stringify(next) !== JSON.stringify(now)) {
@@ -798,8 +800,9 @@ function Life({ boot, initial }: { boot: Boot; initial: Saved }) {
     try {
       const mine = bring && modeRef.current === "own" ? itemsRef.current : [];
       const k = await openKeep(code, { ...keepOpts, replace: true, bring: mine });
-      keep.current = k;
+      // Only now does this device follow the new keep: nothing on screen before this can be sent to it.
       const got = await k.sync(mine);
+      keep.current = k;
       history.current = [];
       setCanUndo(false);
       itemsRef.current = got;

@@ -61,6 +61,8 @@ export interface Basis {
   on: Day;
   /** Stable id from the source, so reading the same thing twice never doubles it. */
   ref?: string;
+  /** Where it came from before a hand changed it. Its title is still not something the person typed. */
+  born?: "mail" | "calendar" | "file";
 }
 
 export const HUES = ["teal", "amber", "coral", "violet", "green", "pink"] as const;

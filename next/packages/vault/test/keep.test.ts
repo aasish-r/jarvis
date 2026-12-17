@@ -206,6 +206,26 @@ describe("a keep link someone else sent", () => {
     expect(byId(await brought.sync([ravis]))).toEqual(byId([goa, ravis]));
     expect(byId(await meera.sync([goa]))).toEqual(byId([goa, ravis]));
   });
+
+  it("a call queued behind the first sync, or made after a reload, still sends nothing of this device's", async () => {
+    const c = cloud();
+    const meera = await createKeep({ ...opts(c), invite: INVITE });
+    await meera.sync([goa]);
+    const store = memoryStore();
+    const opened = await openKeep(meera.code, opts(c, { store }));
+    // The tab wakes up while the first sync is still running, with the old list still on screen.
+    const [first, second] = await Promise.all([opened.sync([]), opened.sync([ravis])]);
+    expect(first).toEqual([goa]);
+    expect(second).toEqual([goa]);
+    expect(await meera.sync([goa])).toEqual([goa]);
+    // The page is reloaded before the keep's own list was saved here: the old list comes back with it.
+    const again = await resumeKeep(opts(c, { store }));
+    expect(await again?.sync([ravis])).toEqual([goa]);
+    expect(await meera.sync([goa])).toEqual([goa]);
+    // From then on it is an ordinary keep: what is added here reaches the other device.
+    expect(byId((await again?.sync([goa, ravis])) ?? [])).toEqual(byId([goa, ravis]));
+    expect(byId(await meera.sync([goa]))).toEqual(byId([goa, ravis]));
+  });
 });
 
 describe("what the server can see", () => {

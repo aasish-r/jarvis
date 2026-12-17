@@ -595,6 +595,86 @@
           "hours": 1
         }
       ]
+    },
+    {
+      "text": "gym mon wed fri",
+      "expect": [
+        {
+          "title": "gym",
+          "when": {
+            "rule": {
+              "from": "2026-12-17",
+              "days": "M-W-F--"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "text": "yoga tue thu",
+      "expect": [
+        {
+          "title": "yoga",
+          "when": {
+            "rule": {
+              "from": "2026-12-17",
+              "days": "-T-T---"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "text": "supplier visit tues 22 dec",
+      "expect": [
+        {
+          "title": "supplier visit",
+          "when": {
+            "from": "2026-12-22"
+          }
+        }
+      ]
+    },
+    {
+      "text": "mum hospital checkup tuesday 12 january",
+      "expect": [
+        {
+          "title": "mum hospital checkup",
+          "when": {
+            "from": "2027-01-12"
+          }
+        }
+      ]
+    },
+    {
+      "text": "exam 12 jan, tuesday",
+      "expect": [
+        {
+          "title": "exam",
+          "when": {
+            "from": "2027-01-12"
+          }
+        }
+      ]
+    },
+    {
+      "text": "supplier visit wed 22 dec",
+      "expect": []
+    },
+    {
+      "text": "dentist mon and wed",
+      "expect": []
+    },
+    {
+      "text": "new coffee machine 1.4 lakh",
+      "expect": [
+        {
+          "title": "new coffee machine",
+          "when": null,
+          "amount": -140000,
+          "ask": "when"
+        }
+      ]
     }
   ]
 }

@@ -360,11 +360,22 @@ function makeKeep(ctx: Ctx, first: State, bring: Item[] = []): Keep {
     return clash;
   }
 
-  async function run(given: Item[], seen: number): Promise<Item[]> {
+  /** The first result of a freshly opened keep has been handed to the app. */
+  let joined = false;
+
+  async function run(given: Item[], seen: number, after: boolean): Promise<Item[]> {
+    // A keep opened from a code joins only what the person chose to bring, never whatever the device had. That holds
+    // for every call made before the app was handed the keep's own list, queued ones included, and, since the mark is
+    // stored, across a reload in between.
+    // What the keep already knows may come along; anything else on this device stays here.
+    const joining = st.fresh && !after;
+    const input = joining
+      ? [...bring, ...given.filter((i) => st.items[i.id] && !bring.some((b) => b.id === i.id))]
+      : given;
+    // Nothing missing from such a list was deleted here: the list was never built on the keep's own.
+    if (joining) seen = -1;
+    if (after) delete st.fresh;
     seenByCall = seen;
-    // A keep opened from a code joins only what the person chose to bring, never whatever the device had.
-    const input = st.fresh ? bring : given;
-    delete st.fresh;
     if (st.warning && !STICKY.includes(st.warning)) st.warning = null;
     const out = new Map<string, Item>();
     await noteLocal(input, out, seen);
@@ -382,6 +393,7 @@ function makeKeep(ctx: Ctx, first: State, bring: Item[] = []): Keep {
     }
     st.out = next();
     await save();
+    joined = true;
     return [...out.values()];
   }
 
@@ -391,7 +403,8 @@ function makeKeep(ctx: Ctx, first: State, bring: Item[] = []): Keep {
     },
     sync: (items) => {
       const seen = delivered();
-      return serial(() => run(items, seen));
+      const after = joined;
+      return serial(() => run(items, seen, after));
     },
     forget: () =>
       serial(async () => {

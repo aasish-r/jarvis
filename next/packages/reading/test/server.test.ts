@@ -282,6 +282,14 @@ describe("the wants that go with a sentence", () => {
       expect(out).not.toContain(v);
     expect(out).toContain("shop opening");
   });
+
+  it("stay out after a hand has moved or renamed them", () => {
+    const moved = planted.map((i) => ({
+      ...i,
+      basis: i.basis && { ...i.basis, kind: "said" as const, born: "mail" as const },
+    }));
+    expect(wantsOf([...moved, ...mine]).map((w) => w.id)).toEqual(["t1", "t2"]);
+  });
 });
 
 describe("read, end to end", () => {
