@@ -29,9 +29,8 @@ flowchart LR
   R2 --> S4["4 Plans stay true"]
   R3 --> S4
   S4 --> S5["5 Money from mail"]
-  S4 --> S6["6 Agents ask first"]
-  S5 --> S7["7 The new Jarvis replaces the old"]
-  S6 --> S8["8 Two people, one weekend"]
+  S5 --> S6["6 The new Jarvis replaces the old"]
+  S6 --> S7["7 The model on your own devices"]
   classDef poc fill:#6cc3c0,color:#131a22,stroke:#131a22
   class R1,R2,R3 poc
 ```
@@ -66,7 +65,7 @@ Money stays out of sight unless the thing they are trying has a price. Only then
 
 **What Jarvis must admit.** A blank day means "nothing I know of", never "free". A vague date gets "When?". There are no odds, scores or streaks.
 
-**Where the rules are still wrong.** The rules exist as a [sketch](./prototype/rules-sketch.js), not finished code. Known gaps: two long things on one Saturday both "fit"; a weekly rhythm can make every weekend cost the same (in the explainer's own story, once long runs and shop hours repeat every Saturday, 30 January costs as much as 16 January); spending before payday is ignored when looking for the lowest point. R1 says what it knows, and item 2.3 fixes the gaps that real use shows to matter.
+**Where the rules are still wrong.** The rules exist as a [sketch](./prototype/rules-sketch.js), not finished code. Known gaps: two long things on one Saturday both "fit"; a weekly rhythm can make every weekend cost the same (in Meera's story, once long runs and shop hours repeat every Saturday, 30 January costs as much as 16 January); spending before payday is ignored when looking for the lowest point. R1 says what it knows, and item 2.3 fixes the gaps that real use shows to matter.
 
 ## 4. The work
 
@@ -131,30 +130,21 @@ This is the Cloudflare and keys design, in its first thin and lasting form.
 | 5.3 | "This booking just landed on your shop weekend", while it can still be undone | P1, P2 | 5.1 | M | **LATER** |
 | 5.4 | Share a misread mail safely: a made-up copy with the same fault, shown before it goes | E5 | 5.1 | M | **LATER** |
 
-### Stage 6: "Agents ask me first"
+### Stage 6: "The new Jarvis replaces the old one"
 
 | Id | What it delivers | Covers | Needs | Size | Mark |
 | --- | --- | --- | --- | --- | --- |
-| 6.1 | One question any assistant can ask before it books or buys. It hears yes, no, cheaper or wait, never why. | M1, M2 | 4.3 | L | **LATER** |
-| 6.2 | Standing permission for small things, and limits on fishing for your balance | A2, M1 | 6.1 | M | **LATER** |
-| 6.3 | Find out whether a payment can be made to need your yes. Today nothing forces an agent to ask. | new | 6.1 | S | **LATER** |
+| 6.1 | Health, focus, notes, journal and reflections rebuilt around wants. Each must pass the goal's test first. | D2, D3, D6, D7 | 4.3 | L | **LATER** |
+| 6.2 | Answer quality measured on invented data; model chosen by results | E1 to E4 | 3.5 | M | **LATER** |
+| 6.3 | Moving today's users across, each sealed to their own key; the old servers switched off | H1, H2 | 6.1 | L | **LATER** |
 
-### Stage 7: "The new Jarvis replaces the old one"
+Today's Jarvis keeps running, unchanged, until 6.3.
 
-| Id | What it delivers | Covers | Needs | Size | Mark |
-| --- | --- | --- | --- | --- | --- |
-| 7.1 | Health, focus, notes, journal and reflections rebuilt around wants. Each must pass the goal's test first. | D2, D3, D6, D7 | 4.3 | L | **LATER** |
-| 7.2 | Answer quality measured on invented data; model chosen by results | E1 to E4 | 3.5 | M | **LATER** |
-| 7.3 | Moving today's users across, each sealed to their own key; the old servers switched off | H1, H2 | 7.1 | L | **LATER** |
-
-Today's Jarvis keeps running, unchanged, until 7.3.
-
-### Stage 8: "Two people find the weekend that costs both least"
+### Stage 7: "The model runs on your own devices"
 
 | Id | What it delivers | Covers | Needs | Size | Mark |
 | --- | --- | --- | --- | --- | --- |
-| 8.1 | Two Jarvises compare weekends; neither says why one is bad | B18, new | 6.1 | L | **LATER** |
-| 8.2 | Running the model on your own devices, when that is good enough | B20, B21 | 7.2 | L | **LATER** |
+| 7.1 | Running the model on your own devices, when that is good enough | B20, B21 | 6.2 | L | **LATER** |
 
 ## 5. What gets thrown away
 
@@ -216,7 +206,6 @@ The goal makes some earlier ideas unnecessary. Nothing is deleted until the owne
 | --- | --- | --- |
 | Day packer in D1, B10, B11, B13, B14 | Drop | Jarvis shows what a yes does; it doesn't fill your day |
 | X4, B15, X6, P5 | Drop | They need complete records or forecasts. Most of life is never logged, and forecasting failed our test. |
-| B19 | Drop | Other agents run errands; Jarvis is what they ask |
 | F6, K1 to K4 | Much later | Arranging pages doesn't show what a yes costs |
 | C1, C2, B5, B7, B12, B23, B24 | Much later | Useful, but none of them tests the goal |
 

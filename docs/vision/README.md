@@ -4,7 +4,7 @@
 
 This is the goal of the product. It is the direction, not a description of today's app: today's Jarvis does not do this yet. Features are judged against it (see the last section).
 
-Watch the explainer first if you prefer: [`jarvis-explainer.mp4`](./jarvis-explainer.mp4), about two minutes, computer-generated voice, with an invented person. Captions: [`captions.vtt`](./captions.vtt). How we get there, with the proof of concept marked: [the plan](./plan.md). The clickable screens are in [`prototype/weeks.html`](./prototype/weeks.html).
+How we get there, with the proof of concept marked: [the plan](./plan.md). The clickable screens are in [`prototype/weeks.html`](./prototype/weeks.html).
 
 ## Meera's evening
 
@@ -30,7 +30,7 @@ This only has to work a few times a month. Most days hold no real choice. Now an
 - **Show cost by things moving.** No alerts, scores, streaks or odds. Money appears only when a decision involves money.
 - **A blank means "I don't know".** Never "free", never zero. An empty Saturday is not a promise.
 - **Nobody logs everything.** Jarvis collects what it can before asking, asks only when the answer would change something, and shows what each claim rests on.
-- **The person decides.** A plan never locks. Jarvis does not run errands: booking, buying and messaging belong to other agents.
+- **The person decides.** A plan never locks. Jarvis does not run errands.
 - **A want is not always a purchase.** It can be a dated event, a project, or a rhythm such as a weekly run. Each shows what it displaces in its own way.
 
 ## What we tested, and what failed
@@ -41,20 +41,13 @@ So Jarvis gives no odds and makes no predictions about a person. It shows what i
 
 ## How the cost reaches someone who does not log
 
-Nobody opens an app to say "I'm about to decide". The choice happens in a chat, at a counter, on a booking site. So the cost has to arrive by one of four routes:
+Nobody opens an app to say "I'm about to decide". The choice happens in a chat, at a counter, on a booking site. So the cost has to arrive by one of three routes:
 
 1. **Already visible.** Her weeks show what is spoken for, so one glance at 16 January shows it is not empty.
-2. **An agent asks first.** An agent booking Goa asks Jarvis before it pays. Jarvis puts the question to her with what moves.
-3. **A trace arrives.** A confirmation or invite lands in her mail, and Jarvis speaks up while it can still be undone.
-4. **She asks.** She types "what if Goa in mid-January?" or hands over a quote or an invite.
+2. **A trace arrives.** A confirmation or invite lands in her mail, and Jarvis speaks up while it can still be undone.
+3. **She asks.** She types "what if Goa in mid-January?" or hands over a quote or an invite.
 
-**Where it fails.** If none of these happens, Jarvis learns late, after the money has gone. It can still correct the plan from there, but the moment to choose has passed. Two limits are real today: route 1 needs Jarvis to know what is coming, and route 2 needs agents that ask, which nothing makes them do yet.
-
-## Agents asking first
-
-An agent sends an offer and up to three ways to pay. Jarvis answers with one of four words: yes, no, cheaper or wait. Meanwhile the person sees the offer as what each option moves.
-
-"Wait" matters. An agent that gets instant answers can probe for a person's exact spendable amount by asking about different amounts. Holding the answer until the person decides closes that. Some things still leak: how fast she answers, which option she picks, her pattern of yeses over months. And nothing yet forces an agent to ask, so this is a proposal.
+**Where it fails.** If none of these happens, Jarvis learns late, after the money has gone. It can still correct the plan from there, but the moment to choose has passed. One limit is real today: route 1 needs Jarvis to know what is coming.
 
 ## Privacy, in true words
 

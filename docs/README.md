@@ -4,7 +4,7 @@ Entry point for "where is the doc for X". Trust the sources below as canonical. 
 
 | Source | Purpose |
 | --- | --- |
-| `docs/vision/README.md` | What Jarvis is for: the product goal and a two-minute explainer video. |
+| `docs/vision/README.md` | What Jarvis is for: the product goal. |
 | `docs/vision/plan.md` | The plan from today to the goal, with the proof of concept marked. |
 | `docs/agents/loop.md` | The build loop every feature follows: Shape → Plan → Build → Verify → Ship. |
 | `docs/agents/` | Agent conventions: `loop.md`, `cloud-sessions.md`, `issue-tracker.md`, `triage-labels.md`, `domain.md`, `subagents.md`. |
