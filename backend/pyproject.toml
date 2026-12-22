@@ -29,7 +29,7 @@ dependencies = [
     "cryptography>=50.0.0,<51",
     "pywebpush>=2.3.0",
     "firebase-admin>=7.5.0",
-    "pypdf>=5,<7",
+    "pypdf>=7.2.0,<8",
 ]
 
 [tool.setuptools.packages.find]
